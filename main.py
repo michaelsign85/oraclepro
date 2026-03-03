@@ -228,8 +228,9 @@ class TradingEngine:
         )
 
         # Só executa se Risk/Reward for favorável
-        if levels.risk_reward_ratio < 0.8:
-            logger.info("R/R insuficiente (%.2f). Operação descartada.", levels.risk_reward_ratio)
+        min_rr = self._settings.ai.signal_thresholds.min_rr
+        if levels.risk_reward_ratio < min_rr:
+            logger.info("R/R insuficiente (%.2f < %.2f). Operação descartada.", levels.risk_reward_ratio, min_rr)
             return
 
         result = self.executor.open_position(

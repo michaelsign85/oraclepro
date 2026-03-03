@@ -76,10 +76,19 @@ class AdaptiveConfig:
 
 
 @dataclass(frozen=True)
+class SignalThresholdsConfig:
+    prob_offset: float
+    min_confidence: float
+    ranging_confidence: float
+    min_rr: float
+
+
+@dataclass(frozen=True)
 class AIConfig:
     lstm: LSTMConfig
     sentiment: SentimentConfig
     adaptive: AdaptiveConfig
+    signal_thresholds: SignalThresholdsConfig
 
 
 @dataclass(frozen=True)
@@ -178,6 +187,13 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
     orch = raw["orchestration"]
     orch.pop("evolution_api", None)
 
+    # ── signal_thresholds com defaults ───────────────────────────────────────
+    st = raw["ai"].get("signal_thresholds", {})
+    st.setdefault("prob_offset", 0.04)
+    st.setdefault("min_confidence", 0.15)
+    st.setdefault("ranging_confidence", 0.25)
+    st.setdefault("min_rr", 1.2)
+
     return Settings(
         mt5=MT5Config(**raw["mt5"]),
         trading=TradingConfig(**raw["trading"]),
@@ -185,6 +201,7 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
             lstm=LSTMConfig(**raw["ai"]["lstm"]),
             sentiment=SentimentConfig(**raw["ai"]["sentiment"]),
             adaptive=AdaptiveConfig(**raw["ai"]["adaptive"]),
+            signal_thresholds=SignalThresholdsConfig(**st),
         ),
         risk=RiskConfig(
             **{k: v for k, v in raw["risk"].items()

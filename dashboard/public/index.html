@@ -896,6 +896,31 @@
                         </div>
                     </div>
                     <div class="card-body">
+                        <!-- Presets de Estratégia -->
+                        <div style="margin-bottom: 20px; padding: 16px 20px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius);">
+                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                                <div>
+                                    <span style="font-size: 13px; font-weight: 600; color: var(--text-secondary);">Perfil de Estratégia</span>
+                                    <span id="currentPresetBadge" class="badge badge-success" style="margin-left: 10px;">Personalizado</span>
+                                </div>
+                                <div style="display: flex; gap: 8px;">
+                                    <button class="btn btn-outline btn-sm" onclick="applyPreset('conservador')" id="presetConservador"
+                                        style="border-color: var(--success); color: var(--success);">
+                                        🛡️ Conservador
+                                    </button>
+                                    <button class="btn btn-outline btn-sm" onclick="applyPreset('moderado')" id="presetModerado"
+                                        style="border-color: var(--warning); color: var(--warning);">
+                                        ⚖️ Moderado
+                                    </button>
+                                    <button class="btn btn-outline btn-sm" onclick="applyPreset('agressivo')" id="presetAgressivo"
+                                        style="border-color: var(--danger); color: var(--danger);">
+                                        🔥 Agressivo
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="presetDescription" style="margin-top: 10px; font-size: 12px; color: var(--text-muted); display: none;"></div>
+                        </div>
+
                         <div class="tabs">
                             <button class="tab active" onclick="switchTab(this, 'tab-mt5')">MetaTrader 5</button>
                             <button class="tab" onclick="switchTab(this, 'tab-trading')">Trading</button>
@@ -1188,6 +1213,32 @@
                                 <label class="form-label">Regime Lookback</label>
                                 <input class="form-input" type="number" id="ai_adaptive_regime_lookback"
                                     style="max-width: 200px;">
+                            </div>
+
+                            <div class="section-title" style="margin-top: 24px;">Thresholds de Sinal</div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">Offset de Probabilidade</label>
+                                    <input class="form-input" type="number" id="ai_signal_prob_offset" step="0.01" min="0.01" max="0.2">
+                                    <div class="form-hint">Desvio de 0.5 para BUY/SELL (menor = mais trades)</div>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Confiança Mínima</label>
+                                    <input class="form-input" type="number" id="ai_signal_min_confidence" step="0.01" min="0.01" max="1">
+                                    <div class="form-hint">Confiança mínima para abrir posição</div>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">Confiança em Ranging</label>
+                                    <input class="form-input" type="number" id="ai_signal_ranging_confidence" step="0.01" min="0.01" max="1">
+                                    <div class="form-hint">Confiança extra exigida em mercado lateral</div>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Risk/Reward Mínimo</label>
+                                    <input class="form-input" type="number" id="ai_signal_min_rr" step="0.1" min="0.1" max="5">
+                                    <div class="form-hint">Razão risco/retorno mínima para executar</div>
+                                </div>
                             </div>
                         </div>
 

@@ -310,19 +310,23 @@ class AIBrain:
         # 3. Sentimento (se headlines disponíveis)
         sentiment_score = self.sentiment.analyze(headlines or [])
 
-        # 4. Compor sinal
+        # 4. Compor sinal — usando thresholds da config
         adjusted_prob = prob + (sentiment_score * 0.1)  # sentimento influencia levemente
         adjusted_prob = max(0.0, min(1.0, adjusted_prob))
 
-        if adjusted_prob > 0.52 and confidence > 0.05:
+        th = self._settings.ai.signal_thresholds
+        buy_threshold = 0.5 + th.prob_offset
+        sell_threshold = 0.5 - th.prob_offset
+
+        if adjusted_prob > buy_threshold and confidence > th.min_confidence:
             direction = "BUY"
-        elif adjusted_prob < 0.48 and confidence > 0.05:
+        elif adjusted_prob < sell_threshold and confidence > th.min_confidence:
             direction = "SELL"
         else:
             direction = "NEUTRAL"
 
-        # Em lateralização, exigir confiança um pouco maior
-        if regime == MarketRegime.RANGING and confidence < 0.10:
+        # Em lateralização, exigir confiança maior
+        if regime == MarketRegime.RANGING and confidence < th.ranging_confidence:
             direction = "NEUTRAL"
 
         signal = Signal(

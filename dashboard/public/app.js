@@ -59,6 +59,129 @@ function switchTab(tabEl, contentId) {
     document.getElementById(contentId).classList.add("active");
 }
 
+// ═══════════════════════════ Presets de Estratégia ═══════════════════════════
+
+const PRESETS = {
+    conservador: {
+        label: "🛡️ Conservador",
+        badgeClass: "badge-success",
+        description: "Baixo risco, operações seguras. Ideal para preservação de capital. Timeframe H1, poucos trades por dia, confiança alta exigida.",
+        trading: {
+            timeframe: "H1",
+            lot_size: 0.1,
+            deviation: 10,
+            max_positions_per_symbol: 1,
+            max_positions_total: 5,
+            allowed_hours: { start: "09:00", end: "17:00" },
+        },
+        ai: { adaptive: { trend_threshold: 0.7 } },
+        risk: {
+            max_risk_per_trade_pct: 1,
+            max_daily_loss_pct: 3,
+            atr_sl_multiplier: 2.0,
+            atr_tp_multiplier: 3.0,
+            trailing_stop: { enabled: true, activation_pct: 0.8, step_pct: 0.3 },
+        },
+        thresholds: { prob_offset: 0.08, min_confidence: 0.35, ranging_confidence: 0.50, min_rr: 2.0 },
+    },
+    moderado: {
+        label: "⚖️ Moderado",
+        badgeClass: "badge-warning",
+        description: "Equilíbrio entre risco e retorno. Timeframe M15, mix de oportunidades. Recomendado para a maioria dos traders.",
+        trading: {
+            timeframe: "M15",
+            lot_size: 0.3,
+            deviation: 20,
+            max_positions_per_symbol: 3,
+            max_positions_total: 15,
+            allowed_hours: { start: "07:00", end: "20:00" },
+        },
+        ai: { adaptive: { trend_threshold: 0.45 } },
+        risk: {
+            max_risk_per_trade_pct: 3,
+            max_daily_loss_pct: 7,
+            atr_sl_multiplier: 1.5,
+            atr_tp_multiplier: 2.5,
+            trailing_stop: { enabled: true, activation_pct: 0.5, step_pct: 0.2 },
+        },
+        thresholds: { prob_offset: 0.04, min_confidence: 0.15, ranging_confidence: 0.25, min_rr: 1.2 },
+    },
+    agressivo: {
+        label: "🔥 Agressivo",
+        badgeClass: "badge-danger",
+        description: "Alto risco, máxima exposição. Timeframe M1, muitos trades, thresholds baixos. Apenas para contas demo ou capital de risco!",
+        trading: {
+            timeframe: "M1",
+            lot_size: 0.5,
+            deviation: 30,
+            max_positions_per_symbol: 5,
+            max_positions_total: 30,
+            allowed_hours: { start: "00:05", end: "23:55" },
+        },
+        ai: { adaptive: { trend_threshold: 0.15 } },
+        risk: {
+            max_risk_per_trade_pct: 8,
+            max_daily_loss_pct: 15,
+            atr_sl_multiplier: 1.0,
+            atr_tp_multiplier: 3.0,
+            trailing_stop: { enabled: true, activation_pct: 0.3, step_pct: 0.15 },
+        },
+        thresholds: { prob_offset: 0.02, min_confidence: 0.05, ranging_confidence: 0.10, min_rr: 0.8 },
+    },
+};
+
+function applyPreset(presetName) {
+    const preset = PRESETS[presetName];
+    if (!preset) return;
+
+    if (!confirm(`Aplicar o perfil "${preset.label}"?\n\n${preset.description}\n\nIsso vai alterar Trading, IA e Gestão de Risco.\nClique em "Salvar Tudo" depois para confirmar.`)) return;
+
+    // Trading
+    setVal("trading_timeframe", preset.trading.timeframe);
+    setVal("trading_lot_size", preset.trading.lot_size);
+    setVal("trading_deviation", preset.trading.deviation);
+    setVal("trading_max_positions_per_symbol", preset.trading.max_positions_per_symbol);
+    setVal("trading_max_positions_total", preset.trading.max_positions_total);
+    setVal("trading_hours_start", preset.trading.allowed_hours.start);
+    setVal("trading_hours_end", preset.trading.allowed_hours.end);
+
+    // AI Adaptive
+    setVal("ai_adaptive_trend_threshold", preset.ai.adaptive.trend_threshold);
+
+    // Risk
+    setVal("risk_max_risk_per_trade_pct", preset.risk.max_risk_per_trade_pct);
+    setVal("risk_max_daily_loss_pct", preset.risk.max_daily_loss_pct);
+    setVal("risk_atr_sl_multiplier", preset.risk.atr_sl_multiplier);
+    setVal("risk_atr_tp_multiplier", preset.risk.atr_tp_multiplier);
+    setChecked("risk_trailing_enabled", preset.risk.trailing_stop.enabled);
+    setVal("risk_trailing_activation_pct", preset.risk.trailing_stop.activation_pct);
+    setVal("risk_trailing_step_pct", preset.risk.trailing_stop.step_pct);
+
+    // Signal Thresholds
+    setVal("ai_signal_prob_offset", preset.thresholds.prob_offset);
+    setVal("ai_signal_min_confidence", preset.thresholds.min_confidence);
+    setVal("ai_signal_ranging_confidence", preset.thresholds.ranging_confidence);
+    setVal("ai_signal_min_rr", preset.thresholds.min_rr);
+
+    // Update badge
+    const badge = document.getElementById("currentPresetBadge");
+    badge.textContent = preset.label;
+    badge.className = `badge ${preset.badgeClass}`;
+
+    // Show description
+    const desc = document.getElementById("presetDescription");
+    desc.textContent = preset.description;
+    desc.style.display = "block";
+
+    // Highlight active button
+    ["presetConservador", "presetModerado", "presetAgressivo"].forEach(id => {
+        document.getElementById(id).style.opacity = "0.5";
+    });
+    document.getElementById("preset" + presetName.charAt(0).toUpperCase() + presetName.slice(1)).style.opacity = "1";
+
+    toast(`Perfil "${preset.label}" aplicado! Clique em "Salvar Tudo" para confirmar.`, "success");
+}
+
 // ═══════════════════════════ Settings CRUD ═══════════════════════════════════
 
 async function loadSettings() {
@@ -167,6 +290,13 @@ function populateForm(cfg) {
     setVal("ai_adaptive_macd_signal", cfg.ai.adaptive.macd_signal);
     setVal("ai_adaptive_regime_lookback", cfg.ai.adaptive.regime_lookback);
 
+    // Signal Thresholds
+    const st = cfg.ai.signal_thresholds || {};
+    setVal("ai_signal_prob_offset", st.prob_offset || 0.04);
+    setVal("ai_signal_min_confidence", st.min_confidence || 0.15);
+    setVal("ai_signal_ranging_confidence", st.ranging_confidence || 0.25);
+    setVal("ai_signal_min_rr", st.min_rr || 1.2);
+
     // Risk
     setVal("risk_max_risk_per_trade_pct", cfg.risk.max_risk_per_trade_pct);
     setVal("risk_max_daily_loss_pct", cfg.risk.max_daily_loss_pct);
@@ -251,6 +381,12 @@ function collectForm() {
                 macd_slow: getNum("ai_adaptive_macd_slow"),
                 macd_signal: getNum("ai_adaptive_macd_signal"),
                 regime_lookback: getNum("ai_adaptive_regime_lookback"),
+            },
+            signal_thresholds: {
+                prob_offset: getFloat("ai_signal_prob_offset"),
+                min_confidence: getFloat("ai_signal_min_confidence"),
+                ranging_confidence: getFloat("ai_signal_ranging_confidence"),
+                min_rr: getFloat("ai_signal_min_rr"),
             },
         },
         risk: {
