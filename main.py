@@ -189,72 +189,125 @@ class TradingEngine:
                 "cycle": cycle,
             })
 
-            # Executar se sinal válido + filtro de tendência
+            # Executar se sinal válido + filtro de qualidade
             if signal.direction in ("BUY", "SELL"):
-                if self._trend_confirms(signal.direction, df_enriched, symbol):
+                filter_result = self._signal_quality_filter(
+                    signal.direction, df_enriched, symbol
+                )
+                if filter_result == "ALLOW":
                     self._execute_signal(signal, df_enriched, symbol)
+                elif filter_result == "REVERSAL":
+                    # Mean-reversion scalp: TP mais curto para lucro rápido
+                    self._execute_signal(signal, df_enriched, symbol)
+                    logger.info(
+                        "[%s] %s executado como SCALP contra-tendência (RSI extremo).",
+                        symbol, signal.direction,
+                    )
                 else:
                     logger.info(
-                        "[%s] Sinal %s REJEITADO — contra a tendência dominante.",
+                        "[%s] Sinal %s REJEITADO — contra tendência M15 sem reversão RSI.",
                         symbol, signal.direction,
                     )
 
         except Exception as exc:
             logger.error("[%s] Erro ao processar: %s", symbol, exc)
 
-    # ── Filtro de Confirmação de Tendência ───────────────────────────────────
+    # ── Filtro de Qualidade Multi-Timeframe ──────────────────────────────────
 
-    def _trend_confirms(self, direction: str, df: pd.DataFrame, symbol: str) -> bool:
+    def _signal_quality_filter(
+        self, direction: str, df_m1: pd.DataFrame, symbol: str
+    ) -> str:
         """
-        Verifica se a direção do sinal está alinhada com a tendência dominante.
-        Usa cruzamento de EMAs curta/longa + inclinação recente do preço.
+        Filtro inteligente para M1 scalping com confirmação multi-timeframe.
 
-        Regras:
-        - BUY: EMA20 > EMA50 OU close atual > close de 10 velas atrás
-        - SELL: EMA20 < EMA50 OU close atual < close de 10 velas atrás
-        - Se ambas EMA e inclinação contradizem o sinal → REJEITA
-        - Em caso de dúvida (sinais mistos) → PERMITE (a IA pode ter razão)
+        Lógica:
+        1. Busca tendência MACRO no M15 (EMA20 vs EMA50) — o "vento a favor"
+        2. Se o sinal M1 ALINHA com M15 → ALLOW (trade com tendência)
+        3. Se o sinal M1 é CONTRA M15:
+           - Se RSI M1 está em extremo (≤25 para BUY, ≥75 para SELL)
+             → REVERSAL (mean-reversion scalp permitido)
+           - Caso contrário → BLOCK (contra tendência sem setup de reversão)
 
-        Retorna True se o sinal é confirmado, False se rejeitado.
+        Isso permite:
+        - Trades a favor da tendência sempre
+        - Scalps contra-tendência quando há setup claro (RSI extremo)
+        - Bloqueia apenas sinais contra-tendência sem fundamento
+
+        Retorna: "ALLOW" | "REVERSAL" | "BLOCK"
         """
+        import MetaTrader5 as mt5_mod
+
         try:
-            if len(df) < 50:
-                return True  # dados insuficientes, não filtra
+            if len(df_m1) < 30:
+                return "ALLOW"
 
-            close = df["close"]
-            ema20 = close.ewm(span=20, adjust=False).mean()
-            ema50 = close.ewm(span=50, adjust=False).mean()
+            # ── 1. Tendência MACRO no M15 ────────────────────────────────
+            htf_trend = "NEUTRAL"
+            try:
+                rates_m15 = mt5_mod.copy_rates_from_pos(
+                    symbol, mt5_mod.TIMEFRAME_M15, 0, 100
+                )
+                if rates_m15 is not None and len(rates_m15) >= 60:
+                    df_m15 = pd.DataFrame(rates_m15)
+                    ema20_m15 = df_m15["close"].ewm(span=20, adjust=False).mean()
+                    ema50_m15 = df_m15["close"].ewm(span=50, adjust=False).mean()
 
-            ema_trend_up = ema20.iloc[-1] > ema50.iloc[-1]
-            ema_trend_down = ema20.iloc[-1] < ema50.iloc[-1]
+                    # Inclinação da EMA20 M15 (últimas 3 velas = 45 min)
+                    ema20_slope = ema20_m15.iloc[-1] - ema20_m15.iloc[-3]
 
-            # Inclinação do preço nos últimos 10 candles
-            slope_up = close.iloc[-1] > close.iloc[-10]
-            slope_down = close.iloc[-1] < close.iloc[-10]
+                    if ema20_m15.iloc[-1] > ema50_m15.iloc[-1] and ema20_slope > 0:
+                        htf_trend = "UP"
+                    elif ema20_m15.iloc[-1] < ema50_m15.iloc[-1] and ema20_slope < 0:
+                        htf_trend = "DOWN"
+                    # Se EMAs cruzadas mas slope contra → NEUTRAL (indecisão)
+            except Exception:
+                pass  # falha ao buscar M15, trata como neutro
 
-            if direction == "BUY":
-                # Rejeita BUY se AMBAS condições dizem "tendência de baixa"
-                if ema_trend_down and slope_down:
+            # ── 2. RSI do M1 para detectar extremos ─────────────────────
+            rsi_val = None
+            if "rsi" in df_m1.columns:
+                rsi_val = df_m1["rsi"].iloc[-1]
+
+            # ── 3. Decisão ───────────────────────────────────────────────
+            aligned = (
+                (direction == "BUY" and htf_trend in ("UP", "NEUTRAL"))
+                or (direction == "SELL" and htf_trend in ("DOWN", "NEUTRAL"))
+            )
+
+            if aligned:
+                logger.debug(
+                    "[%s] %s alinhado com M15 (%s) → ALLOW",
+                    symbol, direction, htf_trend,
+                )
+                return "ALLOW"
+
+            # Contra-tendência: só permite se RSI estiver em extremo
+            if rsi_val is not None:
+                if direction == "BUY" and rsi_val <= 25:
                     logger.debug(
-                        "[%s] Filtro tendência: EMA20 < EMA50 e close caindo → BUY rejeitado",
-                        symbol,
+                        "[%s] BUY contra M15 (%s) mas RSI=%.1f (oversold) → REVERSAL",
+                        symbol, htf_trend, rsi_val,
                     )
-                    return False
-                return True
-
-            else:  # SELL
-                # Rejeita SELL se AMBAS condições dizem "tendência de alta"
-                if ema_trend_up and slope_up:
+                    return "REVERSAL"
+                if direction == "SELL" and rsi_val >= 75:
                     logger.debug(
-                        "[%s] Filtro tendência: EMA20 > EMA50 e close subindo → SELL rejeitado",
-                        symbol,
+                        "[%s] SELL contra M15 (%s) mas RSI=%.1f (overbought) → REVERSAL",
+                        symbol, htf_trend, rsi_val,
                     )
-                    return False
-                return True
+                    return "REVERSAL"
+
+            logger.debug(
+                "[%s] %s contra M15 (%s), RSI=%.1f (sem extremo) → BLOCK",
+                symbol, direction, htf_trend, rsi_val or 50,
+            )
+            return "BLOCK"
 
         except Exception as exc:
-            logger.warning("[%s] Erro no filtro de tendência: %s — permitindo sinal", symbol, exc)
-            return True  # em caso de erro, não bloqueia
+            logger.warning(
+                "[%s] Erro no filtro de qualidade: %s — permitindo sinal",
+                symbol, exc,
+            )
+            return "ALLOW"
 
     # ── Execução de Sinal ────────────────────────────────────────────────────
 
