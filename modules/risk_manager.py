@@ -46,17 +46,49 @@ class RiskManager:
 
     # ── Cálculo Dinâmico de SL/TP (ATR) ─────────────────────────────────────
 
+    def _enforce_min_stops(self, direction: str, price: float,
+                            sl: float, tp: float, symbol: str) -> tuple[float, float]:
+        """Garante que SL/TP respeitem o trade_stops_level mínimo do broker."""
+        import MetaTrader5 as mt5
+        info = mt5.symbol_info(symbol)
+        if info is None:
+            return sl, tp
+
+        min_dist = info.trade_stops_level * info.point
+        digits = info.digits
+
+        if direction.upper() == "BUY":
+            if price - sl < min_dist:
+                sl = price - min_dist
+                logger.debug("SL ajustado para min_stops: %.{0}f (dist mín: %.{0}f)".format(digits), sl, min_dist)
+            if tp - price < min_dist:
+                tp = price + min_dist
+                logger.debug("TP ajustado para min_stops: %.{0}f".format(digits), tp)
+        else:
+            if sl - price < min_dist:
+                sl = price + min_dist
+                logger.debug("SL ajustado para min_stops: %.{0}f".format(digits), sl)
+            if price - tp < min_dist:
+                tp = price - min_dist
+                logger.debug("TP ajustado para min_stops: %.{0}f".format(digits), tp)
+
+        return round(sl, digits), round(tp, digits)
+
     def calculate_levels_atr(
         self,
         direction: str,
         current_price: float,
         atr: float,
         adapted_params: Optional[dict] = None,
+        symbol: Optional[str] = None,
     ) -> RiskLevels:
         """
         Calcula SL e TP com base no ATR e multiplicadores (possivelmente
         ajustados pelo algoritmo adaptativo).
         """
+        import MetaTrader5 as mt5
+        symbol = symbol or self._trading_cfg.symbol
+
         sl_mult = (
             adapted_params.get("atr_sl_mult", self._cfg.atr_sl_multiplier)
             if adapted_params else self._cfg.atr_sl_multiplier
@@ -69,6 +101,10 @@ class RiskManager:
         sl_distance = atr * sl_mult
         tp_distance = atr * tp_mult
 
+        # Obter digits do símbolo para arredondamento correto
+        info = mt5.symbol_info(symbol)
+        digits = info.digits if info else 5
+
         if direction.upper() == "BUY":
             sl = current_price - sl_distance
             tp = current_price + tp_distance
@@ -76,12 +112,15 @@ class RiskManager:
             sl = current_price + sl_distance
             tp = current_price - tp_distance
 
+        # Garantir distância mínima do broker
+        sl, tp = self._enforce_min_stops(direction, current_price, sl, tp, symbol)
+
         rr = tp_distance / sl_distance if sl_distance > 0 else 0.0
 
         return RiskLevels(
-            stop_loss=round(sl, 5),
-            take_profit=round(tp, 5),
-            position_size=self._calculate_position_size(sl_distance),
+            stop_loss=round(sl, digits),
+            take_profit=round(tp, digits),
+            position_size=self._calculate_position_size(sl_distance, symbol),
             risk_reward_ratio=round(rr, 2),
             method="ATR",
         )
@@ -93,10 +132,17 @@ class RiskManager:
         direction: str,
         df: pd.DataFrame,
         current_price: float,
+        symbol: Optional[str] = None,
     ) -> RiskLevels:
         """
         Calcula SL/TP usando retrações de Fibonacci do swing recente.
         """
+        import MetaTrader5 as mt5
+        symbol = symbol or self._trading_cfg.symbol
+
+        info = mt5.symbol_info(symbol)
+        digits = info.digits if info else 5
+
         lookback = min(50, len(df))
         recent = df.tail(lookback)
         swing_high = recent["high"].max()
@@ -109,10 +155,8 @@ class RiskManager:
         }
 
         if direction.upper() == "BUY":
-            # SL no nível Fibonacci abaixo do preço mais próximo
             supports = {k: v for k, v in fib_levels.items() if v < current_price}
             sl = max(supports.values()) if supports else current_price - swing_range * 0.382
-            # TP no nível Fibonacci acima
             resistances = {k: v for k, v in fib_levels.items() if v > current_price}
             tp = min(resistances.values()) if resistances else current_price + swing_range * 0.618
         else:
@@ -121,30 +165,31 @@ class RiskManager:
             supports = {k: v for k, v in fib_levels.items() if v < current_price}
             tp = max(supports.values()) if supports else current_price - swing_range * 0.618
 
+        # Garantir distância mínima do broker
+        sl, tp = self._enforce_min_stops(direction, current_price, sl, tp, symbol)
+
         sl_dist = abs(current_price - sl)
         tp_dist = abs(current_price - tp)
         rr = tp_dist / sl_dist if sl_dist > 0 else 0.0
 
         return RiskLevels(
-            stop_loss=round(sl, 5),
-            take_profit=round(tp, 5),
-            position_size=self._calculate_position_size(sl_dist),
+            stop_loss=round(sl, digits),
+            take_profit=round(tp, digits),
+            position_size=self._calculate_position_size(sl_dist, symbol),
             risk_reward_ratio=round(rr, 2),
             method="FIBONACCI",
         )
 
     # ── Position Sizing ──────────────────────────────────────────────────────
 
-    def _calculate_position_size(self, sl_distance: float) -> float:
+    def _calculate_position_size(self, sl_distance: float, symbol: Optional[str] = None) -> float:
         """
         Tamanho da posição baseado no % de risco por trade.
-        Usa um cálculo simplificado; em produção, considerar valor do tick.
+        Usa valor do tick real do símbolo.
         """
         if sl_distance <= 0:
             return self._trading_cfg.lot_size
 
-        # Assumimos que o saldo da conta é obtido externamente; aqui usamos o lot padrão
-        # limitado pelo risco máximo. A lógica completa requer account_info.balance.
         import MetaTrader5 as mt5
         account = mt5.account_info()
         if account is None:
@@ -152,8 +197,8 @@ class RiskManager:
 
         risk_amount = account.balance * (self._cfg.max_risk_per_trade_pct / 100)
 
-        # Valor por ponto (simplificado)
-        symbol_info = mt5.symbol_info(self._trading_cfg.symbol)
+        symbol = symbol or self._trading_cfg.symbol
+        symbol_info = mt5.symbol_info(symbol)
         if symbol_info is None:
             return self._trading_cfg.lot_size
 

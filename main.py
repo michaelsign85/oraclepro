@@ -213,12 +213,14 @@ class TradingEngine:
                 current_price=price,
                 atr=atr,
                 adapted_params=signal.metadata,
+                symbol=symbol,
             )
         else:
             levels = self.risk.calculate_levels_fibonacci(
                 direction=signal.direction,
                 df=df,
                 current_price=price,
+                symbol=symbol,
             )
 
         logger.info(
