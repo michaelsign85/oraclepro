@@ -1284,10 +1284,10 @@
                                     </label>
                                 </div>
                                 <div class="form-group">
-                                    <label class="form-label">Ativação (%)</label>
+                                    <label class="form-label">Ativação (× ATR)</label>
                                     <input class="form-input" type="number" id="risk_breakeven_activation_pct"
-                                        step="0.05" min="0.05" max="5">
-                                    <div class="form-hint">Move SL para preço de entrada quando lucro atinge este %</div>
+                                        step="0.1" min="0.1" max="5">
+                                    <div class="form-hint">Move SL para entrada quando lucro ≥ N × ATR (ex: 0.5 = meio ATR)</div>
                                 </div>
                                 <div></div>
                             </div>
@@ -1303,12 +1303,12 @@
                                     </label>
                                 </div>
                                 <div class="form-group">
-                                    <label class="form-label">Ativação (%)</label>
+                                    <label class="form-label">Ativação (× ATR)</label>
                                     <input class="form-input" type="number" id="risk_trailing_activation_pct"
                                         step="0.1">
                                 </div>
                                 <div class="form-group">
-                                    <label class="form-label">Step (%)</label>
+                                    <label class="form-label">Distância (× ATR)</label>
                                     <input class="form-input" type="number" id="risk_trailing_step_pct" step="0.05">
                                 </div>
                             </div>

@@ -234,14 +234,17 @@ class RiskManager:
 
     def apply_breakeven(self) -> None:
         """
-        Quando a posição atinge X% de lucro, move o SL para o preço de
-        entrada + spread, garantindo lucro 0 ou positivo.
-        Só age uma vez por posição (quando SL ainda está na posição original).
+        Quando a posição atinge lucro >= activation_mult × ATR, move o SL
+        para o preço de entrada + spread, garantindo lucro 0 ou positivo.
+        Usa ATR (não % do preço) para funcionar em TODOS os instrumentos
+        (forex, ouro, crypto, oil).
+        breakeven_activation_pct é re-interpretado como multiplicador de ATR.
+        Ex: 0.5 → ativa breakeven quando lucro ≥ 0.5 × ATR.
         """
         if not self._cfg.breakeven_enabled:
             return
 
-        activation_pct = self._cfg.breakeven_activation_pct
+        activation_mult = self._cfg.breakeven_activation_pct  # agora = ATR multiplier
 
         import MetaTrader5 as mt5
         positions = self._executor.get_open_positions()
@@ -254,30 +257,40 @@ class RiskManager:
 
             digits = info.digits
             spread_points = info.spread * info.point  # spread em preço
+            min_dist = info.trade_stops_level * info.point
+
+            # Calcular ATR rápido do símbolo
+            rates = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M1, 0, 25)
+            if rates is None or len(rates) < 5:
+                continue
+            atr = np.mean([r['high'] - r['low'] for r in rates[-20:]])
+            activation_dist = atr * activation_mult  # distância mínima de lucro
 
             if pos.type == mt5.ORDER_TYPE_BUY:
                 current = tick.bid
-                profit_pct = ((current - pos.price_open) / pos.price_open) * 100
+                profit_dist = current - pos.price_open  # distância de lucro em preço
                 # Breakeven = preço de entrada + spread (cobre custo de saída)
                 be_sl = round(pos.price_open + spread_points, digits)
+                be_sl = round(max(be_sl, current - min_dist * 1.1) if min_dist > 0 else be_sl, digits)
 
-                if profit_pct >= activation_pct and pos.sl < be_sl:
+                if profit_dist >= activation_dist and pos.sl < be_sl:
                     self._executor.modify_position(pos.ticket, sl=be_sl, tp=pos.tp)
                     logger.info(
-                        "BREAKEVEN BUY #%d — SL: %.{0}f → %.{0}f (lucro: %.2f%%)".format(digits),
-                        pos.ticket, pos.sl, be_sl, profit_pct,
+                        "BREAKEVEN BUY #%d %s — SL: %.{0}f → %.{0}f (lucro: %.{0}f, ativação ATR: %.{0}f)".format(digits),
+                        pos.ticket, pos.symbol, pos.sl, be_sl, profit_dist, activation_dist,
                     )
 
             else:  # SELL
                 current = tick.ask
-                profit_pct = ((pos.price_open - current) / pos.price_open) * 100
+                profit_dist = pos.price_open - current  # distância de lucro em preço
                 be_sl = round(pos.price_open - spread_points, digits)
+                be_sl = round(min(be_sl, current + min_dist * 1.1) if min_dist > 0 else be_sl, digits)
 
-                if profit_pct >= activation_pct and (pos.sl > be_sl or pos.sl == 0):
+                if profit_dist >= activation_dist and (pos.sl > be_sl or pos.sl == 0):
                     self._executor.modify_position(pos.ticket, sl=be_sl, tp=pos.tp)
                     logger.info(
-                        "BREAKEVEN SELL #%d — SL: %.{0}f → %.{0}f (lucro: %.2f%%)".format(digits),
-                        pos.ticket, pos.sl, be_sl, profit_pct,
+                        "BREAKEVEN SELL #%d %s — SL: %.{0}f → %.{0}f (lucro: %.{0}f, ativação ATR: %.{0}f)".format(digits),
+                        pos.ticket, pos.symbol, pos.sl, be_sl, profit_dist, activation_dist,
                     )
 
     # ── Trailing Stop Progressivo (Scalping) ───────────────────────────────
@@ -287,10 +300,11 @@ class RiskManager:
         Trailing stop progressivo para scalping:
         - Após breakeven, conforme o lucro cresce, SL acompanha
         - Usa ATR do símbolo para calcular distância inteligente
-          (não % fixo, que é irrelevante para ativos com preços muito diferentes)
+        - activation_pct re-interpretado como multiplicador de ATR para ativação
+          Ex: 0.3 → ativa trailing quando lucro >= 0.3 × ATR
+        - step_pct = multiplicador de ATR para distância do trailing
+          Ex: 0.15 → SL fica a 0.15 × ATR de distância do preço atual
         - SL nunca volta — só avança a favor do trade
-        - Para BUY: new_sl = preço_atual - (ATR × step_mult)
-        - Para SELL: new_sl = preço_atual + (ATR × step_mult)
         """
         enabled = (
             adapted_params.get("trailing_enabled", self._cfg.trailing_stop.enabled)
@@ -299,12 +313,11 @@ class RiskManager:
         if not enabled:
             return
 
-        activation_pct = (
+        activation_mult = (
             adapted_params.get("trailing_activation", self._cfg.trailing_stop.activation_pct)
             if adapted_params else self._cfg.trailing_stop.activation_pct
         )
-        # step_pct re-interpretado como multiplicador de ATR para distância do trailing
-        # Ex: step_pct=0.2 → SL fica a 0.2 × ATR de distância do preço atual
+        # step_pct = multiplicador de ATR para distância do trailing
         trail_atr_mult = self._cfg.trailing_stop.step_pct
 
         import MetaTrader5 as mt5
@@ -327,12 +340,13 @@ class RiskManager:
             # ATR simplificado: média do range (high - low) dos últimos 20 candles
             atr = np.mean([r['high'] - r['low'] for r in rates[-20:]])
             trail_dist = max(atr * trail_atr_mult, min_dist)  # nunca menor que min stops
+            activation_dist = atr * activation_mult  # distância mínima para ativar
 
             if pos.type == mt5.ORDER_TYPE_BUY:
                 current = tick.bid
-                profit_pct = ((current - pos.price_open) / pos.price_open) * 100
+                profit_dist = current - pos.price_open  # lucro em unidades de preço
 
-                if profit_pct < activation_pct:
+                if profit_dist < activation_dist:
                     continue
 
                 # SL = preço atual - trailing_distance
@@ -344,15 +358,15 @@ class RiskManager:
                     locked_profit = new_sl - pos.price_open
                     self._executor.modify_position(pos.ticket, sl=new_sl, tp=pos.tp)
                     logger.info(
-                        "Trailing BUY #%d %s — SL: %.{0}f → %.{0}f | Lucro travado: %.{0}f | Lucro atual: %.2f%%".format(digits),
-                        pos.ticket, pos.symbol, pos.sl, new_sl, locked_profit, profit_pct,
+                        "Trailing BUY #%d %s — SL: %.{0}f → %.{0}f | Travado: %.{0}f | Dist lucro: %.{0}f | ATR: %.{0}f".format(digits),
+                        pos.ticket, pos.symbol, pos.sl, new_sl, locked_profit, profit_dist, atr,
                     )
 
             else:  # SELL
                 current = tick.ask
-                profit_pct = ((pos.price_open - current) / pos.price_open) * 100
+                profit_dist = pos.price_open - current  # lucro em unidades de preço
 
-                if profit_pct < activation_pct:
+                if profit_dist < activation_dist:
                     continue
 
                 new_sl = round(current + trail_dist, digits)
@@ -363,8 +377,8 @@ class RiskManager:
                     locked_profit = pos.price_open - new_sl
                     self._executor.modify_position(pos.ticket, sl=new_sl, tp=pos.tp)
                     logger.info(
-                        "Trailing SELL #%d %s — SL: %.{0}f → %.{0}f | Lucro travado: %.{0}f | Lucro atual: %.2f%%".format(digits),
-                        pos.ticket, pos.symbol, pos.sl, new_sl, locked_profit, profit_pct,
+                        "Trailing SELL #%d %s — SL: %.{0}f → %.{0}f | Travado: %.{0}f | Dist lucro: %.{0}f | ATR: %.{0}f".format(digits),
+                        pos.ticket, pos.symbol, pos.sl, new_sl, locked_profit, profit_dist, atr,
                     )
 
     # ── Controle de Perda Diária ─────────────────────────────────────────────

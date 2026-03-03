@@ -12,6 +12,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import pandas as pd
 from dotenv import load_dotenv
 load_dotenv()  # Carrega variáveis do .env
 
@@ -188,12 +189,72 @@ class TradingEngine:
                 "cycle": cycle,
             })
 
-            # Executar se sinal válido
+            # Executar se sinal válido + filtro de tendência
             if signal.direction in ("BUY", "SELL"):
-                self._execute_signal(signal, df_enriched, symbol)
+                if self._trend_confirms(signal.direction, df_enriched, symbol):
+                    self._execute_signal(signal, df_enriched, symbol)
+                else:
+                    logger.info(
+                        "[%s] Sinal %s REJEITADO — contra a tendência dominante.",
+                        symbol, signal.direction,
+                    )
 
         except Exception as exc:
             logger.error("[%s] Erro ao processar: %s", symbol, exc)
+
+    # ── Filtro de Confirmação de Tendência ───────────────────────────────────
+
+    def _trend_confirms(self, direction: str, df: pd.DataFrame, symbol: str) -> bool:
+        """
+        Verifica se a direção do sinal está alinhada com a tendência dominante.
+        Usa cruzamento de EMAs curta/longa + inclinação recente do preço.
+
+        Regras:
+        - BUY: EMA20 > EMA50 OU close atual > close de 10 velas atrás
+        - SELL: EMA20 < EMA50 OU close atual < close de 10 velas atrás
+        - Se ambas EMA e inclinação contradizem o sinal → REJEITA
+        - Em caso de dúvida (sinais mistos) → PERMITE (a IA pode ter razão)
+
+        Retorna True se o sinal é confirmado, False se rejeitado.
+        """
+        try:
+            if len(df) < 50:
+                return True  # dados insuficientes, não filtra
+
+            close = df["close"]
+            ema20 = close.ewm(span=20, adjust=False).mean()
+            ema50 = close.ewm(span=50, adjust=False).mean()
+
+            ema_trend_up = ema20.iloc[-1] > ema50.iloc[-1]
+            ema_trend_down = ema20.iloc[-1] < ema50.iloc[-1]
+
+            # Inclinação do preço nos últimos 10 candles
+            slope_up = close.iloc[-1] > close.iloc[-10]
+            slope_down = close.iloc[-1] < close.iloc[-10]
+
+            if direction == "BUY":
+                # Rejeita BUY se AMBAS condições dizem "tendência de baixa"
+                if ema_trend_down and slope_down:
+                    logger.debug(
+                        "[%s] Filtro tendência: EMA20 < EMA50 e close caindo → BUY rejeitado",
+                        symbol,
+                    )
+                    return False
+                return True
+
+            else:  # SELL
+                # Rejeita SELL se AMBAS condições dizem "tendência de alta"
+                if ema_trend_up and slope_up:
+                    logger.debug(
+                        "[%s] Filtro tendência: EMA20 > EMA50 e close subindo → SELL rejeitado",
+                        symbol,
+                    )
+                    return False
+                return True
+
+        except Exception as exc:
+            logger.warning("[%s] Erro no filtro de tendência: %s — permitindo sinal", symbol, exc)
+            return True  # em caso de erro, não bloqueia
 
     # ── Execução de Sinal ────────────────────────────────────────────────────
 
