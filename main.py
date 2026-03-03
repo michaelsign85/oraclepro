@@ -218,20 +218,14 @@ class TradingEngine:
         self, direction: str, df_m1: pd.DataFrame, symbol: str
     ) -> str:
         """
-        Filtro inteligente para M1 scalping com confirmação multi-timeframe.
+        Filtro leve de confirmação multi-timeframe.
 
-        Lógica:
-        1. Busca tendência MACRO no M15 (EMA20 vs EMA50) — o "vento a favor"
-        2. Se o sinal M1 ALINHA com M15 → ALLOW (trade com tendência)
-        3. Se o sinal M1 é CONTRA M15:
-           - Se RSI M1 está em extremo (≤25 para BUY, ≥75 para SELL)
-             → REVERSAL (mean-reversion scalp permitido)
-           - Caso contrário → BLOCK (contra tendência sem setup de reversão)
+        Só bloqueia sinais CLARAMENTE contra a tendência M15 forte.
+        A tendência M15 precisa ser FORTE (EMAs bem separadas + slope)
+        para que um bloqueio ocorra. Caso contrário, o sinal passa.
 
-        Isso permite:
-        - Trades a favor da tendência sempre
-        - Scalps contra-tendência quando há setup claro (RSI extremo)
-        - Bloqueia apenas sinais contra-tendência sem fundamento
+        RSI em extremo moderado (≤35 ou ≥65) já permite contra-tendência
+        como scalp de reversão.
 
         Retorna: "ALLOW" | "REVERSAL" | "BLOCK"
         """
@@ -249,17 +243,23 @@ class TradingEngine:
                 )
                 if rates_m15 is not None and len(rates_m15) >= 60:
                     df_m15 = pd.DataFrame(rates_m15)
-                    ema20_m15 = df_m15["close"].ewm(span=20, adjust=False).mean()
-                    ema50_m15 = df_m15["close"].ewm(span=50, adjust=False).mean()
+                    close_m15 = df_m15["close"]
+                    ema20_m15 = close_m15.ewm(span=20, adjust=False).mean()
+                    ema50_m15 = close_m15.ewm(span=50, adjust=False).mean()
 
                     # Inclinação da EMA20 M15 (últimas 3 velas = 45 min)
                     ema20_slope = ema20_m15.iloc[-1] - ema20_m15.iloc[-3]
 
-                    if ema20_m15.iloc[-1] > ema50_m15.iloc[-1] and ema20_slope > 0:
+                    # Distância relativa entre EMAs (% do preço)
+                    ema_gap_pct = abs(ema20_m15.iloc[-1] - ema50_m15.iloc[-1]) / close_m15.iloc[-1]
+
+                    # Só declara tendência se EMAs estiverem BEM separadas (> 0.05%)
+                    # Antes era qualquer cruzamento — agora precisa de divergência real
+                    if ema_gap_pct > 0.0005 and ema20_m15.iloc[-1] > ema50_m15.iloc[-1] and ema20_slope > 0:
                         htf_trend = "UP"
-                    elif ema20_m15.iloc[-1] < ema50_m15.iloc[-1] and ema20_slope < 0:
+                    elif ema_gap_pct > 0.0005 and ema20_m15.iloc[-1] < ema50_m15.iloc[-1] and ema20_slope < 0:
                         htf_trend = "DOWN"
-                    # Se EMAs cruzadas mas slope contra → NEUTRAL (indecisão)
+                    # EMAs próximas ou slope contra → NEUTRAL (mercado indeciso)
             except Exception:
                 pass  # falha ao buscar M15, trata como neutro
 
@@ -281,15 +281,16 @@ class TradingEngine:
                 )
                 return "ALLOW"
 
-            # Contra-tendência: só permite se RSI estiver em extremo
+            # Contra-tendência: permite se RSI estiver em zona de reversão
+            # Limiares amplos (35/65) para permitir mais scalps
             if rsi_val is not None:
-                if direction == "BUY" and rsi_val <= 25:
+                if direction == "BUY" and rsi_val <= 35:
                     logger.debug(
                         "[%s] BUY contra M15 (%s) mas RSI=%.1f (oversold) → REVERSAL",
                         symbol, htf_trend, rsi_val,
                     )
                     return "REVERSAL"
-                if direction == "SELL" and rsi_val >= 75:
+                if direction == "SELL" and rsi_val >= 65:
                     logger.debug(
                         "[%s] SELL contra M15 (%s) mas RSI=%.1f (overbought) → REVERSAL",
                         symbol, htf_trend, rsi_val,
@@ -297,7 +298,7 @@ class TradingEngine:
                     return "REVERSAL"
 
             logger.debug(
-                "[%s] %s contra M15 (%s), RSI=%.1f (sem extremo) → BLOCK",
+                "[%s] %s contra M15 forte (%s), RSI=%.1f → BLOCK",
                 symbol, direction, htf_trend, rsi_val or 50,
             )
             return "BLOCK"

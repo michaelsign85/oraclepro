@@ -48,29 +48,47 @@ class RiskManager:
 
     def _enforce_min_stops(self, direction: str, price: float,
                             sl: float, tp: float, symbol: str) -> tuple[float, float]:
-        """Garante que SL/TP respeitem o trade_stops_level mínimo do broker."""
+        """
+        Garante que SL/TP respeitem o trade_stops_level mínimo do broker.
+
+        IMPORTANTE: O broker (Deriv/MT5) valida stops contra o preço de
+        FECHAMENTO da posição:
+          - BUY  → posição fecha no BID → SL e TP medidos a partir do BID
+          - SELL → posição fecha no ASK → SL e TP medidos a partir do ASK
+
+        Portanto, para BUY usamos BID como referência (não ASK),
+        e para SELL usamos ASK (não BID).
+        """
         import MetaTrader5 as mt5
         info = mt5.symbol_info(symbol)
-        if info is None:
+        tick = mt5.symbol_info_tick(symbol)
+        if info is None or tick is None:
             return sl, tp
 
         min_dist = info.trade_stops_level * info.point
+        # Adicionar buffer de segurança (2 points) para evitar rejeições limítrofes
+        buffer = 2 * info.point
+        safe_dist = min_dist + buffer
         digits = info.digits
 
         if direction.upper() == "BUY":
-            if price - sl < min_dist:
-                sl = price - min_dist
-                logger.debug("SL ajustado para min_stops: %.{0}f (dist mín: %.{0}f)".format(digits), sl, min_dist)
-            if tp - price < min_dist:
-                tp = price + min_dist
-                logger.debug("TP ajustado para min_stops: %.{0}f".format(digits), tp)
+            # BUY fecha no BID — broker valida SL/TP contra BID
+            ref = tick.bid
+            if ref - sl < safe_dist:
+                sl = ref - safe_dist
+                logger.debug("SL BUY ajustado (ref=bid): %.{0}f (dist mín: %.{0}f)".format(digits), sl, safe_dist)
+            if tp - ref < safe_dist:
+                tp = ref + safe_dist
+                logger.debug("TP BUY ajustado (ref=bid): %.{0}f".format(digits), tp)
         else:
-            if sl - price < min_dist:
-                sl = price + min_dist
-                logger.debug("SL ajustado para min_stops: %.{0}f".format(digits), sl)
-            if price - tp < min_dist:
-                tp = price - min_dist
-                logger.debug("TP ajustado para min_stops: %.{0}f".format(digits), tp)
+            # SELL fecha no ASK — broker valida SL/TP contra ASK
+            ref = tick.ask
+            if sl - ref < safe_dist:
+                sl = ref + safe_dist
+                logger.debug("SL SELL ajustado (ref=ask): %.{0}f".format(digits), sl)
+            if ref - tp < safe_dist:
+                tp = ref - safe_dist
+                logger.debug("TP SELL ajustado (ref=ask): %.{0}f".format(digits), tp)
 
         return round(sl, digits), round(tp, digits)
 
@@ -193,28 +211,37 @@ class RiskManager:
         """
         Tamanho da posição baseado no % de risco por trade.
         Limitado pelo lot_size configurado e pelos limites do símbolo.
+        volume_min do broker é SEMPRE respeitado (ex: US Oil volume_min=1.0).
         """
-        if sl_distance <= 0:
-            return self._trading_cfg.lot_size
-
         import MetaTrader5 as mt5
-        account = mt5.account_info()
-        if account is None:
-            return self._trading_cfg.lot_size
-
-        risk_amount = account.balance * (self._cfg.max_risk_per_trade_pct / 100)
 
         symbol = symbol or self._trading_cfg.symbol
         symbol_info = mt5.symbol_info(symbol)
-        if symbol_info is None:
-            return self._trading_cfg.lot_size
+
+        def _clamp_volume(raw: float) -> float:
+            """Aplica volume_min/max/step do símbolo."""
+            if symbol_info is None:
+                return round(raw, 2)
+            vol = max(symbol_info.volume_min, min(raw, symbol_info.volume_max))
+            step = symbol_info.volume_step
+            vol = round(vol / step) * step
+            return round(vol, 2)
+
+        if sl_distance <= 0:
+            return _clamp_volume(self._trading_cfg.lot_size)
+
+        account = mt5.account_info()
+        if account is None or symbol_info is None:
+            return _clamp_volume(self._trading_cfg.lot_size)
+
+        risk_amount = account.balance * (self._cfg.max_risk_per_trade_pct / 100)
 
         point_value = symbol_info.trade_tick_value
         sl_points = sl_distance / symbol_info.point
         cost_per_lot = sl_points * point_value
 
         if cost_per_lot <= 0:
-            return self._trading_cfg.lot_size
+            return _clamp_volume(self._trading_cfg.lot_size)
 
         size = risk_amount / cost_per_lot
 
@@ -223,12 +250,7 @@ class RiskManager:
         if max_lot > 0:
             size = min(size, max_lot)
 
-        # Respeitar limites do símbolo (volume_min, volume_max, volume_step)
-        size = max(symbol_info.volume_min, min(size, symbol_info.volume_max))
-        step = symbol_info.volume_step
-        size = round(size / step) * step
-
-        return round(size, 2)
+        return _clamp_volume(size)
 
     # ── Breakeven (Move SL para preço de entrada quando em lucro) ─────────
 
