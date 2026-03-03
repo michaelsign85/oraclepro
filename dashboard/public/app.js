@@ -325,7 +325,7 @@ function updateQuickConfig(cfg) {
     const items = [
         { label: "Conta MT5", value: cfg.mt5.account || "Não configurada", ok: !!cfg.mt5.account },
         { label: "Servidor", value: cfg.mt5.server || "Não configurado", ok: !!cfg.mt5.server },
-        { label: "Símbolo", value: cfg.trading.symbol, ok: true },
+        { label: "Símbolos", value: (cfg.trading.symbols || [cfg.trading.symbol || "—"]).join(", "), ok: true },
         { label: "Timeframe", value: cfg.trading.timeframe, ok: true },
         { label: "Risco/Trade", value: cfg.risk.max_risk_per_trade_pct + "%", ok: cfg.risk.max_risk_per_trade_pct <= 3 },
         { label: "Perda Diária", value: cfg.risk.max_daily_loss_pct + "%", ok: cfg.risk.max_daily_loss_pct <= 5 },
@@ -592,7 +592,7 @@ function runChecklist() {
         { label: "Senha MT5 definida", ok: !!cfg.mt5.password },
         { label: "Servidor MT5 definido", ok: !!cfg.mt5.server },
         { label: "Caminho do terminal MT5", ok: !!cfg.mt5.path },
-        { label: "Símbolo de negociação", ok: !!cfg.trading.symbol },
+        { label: "Símbolo de negociação", ok: !!(cfg.trading.symbols && cfg.trading.symbols.length > 0) },
         { label: "Horários de negociação", ok: !!cfg.trading.allowed_hours.start && !!cfg.trading.allowed_hours.end },
         { label: "Risco por trade ≤ 3%", ok: cfg.risk.max_risk_per_trade_pct <= 3 },
         { label: "Perda diária ≤ 5%", ok: cfg.risk.max_daily_loss_pct <= 5 },
