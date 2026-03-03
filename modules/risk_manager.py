@@ -291,8 +291,11 @@ class RiskManager:
                 continue
             atr = np.mean([r['high'] - r['low'] for r in rates[-20:]])
 
-            # Ativação: max(ATR × mult, spread + min_dist) para garantir espaço
-            activation_dist = max(atr * activation_mult, spread_price + min_dist)
+            # Ativação: max(ATR × mult, min_dist + buffer)
+            # NÃO usa spread no floor — profit_dist já desconta spread implicitamente
+            # (BUY: profit = bid - ask_entry, spread já pago)
+            buffer = 2 * info.point
+            activation_dist = max(atr * activation_mult, min_dist + buffer)
 
             if pos.type == mt5.ORDER_TYPE_BUY:
                 current = tick.bid
@@ -381,8 +384,8 @@ class RiskManager:
 
             atr = np.mean([r['high'] - r['low'] for r in rates[-20:]])
             trail_dist = max(atr * trail_atr_mult, min_dist)
-            # Ativação: garantir que cobre spread + min_dist
-            activation_dist = max(atr * activation_mult, spread_price + min_dist + trail_dist)
+            # Ativação: min_dist + trail_dist como floor (sem spread)
+            activation_dist = max(atr * activation_mult, min_dist + trail_dist)
 
             if pos.type == mt5.ORDER_TYPE_BUY:
                 current = tick.bid

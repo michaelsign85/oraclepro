@@ -218,14 +218,16 @@ class TradingEngine:
         self, direction: str, df_m1: pd.DataFrame, symbol: str
     ) -> str:
         """
-        Filtro leve de confirmação multi-timeframe.
+        Filtro de confirmação multi-timeframe adaptativo ao perfil.
 
-        Só bloqueia sinais CLARAMENTE contra a tendência M15 forte.
-        A tendência M15 precisa ser FORTE (EMAs bem separadas + slope)
-        para que um bloqueio ocorra. Caso contrário, o sinal passa.
+        Escolhe o HTF de confirmação baseado no timeframe de trading:
+          M1  → confirma com M5  (rápido, não bloqueia demais)
+          M5  → confirma com M15
+          M15 → confirma com H1
+          H1  → confirma com H4
 
-        RSI em extremo moderado (≤35 ou ≥65) já permite contra-tendência
-        como scalp de reversão.
+        Só bloqueia contra tendência FORTE no HTF (EMA gap > 0.05%).
+        RSI em zona de reversão (35/65) permite scalps contra-tendência.
 
         Retorna: "ALLOW" | "REVERSAL" | "BLOCK"
         """
@@ -235,35 +237,44 @@ class TradingEngine:
             if len(df_m1) < 30:
                 return "ALLOW"
 
-            # ── 1. Tendência MACRO no M15 ────────────────────────────────
+            # ── 0. Mapear timeframe de confirmação ───────────────────────
+            tf_map = {
+                "M1":  mt5_mod.TIMEFRAME_M5,
+                "M5":  mt5_mod.TIMEFRAME_M15,
+                "M15": mt5_mod.TIMEFRAME_H1,
+                "H1":  mt5_mod.TIMEFRAME_H4,
+                "H4":  mt5_mod.TIMEFRAME_D1,
+                "D1":  mt5_mod.TIMEFRAME_W1,
+            }
+            current_tf = self._settings.trading.timeframe
+            htf = tf_map.get(current_tf, mt5_mod.TIMEFRAME_M15)
+            htf_label = {
+                mt5_mod.TIMEFRAME_M5: "M5", mt5_mod.TIMEFRAME_M15: "M15",
+                mt5_mod.TIMEFRAME_H1: "H1", mt5_mod.TIMEFRAME_H4: "H4",
+                mt5_mod.TIMEFRAME_D1: "D1", mt5_mod.TIMEFRAME_W1: "W1",
+            }.get(htf, "HTF")
+
+            # ── 1. Tendência no HTF de confirmação ───────────────────────
             htf_trend = "NEUTRAL"
             try:
-                rates_m15 = mt5_mod.copy_rates_from_pos(
-                    symbol, mt5_mod.TIMEFRAME_M15, 0, 100
-                )
-                if rates_m15 is not None and len(rates_m15) >= 60:
-                    df_m15 = pd.DataFrame(rates_m15)
-                    close_m15 = df_m15["close"]
-                    ema20_m15 = close_m15.ewm(span=20, adjust=False).mean()
-                    ema50_m15 = close_m15.ewm(span=50, adjust=False).mean()
+                rates_htf = mt5_mod.copy_rates_from_pos(symbol, htf, 0, 100)
+                if rates_htf is not None and len(rates_htf) >= 60:
+                    df_htf = pd.DataFrame(rates_htf)
+                    close_htf = df_htf["close"]
+                    ema20 = close_htf.ewm(span=20, adjust=False).mean()
+                    ema50 = close_htf.ewm(span=50, adjust=False).mean()
 
-                    # Inclinação da EMA20 M15 (últimas 3 velas = 45 min)
-                    ema20_slope = ema20_m15.iloc[-1] - ema20_m15.iloc[-3]
+                    slope = ema20.iloc[-1] - ema20.iloc[-3]
+                    ema_gap_pct = abs(ema20.iloc[-1] - ema50.iloc[-1]) / close_htf.iloc[-1]
 
-                    # Distância relativa entre EMAs (% do preço)
-                    ema_gap_pct = abs(ema20_m15.iloc[-1] - ema50_m15.iloc[-1]) / close_m15.iloc[-1]
-
-                    # Só declara tendência se EMAs estiverem BEM separadas (> 0.05%)
-                    # Antes era qualquer cruzamento — agora precisa de divergência real
-                    if ema_gap_pct > 0.0005 and ema20_m15.iloc[-1] > ema50_m15.iloc[-1] and ema20_slope > 0:
+                    if ema_gap_pct > 0.0005 and ema20.iloc[-1] > ema50.iloc[-1] and slope > 0:
                         htf_trend = "UP"
-                    elif ema_gap_pct > 0.0005 and ema20_m15.iloc[-1] < ema50_m15.iloc[-1] and ema20_slope < 0:
+                    elif ema_gap_pct > 0.0005 and ema20.iloc[-1] < ema50.iloc[-1] and slope < 0:
                         htf_trend = "DOWN"
-                    # EMAs próximas ou slope contra → NEUTRAL (mercado indeciso)
             except Exception:
-                pass  # falha ao buscar M15, trata como neutro
+                pass
 
-            # ── 2. RSI do M1 para detectar extremos ─────────────────────
+            # ── 2. RSI do timeframe operacional ──────────────────────────
             rsi_val = None
             if "rsi" in df_m1.columns:
                 rsi_val = df_m1["rsi"].iloc[-1]
@@ -276,30 +287,29 @@ class TradingEngine:
 
             if aligned:
                 logger.debug(
-                    "[%s] %s alinhado com M15 (%s) → ALLOW",
-                    symbol, direction, htf_trend,
+                    "[%s] %s alinhado com %s (%s) → ALLOW",
+                    symbol, direction, htf_label, htf_trend,
                 )
                 return "ALLOW"
 
             # Contra-tendência: permite se RSI estiver em zona de reversão
-            # Limiares amplos (35/65) para permitir mais scalps
             if rsi_val is not None:
                 if direction == "BUY" and rsi_val <= 35:
                     logger.debug(
-                        "[%s] BUY contra M15 (%s) mas RSI=%.1f (oversold) → REVERSAL",
-                        symbol, htf_trend, rsi_val,
+                        "[%s] BUY contra %s (%s) mas RSI=%.1f (oversold) → REVERSAL",
+                        symbol, htf_label, htf_trend, rsi_val,
                     )
                     return "REVERSAL"
                 if direction == "SELL" and rsi_val >= 65:
                     logger.debug(
-                        "[%s] SELL contra M15 (%s) mas RSI=%.1f (overbought) → REVERSAL",
-                        symbol, htf_trend, rsi_val,
+                        "[%s] SELL contra %s (%s) mas RSI=%.1f (overbought) → REVERSAL",
+                        symbol, htf_label, htf_trend, rsi_val,
                     )
                     return "REVERSAL"
 
             logger.debug(
-                "[%s] %s contra M15 forte (%s), RSI=%.1f → BLOCK",
-                symbol, direction, htf_trend, rsi_val or 50,
+                "[%s] %s contra %s forte (%s), RSI=%.1f → BLOCK",
+                symbol, direction, htf_label, htf_trend, rsi_val or 50,
             )
             return "BLOCK"
 
