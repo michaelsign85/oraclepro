@@ -228,7 +228,7 @@ class TradingEngine:
         )
 
         # Só executa se Risk/Reward for favorável
-        if levels.risk_reward_ratio < 1.5:
+        if levels.risk_reward_ratio < 0.8:
             logger.info("R/R insuficiente (%.2f). Operação descartada.", levels.risk_reward_ratio)
             return
 

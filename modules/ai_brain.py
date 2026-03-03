@@ -314,15 +314,15 @@ class AIBrain:
         adjusted_prob = prob + (sentiment_score * 0.1)  # sentimento influencia levemente
         adjusted_prob = max(0.0, min(1.0, adjusted_prob))
 
-        if adjusted_prob > 0.55 and confidence > 0.3:
+        if adjusted_prob > 0.52 and confidence > 0.05:
             direction = "BUY"
-        elif adjusted_prob < 0.45 and confidence > 0.3:
+        elif adjusted_prob < 0.48 and confidence > 0.05:
             direction = "SELL"
         else:
             direction = "NEUTRAL"
 
-        # Em lateralização, exigir confiança maior
-        if regime == MarketRegime.RANGING and confidence < 0.5:
+        # Em lateralização, exigir confiança um pouco maior
+        if regime == MarketRegime.RANGING and confidence < 0.10:
             direction = "NEUTRAL"
 
         signal = Signal(

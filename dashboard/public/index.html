@@ -991,17 +991,13 @@
                                     <optgroup label="🥇 Ouro">
                                         <option value="XAUUSD">XAUUSD — Ouro / USD</option>
                                         <option value="XAUEUR">XAUEUR — Ouro / EUR</option>
-                                        <option value="XAUGBP">XAUGBP — Ouro / GBP</option>
-                                        <option value="XAUAUD">XAUAUD — Ouro / AUD</option>
                                     </optgroup>
                                     <optgroup label="🛢️ Petróleo">
-                                        <option value="USOUSD">USOUSD — Petróleo WTI</option>
-                                        <option value="UKOUSD">UKOUSD — Petróleo Brent</option>
+                                        <option value="US Oil">US Oil — Petróleo WTI</option>
+                                        <option value="UK Brent Oil">UK Brent Oil — Petróleo Brent</option>
                                     </optgroup>
                                     <optgroup label="🪙 Metais">
                                         <option value="XAGUSD">XAGUSD — Prata / USD</option>
-                                        <option value="XPDUSD">XPDUSD — Paládio / USD</option>
-                                        <option value="XPTUSD">XPTUSD — Platina / USD</option>
                                     </optgroup>
                                     <optgroup label="💱 Forex">
                                         <option value="EURUSD">EURUSD — Euro / USD</option>
@@ -1025,7 +1021,8 @@
                                         <option value="ETHUSD">ETHUSD — Ethereum / USD</option>
                                     </optgroup>
                                 </select>
-                                <div class="form-hint">Segure Ctrl para selecionar múltiplos símbolos. O bot analisará todos simultaneamente.</div>
+                                <div class="form-hint">Segure Ctrl para selecionar múltiplos símbolos. O bot analisará
+                                    todos simultaneamente.</div>
                             </div>
                             <div class="form-row-3">
                                 <div class="form-group">
@@ -1452,17 +1449,39 @@
                         <table style="width:100%;border-collapse:collapse;font-size:13px;" id="positionsTable">
                             <thead>
                                 <tr style="background: var(--bg-input); border-bottom: 1px solid var(--border);">
-                                    <th style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">Ticket</th>
-                                    <th style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">Símbolo</th>
-                                    <th style="padding:10px 14px;text-align:center;color:var(--text-muted);font-weight:500;">Tipo</th>
-                                    <th style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">Volume</th>
-                                    <th style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">Preço Abertura</th>
-                                    <th style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">Preço Atual</th>
-                                    <th style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">SL</th>
-                                    <th style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">TP</th>
-                                    <th style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">Lucro</th>
-                                    <th style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">Abertura</th>
-                                    <th style="padding:10px 14px;text-align:center;color:var(--text-muted);font-weight:500;">Ação</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">
+                                        Ticket</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">
+                                        Símbolo</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:center;color:var(--text-muted);font-weight:500;">
+                                        Tipo</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">
+                                        Volume</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">
+                                        Preço Abertura</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">
+                                        Preço Atual</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">
+                                        SL</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">
+                                        TP</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">
+                                        Lucro</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">
+                                        Abertura</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:center;color:var(--text-muted);font-weight:500;">
+                                        Ação</th>
                                 </tr>
                             </thead>
                             <tbody id="positionsBody">
@@ -1485,15 +1504,33 @@
                         <table style="width:100%;border-collapse:collapse;font-size:13px;">
                             <thead>
                                 <tr style="background: var(--bg-input); border-bottom: 1px solid var(--border);">
-                                    <th style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">Ticket</th>
-                                    <th style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">Símbolo</th>
-                                    <th style="padding:10px 14px;text-align:center;color:var(--text-muted);font-weight:500;">Tipo</th>
-                                    <th style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">Volume</th>
-                                    <th style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">Preço</th>
-                                    <th style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">Lucro</th>
-                                    <th style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">Swap</th>
-                                    <th style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">Data</th>
-                                    <th style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">Comentário</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">
+                                        Ticket</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">
+                                        Símbolo</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:center;color:var(--text-muted);font-weight:500;">
+                                        Tipo</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">
+                                        Volume</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">
+                                        Preço</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">
+                                        Lucro</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:right;color:var(--text-muted);font-weight:500;">
+                                        Swap</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">
+                                        Data</th>
+                                    <th
+                                        style="padding:10px 14px;text-align:left;color:var(--text-muted);font-weight:500;">
+                                        Comentário</th>
                                 </tr>
                             </thead>
                             <tbody id="dealsBody">
