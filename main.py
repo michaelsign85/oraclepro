@@ -59,8 +59,8 @@ class TradingEngine:
         """Conecta ao MT5 e inicia o loop de trading."""
         logger.info("=" * 60)
         logger.info("  ORACLE PRO — Sistema de Trading Automatizado")
-        logger.info("  Símbolo: %s | Timeframe: %s",
-                     self._settings.trading.symbol,
+        logger.info("  Símbolos: %s | Timeframe: %s",
+                     ", ".join(self._settings.trading.symbols),
                      self._settings.trading.timeframe)
         logger.info("=" * 60)
 
@@ -114,57 +114,14 @@ class TradingEngine:
                     time.sleep(60)
                     continue
 
-                # ── 3. Coletar dados ─────────────────────────────────────────
-                df = self.collector.fetch_ohlcv(bars=500)
-                if df.empty:
-                    logger.warning("Sem dados. Tentando novamente em 30s.")
-                    time.sleep(30)
-                    continue
+                # ── 3. Iterar sobre cada símbolo ─────────────────────────────
+                for symbol in self._settings.trading.symbols:
+                    self._process_symbol(symbol, cycle)
 
-                # ── 4. Pipeline de pré-processamento ─────────────────────────
-                df_clean = self.pipeline.clean(df)
-                df_enriched = self.pipeline.add_indicators(df_clean)
-                df_normalized = self.pipeline.normalize(df_enriched, fit=True)
+                # ── 4. Trailing Stop em TODAS as posições abertas ────────────
+                self.risk.apply_trailing_stop()
 
-                features = [f for f in self._settings.ai.lstm.features
-                            if f in df_normalized.columns]
-                X, _ = self.pipeline.create_sequences(
-                    df_normalized, features,
-                    seq_length=self._settings.ai.lstm.sequence_length,
-                )
-
-                if len(X) == 0:
-                    logger.warning("Sequência insuficiente para predição.")
-                    time.sleep(30)
-                    continue
-
-                # Pega a última sequência para inferência
-                X_latest = X[-1:].copy()
-
-                # ── 5. Gerar sinal IA ────────────────────────────────────────
-                signal = self.brain.generate_signal(
-                    df=df_enriched,
-                    X_latest=X_latest,
-                    headlines=None,  # Preencher com feed de notícias real
-                )
-
-                self.orchestrator.on_signal({
-                    "direction": signal.direction,
-                    "strength": signal.strength,
-                    "regime": signal.regime.name,
-                    "sentiment": signal.sentiment_score,
-                    "confidence": signal.confidence,
-                    "cycle": cycle,
-                })
-
-                # ── 6. Executar se sinal válido ──────────────────────────────
-                if signal.direction in ("BUY", "SELL"):
-                    self._execute_signal(signal, df_enriched)
-
-                # ── 7. Trailing Stop em posições abertas ─────────────────────
-                self.risk.apply_trailing_stop(adapted_params=signal.metadata)
-
-                # ── 8. Aguardar próximo ciclo ────────────────────────────────
+                # ── 5. Aguardar próximo ciclo ────────────────────────────────
                 self._wait_next_candle()
 
             except KeyboardInterrupt:
@@ -182,13 +139,67 @@ class TradingEngine:
 
                 time.sleep(self._settings.resilience.retry_delay_seconds)
 
+    # ── Processar um símbolo ─────────────────────────────────────────────────
+
+    def _process_symbol(self, symbol: str, cycle: int) -> None:
+        """Executa o ciclo completo de análise e decisão para um símbolo."""
+        try:
+            # Coletar dados
+            df = self.collector.fetch_ohlcv(symbol=symbol, bars=500)
+            if df.empty:
+                logger.warning("[%s] Sem dados. Pulando.", symbol)
+                return
+
+            # Pipeline de pré-processamento
+            df_clean = self.pipeline.clean(df)
+            df_enriched = self.pipeline.add_indicators(df_clean)
+            df_normalized = self.pipeline.normalize(df_enriched, fit=True)
+
+            features = [f for f in self._settings.ai.lstm.features
+                        if f in df_normalized.columns]
+            X, _ = self.pipeline.create_sequences(
+                df_normalized, features,
+                seq_length=self._settings.ai.lstm.sequence_length,
+            )
+
+            if len(X) == 0:
+                logger.warning("[%s] Sequência insuficiente para predição.", symbol)
+                return
+
+            X_latest = X[-1:].copy()
+
+            # Gerar sinal IA
+            signal = self.brain.generate_signal(
+                df=df_enriched,
+                X_latest=X_latest,
+                headlines=None,
+            )
+
+            self.orchestrator.on_signal({
+                "symbol": symbol,
+                "direction": signal.direction,
+                "strength": signal.strength,
+                "regime": signal.regime.name,
+                "sentiment": signal.sentiment_score,
+                "confidence": signal.confidence,
+                "cycle": cycle,
+            })
+
+            # Executar se sinal válido
+            if signal.direction in ("BUY", "SELL"):
+                self._execute_signal(signal, df_enriched, symbol)
+
+        except Exception as exc:
+            logger.error("[%s] Erro ao processar: %s", symbol, exc)
+
     # ── Execução de Sinal ────────────────────────────────────────────────────
 
-    def _execute_signal(self, signal: Signal, df) -> None:
+    def _execute_signal(self, signal: Signal, df, symbol: str = None) -> None:
         """Calcula risk levels e envia a ordem."""
         import MetaTrader5 as mt5
 
-        tick = mt5.symbol_info_tick(self._settings.trading.symbol)
+        symbol = symbol or self._settings.trading.symbol
+        tick = mt5.symbol_info_tick(symbol)
         if tick is None:
             return
 
@@ -227,6 +238,7 @@ class TradingEngine:
             sl=levels.stop_loss,
             tp=levels.take_profit,
             comment=f"Oracle_{signal.regime.name}_{signal.direction}",
+            symbol=symbol,
         )
 
         self.orchestrator.on_order(result)

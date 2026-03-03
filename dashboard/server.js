@@ -207,6 +207,85 @@ app.post("/api/bot/stop", (req, res) => {
 
 // ═══════════════════════════ API: Test Webhook n8n ═══════════════════════
 
+// GET /api/positions — Consulta posições abertas e info da conta MT5
+app.get("/api/positions", (req, res) => {
+    const posScript = path.join(__dirname, "..", "get_positions.py");
+    const proc = spawn("python", [posScript], {
+        cwd: path.join(__dirname, ".."),
+        timeout: 15000,
+    });
+
+    let stdout = "";
+    let stderr = "";
+
+    proc.stdout.on("data", (data) => { stdout += data.toString(); });
+    proc.stderr.on("data", (data) => { stderr += data.toString(); });
+
+    proc.on("close", (code) => {
+        try {
+            const result = JSON.parse(stdout);
+            res.json(result);
+        } catch (e) {
+            res.status(500).json({
+                success: false,
+                error: stderr || stdout || "Falha ao consultar posições.",
+            });
+        }
+    });
+
+    proc.on("error", (err) => {
+        res.status(500).json({
+            success: false,
+            error: "Não foi possível executar get_positions.py: " + err.message,
+        });
+    });
+});
+
+// POST /api/positions/:ticket/close — Fecha uma posição pelo ticket
+app.post("/api/positions/:ticket/close", (req, res) => {
+    const ticket = req.params.ticket;
+    const closeScript = `
+import json, sys, MetaTrader5 as mt5
+sys.path.insert(0, '${path.join(__dirname, "..").replace(/\\/g, "/")}')
+from config.config import load_settings
+s = load_settings()
+mt5.initialize(path=s.mt5.path, login=s.mt5.account, password=s.mt5.password, server=s.mt5.server, timeout=s.mt5.timeout_ms)
+positions = mt5.positions_get(ticket=${ticket})
+if not positions:
+    print(json.dumps({"success": False, "error": "Posição não encontrada"}))
+    mt5.shutdown()
+    sys.exit()
+p = positions[0]
+close_type = mt5.ORDER_TYPE_SELL if p.type == mt5.ORDER_TYPE_BUY else mt5.ORDER_TYPE_BUY
+tick = mt5.symbol_info_tick(p.symbol)
+price = tick.bid if close_type == mt5.ORDER_TYPE_SELL else tick.ask
+req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": p.symbol, "volume": p.volume, "type": close_type, "position": ${ticket}, "price": price, "deviation": s.trading.deviation, "magic": s.trading.magic_number, "comment": "Dashboard_Close", "type_time": mt5.ORDER_TIME_GTC, "type_filling": mt5.ORDER_FILLING_IOC}
+result = mt5.order_send(req)
+ok = result and result.retcode == mt5.TRADE_RETCODE_DONE
+print(json.dumps({"success": ok, "ticket": ${ticket}, "retcode": result.retcode if result else -1, "comment": result.comment if result else "Erro"}))
+mt5.shutdown()
+`;
+
+    const proc = spawn("python", ["-c", closeScript], {
+        cwd: path.join(__dirname, ".."),
+        timeout: 15000,
+    });
+
+    let stdout = "";
+    let stderr = "";
+
+    proc.stdout.on("data", (data) => { stdout += data.toString(); });
+    proc.stderr.on("data", (data) => { stderr += data.toString(); });
+
+    proc.on("close", () => {
+        try {
+            res.json(JSON.parse(stdout));
+        } catch (e) {
+            res.status(500).json({ success: false, error: stderr || stdout || "Falha ao fechar posição." });
+        }
+    });
+});
+
 // POST /api/test-webhook — Dispara um evento de teste para o webhook do n8n
 app.post("/api/test-webhook", async (req, res) => {
     try {

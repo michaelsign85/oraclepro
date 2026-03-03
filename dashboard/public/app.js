@@ -37,6 +37,7 @@ function showPage(pageId) {
         dashboard: "Dashboard",
         settings: "Configurações",
         logs: "Logs do Sistema",
+        positions: "Posições & Ordens",
         control: "Controle do Bot",
     };
     document.getElementById("pageTitle").textContent = titles[pageId] || pageId;
@@ -44,6 +45,7 @@ function showPage(pageId) {
     // Recarrega logs ao acessar
     if (pageId === "logs") loadLogs();
     if (pageId === "control") runChecklist();
+    if (pageId === "positions") loadPositions();
 }
 
 // ═══════════════════════════ Tabs ════════════════════════════════════════════
@@ -115,21 +117,28 @@ function populateForm(cfg) {
     setVal("mt5_path", cfg.mt5.path || "");
     setVal("mt5_timeout_ms", cfg.mt5.timeout_ms);
 
-    // Trading — se o símbolo salvo não está no <select>, adiciona como opção
-    const symSelect = document.getElementById("trading_symbol");
-    const symValue = cfg.trading.symbol;
-    if (symValue && !symSelect.querySelector(`option[value="${symValue}"]`)) {
-        const opt = document.createElement("option");
-        opt.value = symValue;
-        opt.textContent = `${symValue} — Personalizado`;
-        symSelect.prepend(opt);
-    }
-    setVal("trading_symbol", symValue);
+    // Trading — multi-símbolos
+    const symSelect = document.getElementById("trading_symbols");
+    const symbols = cfg.trading.symbols || [cfg.trading.symbol || "XAUUSD"];
+    // Adiciona símbolos personalizados que não estão no select
+    symbols.forEach(sym => {
+        if (sym && !symSelect.querySelector(`option[value="${sym}"]`)) {
+            const opt = document.createElement("option");
+            opt.value = sym;
+            opt.textContent = `${sym} — Personalizado`;
+            symSelect.prepend(opt);
+        }
+    });
+    // Seleciona os símbolos salvos
+    Array.from(symSelect.options).forEach(opt => {
+        opt.selected = symbols.includes(opt.value);
+    });
     setVal("trading_timeframe", cfg.trading.timeframe);
     setVal("trading_magic_number", cfg.trading.magic_number);
     setVal("trading_lot_size", cfg.trading.lot_size);
     setVal("trading_deviation", cfg.trading.deviation);
-    setVal("trading_max_positions", cfg.trading.max_positions);
+    setVal("trading_max_positions_per_symbol", cfg.trading.max_positions_per_symbol || cfg.trading.max_positions || 3);
+    setVal("trading_max_positions_total", cfg.trading.max_positions_total || 10);
     setVal("trading_hours_start", cfg.trading.allowed_hours.start);
     setVal("trading_hours_end", cfg.trading.allowed_hours.end);
 
@@ -204,12 +213,13 @@ function collectForm() {
             timeout_ms: getNum("mt5_timeout_ms"),
         },
         trading: {
-            symbol: getVal("trading_symbol"),
+            symbols: Array.from(document.getElementById("trading_symbols").selectedOptions).map(o => o.value),
             timeframe: getVal("trading_timeframe"),
             magic_number: getNum("trading_magic_number"),
             deviation: getNum("trading_deviation"),
             lot_size: getFloat("trading_lot_size"),
-            max_positions: getNum("trading_max_positions"),
+            max_positions_per_symbol: getNum("trading_max_positions_per_symbol"),
+            max_positions_total: getNum("trading_max_positions_total"),
             allowed_hours: {
                 start: getVal("trading_hours_start"),
                 end: getVal("trading_hours_end"),
@@ -288,7 +298,8 @@ function collectForm() {
 // ═══════════════════════════ Dashboard Stats ═════════════════════════════════
 
 function updateDashboardStats(cfg) {
-    document.getElementById("statSymbol").textContent = cfg.trading.symbol || "—";
+    const symbols = cfg.trading.symbols || [cfg.trading.symbol || "—"];
+    document.getElementById("statSymbol").textContent = symbols.length <= 2 ? symbols.join(", ") : symbols.length + " ativos";
     document.getElementById("statTimeframe").textContent = cfg.trading.timeframe || "—";
     document.getElementById("statRisk").textContent = cfg.risk.max_risk_per_trade_pct + "%";
 
@@ -742,6 +753,117 @@ function escapeHtml(text) {
     const div = document.createElement("div");
     div.textContent = text;
     return div.innerHTML;
+}
+
+// ═══════════════════════════ Positions ═══════════════════════════════════════
+
+let positionsTimer = null;
+
+async function loadPositions() {
+    try {
+        const resp = await fetch("/api/positions");
+        if (!resp.ok) throw new Error("Falha ao carregar posições");
+        const data = await resp.json();
+
+        if (!data.success) {
+            toast("Erro ao carregar posições: " + (data.error || ""), "error");
+            return;
+        }
+
+        // Account stats
+        const acc = data.account;
+        document.getElementById("posBalance").textContent = `$${acc.balance.toLocaleString()}`;
+        document.getElementById("posEquity").textContent = `$${acc.equity.toLocaleString()}`;
+        document.getElementById("posFreeMargin").textContent = `$${acc.free_margin.toLocaleString()}`;
+
+        const profitEl = document.getElementById("posProfit");
+        profitEl.textContent = `$${data.total_profit >= 0 ? "+" : ""}${data.total_profit.toFixed(2)}`;
+        profitEl.className = `stat-value ${data.total_profit >= 0 ? "text-success" : "text-danger"}`;
+
+        // Positions count
+        document.getElementById("posCount").textContent =
+            `${data.positions_count} posição(ões) | ${data.bot_positions_count} do bot | Símbolos: ${data.symbols_active.join(", ") || "nenhum"}`;
+
+        // Positions table
+        const tbody = document.getElementById("positionsBody");
+        if (data.positions.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="11" style="padding:30px;text-align:center;color:var(--text-muted);">Nenhuma posição aberta.</td></tr>`;
+        } else {
+            tbody.innerHTML = data.positions.map(p => {
+                const profitColor = p.profit >= 0 ? "var(--success)" : "var(--danger)";
+                const typeColor = p.type === "BUY" ? "var(--success)" : "var(--danger)";
+                const botBadge = p.is_bot ? `<span class="badge badge-success" style="margin-left:6px;">BOT</span>` : "";
+                return `<tr style="border-bottom:1px solid var(--border);">
+                    <td style="padding:8px 14px;font-family:var(--mono);font-size:12px;">${p.ticket}</td>
+                    <td style="padding:8px 14px;font-weight:600;">${p.symbol}${botBadge}</td>
+                    <td style="padding:8px 14px;text-align:center;"><span style="color:${typeColor};font-weight:600;">${p.type}</span></td>
+                    <td style="padding:8px 14px;text-align:right;">${p.volume}</td>
+                    <td style="padding:8px 14px;text-align:right;font-family:var(--mono);">${p.price_open}</td>
+                    <td style="padding:8px 14px;text-align:right;font-family:var(--mono);">${p.price_current}</td>
+                    <td style="padding:8px 14px;text-align:right;font-family:var(--mono);">${p.sl || "—"}</td>
+                    <td style="padding:8px 14px;text-align:right;font-family:var(--mono);">${p.tp || "—"}</td>
+                    <td style="padding:8px 14px;text-align:right;font-weight:600;color:${profitColor};">${p.profit >= 0 ? "+" : ""}${p.profit.toFixed(2)}</td>
+                    <td style="padding:8px 14px;font-size:12px;color:var(--text-muted);">${p.time_open}</td>
+                    <td style="padding:8px 14px;text-align:center;">
+                        <button class="btn btn-danger btn-sm" onclick="closePosition(${p.ticket})" style="padding:4px 10px;font-size:11px;">Fechar</button>
+                    </td>
+                </tr>`;
+            }).join("");
+        }
+
+        // Recent deals
+        const dealsBody = document.getElementById("dealsBody");
+        if (data.recent_deals.length === 0) {
+            dealsBody.innerHTML = `<tr><td colspan="9" style="padding:30px;text-align:center;color:var(--text-muted);">Nenhuma operação nos últimos 7 dias.</td></tr>`;
+        } else {
+            dealsBody.innerHTML = data.recent_deals.map(d => {
+                const profitColor = d.profit >= 0 ? "var(--success)" : "var(--danger)";
+                const typeColor = d.type === "BUY" ? "var(--success)" : d.type === "SELL" ? "var(--danger)" : "var(--text-muted)";
+                return `<tr style="border-bottom:1px solid var(--border);">
+                    <td style="padding:8px 14px;font-family:var(--mono);font-size:12px;">${d.ticket}</td>
+                    <td style="padding:8px 14px;font-weight:600;">${d.symbol}</td>
+                    <td style="padding:8px 14px;text-align:center;"><span style="color:${typeColor};font-weight:600;">${d.type}</span></td>
+                    <td style="padding:8px 14px;text-align:right;">${d.volume}</td>
+                    <td style="padding:8px 14px;text-align:right;font-family:var(--mono);">${d.price}</td>
+                    <td style="padding:8px 14px;text-align:right;font-weight:600;color:${profitColor};">${d.profit >= 0 ? "+" : ""}${d.profit.toFixed(2)}</td>
+                    <td style="padding:8px 14px;text-align:right;">${d.swap.toFixed(2)}</td>
+                    <td style="padding:8px 14px;font-size:12px;color:var(--text-muted);">${d.time}</td>
+                    <td style="padding:8px 14px;font-size:12px;color:var(--text-muted);">${d.comment || "—"}</td>
+                </tr>`;
+            }).join("");
+        }
+
+        // Auto-refresh every 10s while on positions page
+        clearInterval(positionsTimer);
+        positionsTimer = setInterval(() => {
+            const page = document.getElementById("page-positions");
+            if (page && page.classList.contains("active")) {
+                loadPositions();
+            } else {
+                clearInterval(positionsTimer);
+            }
+        }, 10000);
+
+    } catch (err) {
+        toast("Erro ao carregar posições: " + err.message, "error");
+    }
+}
+
+async function closePosition(ticket) {
+    if (!confirm(`Deseja fechar a posição #${ticket}?`)) return;
+
+    try {
+        const resp = await fetch(`/api/positions/${ticket}/close`, { method: "POST" });
+        const data = await resp.json();
+        if (data.success) {
+            toast(`Posição #${ticket} fechada com sucesso!`, "success");
+            loadPositions();
+        } else {
+            toast(`Falha ao fechar #${ticket}: ${data.error || data.comment}`, "error");
+        }
+    } catch (err) {
+        toast("Erro: " + err.message, "error");
+    }
 }
 
 // ═══════════════════════════ Toast ═══════════════════════════════════════════

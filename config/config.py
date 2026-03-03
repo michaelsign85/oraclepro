@@ -28,13 +28,19 @@ class MT5Config:
 
 @dataclass(frozen=True)
 class TradingConfig:
-    symbol: str
+    symbols: List[str]
     timeframe: str
     magic_number: int
     deviation: int
     lot_size: float
-    max_positions: int
+    max_positions_per_symbol: int
+    max_positions_total: int
     allowed_hours: Dict[str, str]
+
+    @property
+    def symbol(self) -> str:
+        """Retorna o primeiro símbolo (compatibilidade)."""
+        return self.symbols[0] if self.symbols else "XAUUSD"
 
 
 @dataclass(frozen=True)
@@ -156,6 +162,21 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         raw: Dict[str, Any] = json.load(fh)
 
     raw = _resolve_env(raw)
+
+    # ── Compatibilidade: trading.symbol → trading.symbols ────────────────────
+    t = raw["trading"]
+    if "symbols" not in t and "symbol" in t:
+        t["symbols"] = [t.pop("symbol")]
+    elif "symbol" in t and "symbols" in t:
+        t.pop("symbol", None)
+    if "max_positions" in t and "max_positions_per_symbol" not in t:
+        t["max_positions_per_symbol"] = t.pop("max_positions")
+        t.setdefault("max_positions_total", t["max_positions_per_symbol"] * 3)
+    t.pop("max_positions", None)
+
+    # ── Ignora chaves extras de orchestration ────────────────────────────────
+    orch = raw["orchestration"]
+    orch.pop("evolution_api", None)
 
     return Settings(
         mt5=MT5Config(**raw["mt5"]),

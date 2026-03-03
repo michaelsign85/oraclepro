@@ -58,10 +58,23 @@ class OrderExecutor:
         positions = mt5.positions_get(symbol=symbol)
         return len(positions) if positions else 0
 
+    def _count_total_positions(self) -> int:
+        """Conta todas as posições abertas do bot (todos os símbolos)."""
+        positions = mt5.positions_get()
+        if positions is None:
+            return 0
+        return len([p for p in positions if p.magic == self._magic])
+
     def _validate_pre_trade(self, symbol: str) -> bool:
         """Checagens antes de enviar ordem."""
-        if self._count_open_positions(symbol) >= self._cfg.max_positions:
-            logger.warning("Máximo de posições atingido (%d)", self._cfg.max_positions)
+        if self._count_open_positions(symbol) >= self._cfg.max_positions_per_symbol:
+            logger.warning("Máximo de posições por símbolo atingido (%d) para %s",
+                           self._cfg.max_positions_per_symbol, symbol)
+            return False
+
+        if self._count_total_positions() >= self._cfg.max_positions_total:
+            logger.warning("Máximo total de posições atingido (%d)",
+                           self._cfg.max_positions_total)
             return False
 
         now = datetime.now()
@@ -260,8 +273,35 @@ class OrderExecutor:
 
     def get_open_positions(self, symbol: Optional[str] = None) -> list:
         """Retorna lista de posições abertas (do magic number do bot)."""
-        symbol = symbol or self._cfg.symbol
-        positions = mt5.positions_get(symbol=symbol)
+        if symbol:
+            positions = mt5.positions_get(symbol=symbol)
+        else:
+            positions = mt5.positions_get()
         if positions is None:
             return []
         return [p for p in positions if p.magic == self._magic]
+
+    def get_all_positions_info(self) -> list:
+        """Retorna dicts com info detalhada de todas as posições abertas do bot."""
+        positions = mt5.positions_get()
+        if positions is None:
+            return []
+        result = []
+        for p in positions:
+            if p.magic != self._magic:
+                continue
+            result.append({
+                "ticket": p.ticket,
+                "symbol": p.symbol,
+                "type": "BUY" if p.type == mt5.ORDER_TYPE_BUY else "SELL",
+                "volume": p.volume,
+                "price_open": p.price_open,
+                "sl": p.sl,
+                "tp": p.tp,
+                "profit": p.profit,
+                "swap": p.swap,
+                "time": str(datetime.utcfromtimestamp(p.time)),
+                "magic": p.magic,
+                "comment": p.comment,
+            })
+        return result
