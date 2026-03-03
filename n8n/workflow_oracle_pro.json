@@ -1,0 +1,511 @@
+{
+    "name": "Oracle Pro - Trading Bot",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "trading-bot",
+                "responseMode": "onReceived",
+                "responseCode": 200,
+                "options": {}
+            },
+            "id": "a1000001-0001-4000-8000-000000000001",
+            "name": "Webhook Trading Bot",
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 1,
+            "position": [
+                240,
+                500
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{$json[\"event\"]}}",
+                            "operation": "equal",
+                            "value2": "SIGNAL"
+                        }
+                    ]
+                }
+            },
+            "id": "a1000002-0001-4000-8000-000000000001",
+            "name": "SIGNAL?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                500,
+                200
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{$json[\"event\"]}}",
+                            "operation": "equal",
+                            "value2": "ORDER"
+                        }
+                    ]
+                }
+            },
+            "id": "a1000002-0002-4000-8000-000000000002",
+            "name": "ORDER?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                500,
+                420
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{$json[\"event\"]}}",
+                            "operation": "equal",
+                            "value2": "RISK_ALERT"
+                        }
+                    ]
+                }
+            },
+            "id": "a1000002-0003-4000-8000-000000000003",
+            "name": "RISK_ALERT?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                500,
+                640
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{$json[\"event\"]}}",
+                            "operation": "equal",
+                            "value2": "HEARTBEAT"
+                        }
+                    ]
+                }
+            },
+            "id": "a1000002-0004-4000-8000-000000000004",
+            "name": "HEARTBEAT?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                500,
+                860
+            ]
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "string": [
+                        {
+                            "value1": "={{$json[\"event\"]}}",
+                            "operation": "equal",
+                            "value2": "ERROR"
+                        }
+                    ]
+                }
+            },
+            "id": "a1000002-0005-4000-8000-000000000005",
+            "name": "ERROR?",
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 1,
+            "position": [
+                500,
+                1080
+            ]
+        },
+        {
+            "parameters": {
+                "keepOnlySet": true,
+                "values": {
+                    "string": [
+                        {
+                            "name": "message",
+                            "value": "=🧠 *SINAL DA IA*\n\n📊 Direção: *{{$json[\"data\"][\"direction\"]}}*\n💪 Força: {{$json[\"data\"][\"strength\"]}}\n🎯 Confiança: {{$json[\"data\"][\"confidence\"]}}%\n📈 Regime: {{$json[\"data\"][\"regime\"]}}\n💬 Sentimento: {{$json[\"data\"][\"sentiment_score\"]}}\n\n⏰ {{$json[\"timestamp\"]}}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "a1000003-0001-4000-8000-000000000001",
+            "name": "Formatar Sinal",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 1,
+            "position": [
+                760,
+                180
+            ]
+        },
+        {
+            "parameters": {
+                "keepOnlySet": true,
+                "values": {
+                    "string": [
+                        {
+                            "name": "message",
+                            "value": "={{$json[\"data\"][\"success\"] ? \"✅\" : \"❌\"}} *ORDEM EXECUTADA*\n\n🎫 Ticket: {{$json[\"data\"][\"ticket\"]}}\n📊 {{$json[\"data\"][\"symbol\"]}} - *{{$json[\"data\"][\"direction\"]}}*\n📦 Volume: {{$json[\"data\"][\"volume\"]}}\n💰 Preço: {{$json[\"data\"][\"price\"]}}\n🛡 SL: {{$json[\"data\"][\"sl\"]}}\n🎯 TP: {{$json[\"data\"][\"tp\"]}}\n💬 {{$json[\"data\"][\"comment\"]}}\n\n⏰ {{$json[\"timestamp\"]}}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "a1000003-0002-4000-8000-000000000002",
+            "name": "Formatar Ordem",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 1,
+            "position": [
+                760,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "keepOnlySet": true,
+                "values": {
+                    "string": [
+                        {
+                            "name": "message",
+                            "value": "=🚨 *ALERTA DE RISCO*\n\n⚠️ {{$json[\"data\"][\"message\"]}}\n📉 Perda diária: {{$json[\"data\"][\"daily_loss_pct\"]}}%\n🔒 Máx permitido: {{$json[\"data\"][\"max_daily_loss_pct\"]}}%\n\n_Trading pausado automaticamente._\n⏰ {{$json[\"timestamp\"]}}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "a1000003-0003-4000-8000-000000000003",
+            "name": "Formatar Risco",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 1,
+            "position": [
+                760,
+                620
+            ]
+        },
+        {
+            "parameters": {
+                "keepOnlySet": true,
+                "values": {
+                    "string": [
+                        {
+                            "name": "message",
+                            "value": "=💓 *HEARTBEAT - ALERTA*\n\n🤖 Status: {{$json[\"data\"][\"status\"]}}\n⏱ Uptime: {{$json[\"data\"][\"uptime\"]}}\n📊 Posições abertas: {{$json[\"data\"][\"open_positions\"]}}\n💰 Balance: {{$json[\"data\"][\"balance\"]}}\n\n⏰ {{$json[\"timestamp\"]}}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "a1000003-0004-4000-8000-000000000004",
+            "name": "Formatar Heartbeat",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 1,
+            "position": [
+                760,
+                840
+            ]
+        },
+        {
+            "parameters": {
+                "keepOnlySet": true,
+                "values": {
+                    "string": [
+                        {
+                            "name": "message",
+                            "value": "=🔴 *ERRO NO SISTEMA*\n\n❗ {{$json[\"data\"][\"message\"]}}\n📁 Módulo: {{$json[\"data\"][\"module\"]}}\n🔍 Detalhe: {{$json[\"data\"][\"detail\"]}}\n\n_Verifique os logs imediatamente._\n⏰ {{$json[\"timestamp\"]}}"
+                        }
+                    ]
+                },
+                "options": {}
+            },
+            "id": "a1000003-0005-4000-8000-000000000005",
+            "name": "Formatar Erro",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 1,
+            "position": [
+                760,
+                1060
+            ]
+        },
+        {
+            "parameters": {
+                "requestMethod": "POST",
+                "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/{{ $env.EVOLUTION_INSTANCE }}",
+                "jsonParameters": true,
+                "options": {},
+                "headerParametersJson": "={ \"apikey\": \"{{ $env.EVOLUTION_API_KEY }}\" }",
+                "bodyParametersJson": "={\n  \"number\": \"{{ $env.WHATSAPP_NUMBER }}\",\n  \"text\": \"{{$json[\"message\"]}}\"\n}"
+            },
+            "id": "a1000004-0001-4000-8000-000000000001",
+            "name": "WhatsApp - Sinal",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 1,
+            "position": [
+                1020,
+                180
+            ]
+        },
+        {
+            "parameters": {
+                "requestMethod": "POST",
+                "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/{{ $env.EVOLUTION_INSTANCE }}",
+                "jsonParameters": true,
+                "options": {},
+                "headerParametersJson": "={ \"apikey\": \"{{ $env.EVOLUTION_API_KEY }}\" }",
+                "bodyParametersJson": "={\n  \"number\": \"{{ $env.WHATSAPP_NUMBER }}\",\n  \"text\": \"{{$json[\"message\"]}}\"\n}"
+            },
+            "id": "a1000004-0002-4000-8000-000000000002",
+            "name": "WhatsApp - Ordem",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 1,
+            "position": [
+                1020,
+                400
+            ]
+        },
+        {
+            "parameters": {
+                "requestMethod": "POST",
+                "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/{{ $env.EVOLUTION_INSTANCE }}",
+                "jsonParameters": true,
+                "options": {},
+                "headerParametersJson": "={ \"apikey\": \"{{ $env.EVOLUTION_API_KEY }}\" }",
+                "bodyParametersJson": "={\n  \"number\": \"{{ $env.WHATSAPP_NUMBER }}\",\n  \"text\": \"{{$json[\"message\"]}}\"\n}"
+            },
+            "id": "a1000004-0003-4000-8000-000000000003",
+            "name": "WhatsApp - Risco",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 1,
+            "position": [
+                1020,
+                620
+            ]
+        },
+        {
+            "parameters": {
+                "requestMethod": "POST",
+                "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/{{ $env.EVOLUTION_INSTANCE }}",
+                "jsonParameters": true,
+                "options": {},
+                "headerParametersJson": "={ \"apikey\": \"{{ $env.EVOLUTION_API_KEY }}\" }",
+                "bodyParametersJson": "={\n  \"number\": \"{{ $env.WHATSAPP_NUMBER }}\",\n  \"text\": \"{{$json[\"message\"]}}\"\n}"
+            },
+            "id": "a1000004-0004-4000-8000-000000000004",
+            "name": "WhatsApp - Heartbeat",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 1,
+            "position": [
+                1020,
+                840
+            ]
+        },
+        {
+            "parameters": {
+                "requestMethod": "POST",
+                "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/{{ $env.EVOLUTION_INSTANCE }}",
+                "jsonParameters": true,
+                "options": {},
+                "headerParametersJson": "={ \"apikey\": \"{{ $env.EVOLUTION_API_KEY }}\" }",
+                "bodyParametersJson": "={\n  \"number\": \"{{ $env.WHATSAPP_NUMBER }}\",\n  \"text\": \"{{$json[\"message\"]}}\"\n}"
+            },
+            "id": "a1000004-0005-4000-8000-000000000005",
+            "name": "WhatsApp - Erro",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 1,
+            "position": [
+                1020,
+                1060
+            ]
+        },
+        {
+            "parameters": {},
+            "id": "a1000005-0099-4000-8000-000000000099",
+            "name": "Heartbeat OK (silencio)",
+            "type": "n8n-nodes-base.noOp",
+            "typeVersion": 1,
+            "position": [
+                760,
+                940
+            ]
+        },
+        {
+            "parameters": {
+                "content": "## Oracle Pro - Trading Bot\n\n### Setup (Variáveis de Ambiente do n8n):\n1. **EVOLUTION_API_URL**: URL da sua Evolution API\n   Ex: https://evolution.seudominio.com\n2. **EVOLUTION_INSTANCE**: Nome da instância WhatsApp\n   Ex: oracle-bot\n3. **EVOLUTION_API_KEY**: API Key da Evolution\n4. **WHATSAPP_NUMBER**: Número destino (com DDI)\n   Ex: 5511999999999\n\n### Eventos recebidos via webhook:\n- **SIGNAL** = Sinal da IA\n- **ORDER** = Ordem executada\n- **RISK_ALERT** = Alerta de risco\n- **HEARTBEAT** = Heartbeat (só notifica se has_alert=true)\n- **ERROR** = Erro no sistema\n\n### Webhook URL:\nhttps://automacao-n8n.aeyt54.easypanel.host/webhook/trading-bot",
+                "height": 440,
+                "width": 380
+            },
+            "id": "a1000006-00ff-4000-8000-0000000000ff",
+            "name": "Sticky Note",
+            "type": "n8n-nodes-base.stickyNote",
+            "typeVersion": 1,
+            "position": [
+                -180,
+                220
+            ]
+        }
+    ],
+    "connections": {
+        "Webhook Trading Bot": {
+            "main": [
+                [
+                    {
+                        "node": "SIGNAL?",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "ORDER?",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "RISK_ALERT?",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "HEARTBEAT?",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "ERROR?",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "SIGNAL?": {
+            "main": [
+                [
+                    {
+                        "node": "Formatar Sinal",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                []
+            ]
+        },
+        "ORDER?": {
+            "main": [
+                [
+                    {
+                        "node": "Formatar Ordem",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                []
+            ]
+        },
+        "RISK_ALERT?": {
+            "main": [
+                [
+                    {
+                        "node": "Formatar Risco",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                []
+            ]
+        },
+        "HEARTBEAT?": {
+            "main": [
+                [
+                    {
+                        "node": "Formatar Heartbeat",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                [
+                    {
+                        "node": "Heartbeat OK (silencio)",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "ERROR?": {
+            "main": [
+                [
+                    {
+                        "node": "Formatar Erro",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                []
+            ]
+        },
+        "Formatar Sinal": {
+            "main": [
+                [
+                    {
+                        "node": "WhatsApp - Sinal",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Formatar Ordem": {
+            "main": [
+                [
+                    {
+                        "node": "WhatsApp - Ordem",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Formatar Risco": {
+            "main": [
+                [
+                    {
+                        "node": "WhatsApp - Risco",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Formatar Heartbeat": {
+            "main": [
+                [
+                    {
+                        "node": "WhatsApp - Heartbeat",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Formatar Erro": {
+            "main": [
+                [
+                    {
+                        "node": "WhatsApp - Erro",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "pinData": {},
+    "settings": {
+        "executionOrder": "v1"
+    }
+}

@@ -205,6 +205,97 @@ app.post("/api/bot/stop", (req, res) => {
     res.json({ success: true, message: "Bot encerrado." });
 });
 
+// ═══════════════════════════ API: Test Webhook n8n ═══════════════════════
+
+// POST /api/test-webhook — Dispara um evento de teste para o webhook do n8n
+app.post("/api/test-webhook", async (req, res) => {
+    try {
+        const raw = fs.readFileSync(CONFIG_PATH, "utf-8");
+        const config = JSON.parse(raw);
+        const webhookUrl = req.body.url || config.orchestration.n8n_webhook_url;
+
+        if (!webhookUrl) {
+            return res.status(400).json({ success: false, error: "URL do webhook não configurada." });
+        }
+
+        const testPayload = {
+            event: "HEARTBEAT",
+            timestamp: new Date().toISOString(),
+            data: {
+                status: "online",
+                test: true,
+                message: "Teste de conectividade do Oracle Pro Dashboard",
+                uptime: "00:00:00",
+                open_positions: 0,
+                balance: 0,
+                has_alert: true
+            }
+        };
+
+        const http = webhookUrl.startsWith("https") ? require("https") : require("http");
+        const urlObj = new URL(webhookUrl);
+
+        const result = await new Promise((resolve, reject) => {
+            const postData = JSON.stringify(testPayload);
+            const options = {
+                hostname: urlObj.hostname,
+                port: urlObj.port || (urlObj.protocol === "https:" ? 443 : 80),
+                path: urlObj.pathname + urlObj.search,
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Content-Length": Buffer.byteLength(postData),
+                },
+                timeout: 10000,
+            };
+
+            const request = http.request(options, (response) => {
+                let body = "";
+                response.on("data", (chunk) => body += chunk);
+                response.on("end", () => {
+                    resolve({
+                        status: response.statusCode,
+                        statusMessage: response.statusMessage,
+                        body: body.substring(0, 500),
+                    });
+                });
+            });
+
+            request.on("error", (err) => reject(err));
+            request.on("timeout", () => {
+                request.destroy();
+                reject(new Error("Timeout: n8n não respondeu em 10s."));
+            });
+
+            request.write(postData);
+            request.end();
+        });
+
+        const ok = result.status >= 200 && result.status < 300;
+        res.json({
+            success: ok,
+            status: result.status,
+            statusMessage: result.statusMessage,
+            webhook_url: webhookUrl,
+            payload_sent: testPayload.event,
+            response_body: result.body,
+            message: ok
+                ? "n8n recebeu o webhook com sucesso!"
+                : `n8n respondeu com status ${result.status}.`,
+        });
+    } catch (err) {
+        res.json({
+            success: false,
+            error: err.message,
+            hint: err.code === "ECONNREFUSED"
+                ? "n8n não está rodando. Inicie-o com: n8n start"
+                : err.code === "ENOTFOUND"
+                    ? "URL do webhook inválida."
+                    : "Verifique se o workflow está ativo no n8n."
+        });
+    }
+});
+
 // ═══════════════════════════ API: Validação ═════════════════════════════════
 
 // POST /api/validate — Valida o JSON de configuração

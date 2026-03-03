@@ -154,6 +154,8 @@ class DataPipeline:
 
     def __init__(self, settings: Settings) -> None:
         self._cfg = settings.ai.adaptive
+        self._features = list(settings.ai.lstm.features)
+        self._seq_length = settings.ai.lstm.sequence_length
         self._scaler_params: Optional[dict] = None  # min / max por feature
 
     # ── Limpeza ──────────────────────────────────────────────────────────────
@@ -261,12 +263,11 @@ class DataPipeline:
         df = self.add_indicators(df)
         df = self.normalize(df, fit=True)
 
-        features = [
-            col for col in self._cfg.__dict__
-            if col in df.columns
-        ] or ["close", "high", "low", "volume", "atr", "rsi", "macd"]
-        features = [f for f in features if f in df.columns]
+        features = [f for f in self._features if f in df.columns]
+        if not features:
+            features = ["close"]
+            logger.warning("Nenhuma feature configurada encontrada. Usando apenas 'close'.")
 
-        X, y = self.create_sequences(df, features, seq_length=60)
-        logger.info("Pipeline finalizada — X: %s | y: %s", X.shape, y.shape)
+        X, y = self.create_sequences(df, features, seq_length=self._seq_length)
+        logger.info("Pipeline finalizada — X: %s | y: %s | Features: %s", X.shape, y.shape, features)
         return X, y

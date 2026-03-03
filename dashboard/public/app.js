@@ -115,8 +115,16 @@ function populateForm(cfg) {
     setVal("mt5_path", cfg.mt5.path || "");
     setVal("mt5_timeout_ms", cfg.mt5.timeout_ms);
 
-    // Trading
-    setVal("trading_symbol", cfg.trading.symbol);
+    // Trading — se o símbolo salvo não está no <select>, adiciona como opção
+    const symSelect = document.getElementById("trading_symbol");
+    const symValue = cfg.trading.symbol;
+    if (symValue && !symSelect.querySelector(`option[value="${symValue}"]`)) {
+        const opt = document.createElement("option");
+        opt.value = symValue;
+        opt.textContent = `${symValue} — Personalizado`;
+        symSelect.prepend(opt);
+    }
+    setVal("trading_symbol", symValue);
     setVal("trading_timeframe", cfg.trading.timeframe);
     setVal("trading_magic_number", cfg.trading.magic_number);
     setVal("trading_lot_size", cfg.trading.lot_size);
@@ -162,7 +170,13 @@ function populateForm(cfg) {
 
     // Orchestration
     setVal("orch_n8n_webhook_url", cfg.orchestration.n8n_webhook_url);
-    setChecked("orch_telegram_enabled", cfg.orchestration.telegram_enabled);
+    setChecked("orch_whatsapp_enabled", cfg.orchestration.whatsapp_enabled);
+    if (cfg.orchestration.evolution_api) {
+        setVal("orch_evolution_url_env", cfg.orchestration.evolution_api.url_env);
+        setVal("orch_evolution_instance_env", cfg.orchestration.evolution_api.instance_env);
+        setVal("orch_evolution_apikey_env", cfg.orchestration.evolution_api.api_key_env);
+        setVal("orch_evolution_number_env", cfg.orchestration.evolution_api.whatsapp_number_env);
+    }
     setVal("orch_db_provider", cfg.orchestration.database.provider);
     setVal("orch_db_url_env", cfg.orchestration.database.url_env);
     setVal("orch_db_key_env", cfg.orchestration.database.key_env);
@@ -243,7 +257,13 @@ function collectForm() {
         },
         orchestration: {
             n8n_webhook_url: getVal("orch_n8n_webhook_url"),
-            telegram_enabled: getChecked("orch_telegram_enabled"),
+            whatsapp_enabled: getChecked("orch_whatsapp_enabled"),
+            evolution_api: {
+                url_env: getVal("orch_evolution_url_env"),
+                instance_env: getVal("orch_evolution_instance_env"),
+                api_key_env: getVal("orch_evolution_apikey_env"),
+                whatsapp_number_env: getVal("orch_evolution_number_env"),
+            },
             database: {
                 provider: getVal("orch_db_provider"),
                 url_env: getVal("orch_db_url_env"),
@@ -311,6 +331,67 @@ function updateQuickConfig(cfg) {
         </div>`
         )
         .join("");
+}
+
+// ═══════════════════════════ Test Webhook n8n ═══════════════════════════════
+
+async function testWebhook() {
+    const btn = document.getElementById("btnTestWebhook");
+    const resultDiv = document.getElementById("webhookTestResult");
+    const url = getVal("orch_n8n_webhook_url");
+
+    if (!url) {
+        toast("Preencha a URL do webhook primeiro.", "error");
+        return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "⏳ Testando...";
+    resultDiv.style.display = "none";
+
+    try {
+        const resp = await fetch("/api/test-webhook", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url }),
+        });
+        const data = await resp.json();
+
+        resultDiv.style.display = "block";
+
+        if (data.success) {
+            resultDiv.style.background = "rgba(16, 185, 129, 0.1)";
+            resultDiv.style.border = "1px solid rgba(16, 185, 129, 0.3)";
+            resultDiv.style.color = "#10b981";
+            resultDiv.innerHTML = `
+                ✅ <strong>${data.message}</strong><br>
+                🔗 URL: ${data.webhook_url}<br>
+                📨 Evento enviado: ${data.payload_sent}<br>
+                📥 Status: ${data.status} ${data.statusMessage}
+            `;
+            toast("Webhook n8n respondeu com sucesso!", "success");
+        } else {
+            resultDiv.style.background = "rgba(239, 68, 68, 0.1)";
+            resultDiv.style.border = "1px solid rgba(239, 68, 68, 0.3)";
+            resultDiv.style.color = "#ef4444";
+            const hint = data.hint ? `<br>💡 <em>${data.hint}</em>` : "";
+            resultDiv.innerHTML = `
+                ❌ <strong>Falha ao conectar com n8n</strong><br>
+                ❗ ${data.error || data.message}${hint}
+            `;
+            toast("Falha no teste do webhook.", "error");
+        }
+    } catch (err) {
+        resultDiv.style.display = "block";
+        resultDiv.style.background = "rgba(239, 68, 68, 0.1)";
+        resultDiv.style.border = "1px solid rgba(239, 68, 68, 0.3)";
+        resultDiv.style.color = "#ef4444";
+        resultDiv.innerHTML = `❌ <strong>Erro:</strong> ${err.message}`;
+        toast("Erro ao testar webhook: " + err.message, "error");
+    } finally {
+        btn.disabled = false;
+        btn.textContent = "🔗 Testar Webhook";
+    }
 }
 
 // ═══════════════════════════ Logs ════════════════════════════════════════════

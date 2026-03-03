@@ -106,7 +106,7 @@ class DatabaseConfig:
 @dataclass(frozen=True)
 class OrchestrationConfig:
     n8n_webhook_url: str
-    telegram_enabled: bool
+    whatsapp_enabled: bool
     database: DatabaseConfig
 
 
@@ -173,7 +173,7 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         ),
         orchestration=OrchestrationConfig(
             n8n_webhook_url=raw["orchestration"]["n8n_webhook_url"],
-            telegram_enabled=raw["orchestration"]["telegram_enabled"],
+            whatsapp_enabled=raw["orchestration"]["whatsapp_enabled"],
             database=DatabaseConfig(**raw["orchestration"]["database"]),
         ),
         resilience=ResilienceConfig(**raw["resilience"]),

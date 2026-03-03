@@ -981,7 +981,44 @@
                             <div class="form-row-3">
                                 <div class="form-group">
                                     <label class="form-label">Símbolo</label>
-                                    <input class="form-input" type="text" id="trading_symbol" placeholder="WINM26">
+                                    <select class="form-select" id="trading_symbol">
+                                        <optgroup label="🥇 Ouro">
+                                            <option value="XAUUSD">XAUUSD — Ouro / USD</option>
+                                            <option value="XAUEUR">XAUEUR — Ouro / EUR</option>
+                                            <option value="XAUGBP">XAUGBP — Ouro / GBP</option>
+                                            <option value="XAUAUD">XAUAUD — Ouro / AUD</option>
+                                        </optgroup>
+                                        <optgroup label="🛢️ Petróleo">
+                                            <option value="USOUSD">USOUSD — Petróleo WTI</option>
+                                            <option value="UKOUSD">UKOUSD — Petróleo Brent</option>
+                                        </optgroup>
+                                        <optgroup label="🪙 Metais">
+                                            <option value="XAGUSD">XAGUSD — Prata / USD</option>
+                                            <option value="XPDUSD">XPDUSD — Paládio / USD</option>
+                                            <option value="XPTUSD">XPTUSD — Platina / USD</option>
+                                        </optgroup>
+                                        <optgroup label="💱 Forex">
+                                            <option value="EURUSD">EURUSD — Euro / USD</option>
+                                            <option value="GBPUSD">GBPUSD — Libra / USD</option>
+                                            <option value="USDJPY">USDJPY — USD / Iene</option>
+                                            <option value="AUDUSD">AUDUSD — Aussie / USD</option>
+                                            <option value="USDCAD">USDCAD — USD / CAD</option>
+                                            <option value="USDCHF">USDCHF — USD / Franco</option>
+                                        </optgroup>
+                                        <optgroup label="📈 Índices">
+                                            <option value="WINM26">WINM26 — Mini Índice BR</option>
+                                            <option value="US500">US500 — S&amp;P 500</option>
+                                            <option value="US100">US100 — Nasdaq 100</option>
+                                            <option value="US30">US30 — Dow Jones</option>
+                                            <option value="DE40">DE40 — DAX 40</option>
+                                            <option value="UK100">UK100 — FTSE 100</option>
+                                            <option value="JP225">JP225 — Nikkei 225</option>
+                                        </optgroup>
+                                        <optgroup label="₿ Cripto">
+                                            <option value="BTCUSD">BTCUSD — Bitcoin / USD</option>
+                                            <option value="ETHUSD">ETHUSD — Ethereum / USD</option>
+                                        </optgroup>
+                                    </select>
                                 </div>
                                 <div class="form-group">
                                     <label class="form-label">Timeframe</label>
@@ -1208,15 +1245,50 @@
                             <div class="section-title">n8n / Webhooks</div>
                             <div class="form-group">
                                 <label class="form-label">URL do Webhook n8n</label>
-                                <input class="form-input" type="url" id="orch_n8n_webhook_url"
-                                    placeholder="http://localhost:5678/webhook/trading-bot">
+                                <div style="display: flex; gap: 12px; align-items: center;">
+                                    <input class="form-input" type="url" id="orch_n8n_webhook_url"
+                                        placeholder="http://localhost:5678/webhook/trading-bot" style="flex: 1;">
+                                    <button class="btn btn-primary" onclick="testWebhook()" id="btnTestWebhook"
+                                        style="white-space: nowrap; padding: 10px 20px;">
+                                        🔗 Testar Webhook
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="webhookTestResult"
+                                style="display: none; margin-bottom: 16px; padding: 14px 18px; border-radius: 8px; font-family: var(--mono); font-size: 0.85rem; line-height: 1.5;">
                             </div>
                             <div class="form-group">
                                 <label class="form-toggle">
-                                    <input type="checkbox" class="toggle-input" id="orch_telegram_enabled">
+                                    <input type="checkbox" class="toggle-input" id="orch_whatsapp_enabled">
                                     <div class="toggle-switch"></div>
-                                    <span>Alertas Telegram</span>
+                                    <span>Alertas WhatsApp (Evolution API)</span>
                                 </label>
+                            </div>
+
+                            <div class="section-title" style="margin-top: 24px;">Evolution API (WhatsApp)</div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">URL da Evolution API (env var)</label>
+                                    <input class="form-input" type="text" id="orch_evolution_url_env"
+                                        placeholder="EVOLUTION_API_URL">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Instância (env var)</label>
+                                    <input class="form-input" type="text" id="orch_evolution_instance_env"
+                                        placeholder="EVOLUTION_INSTANCE">
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">API Key (env var)</label>
+                                    <input class="form-input" type="text" id="orch_evolution_apikey_env"
+                                        placeholder="EVOLUTION_API_KEY">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Número WhatsApp (env var)</label>
+                                    <input class="form-input" type="text" id="orch_evolution_number_env"
+                                        placeholder="WHATSAPP_NUMBER">
+                                </div>
                             </div>
 
                             <div class="section-title" style="margin-top: 24px;">Banco de Dados</div>

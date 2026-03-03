@@ -1,6 +1,6 @@
 """
 Oracle Pro — Módulo de Orquestração e Monitoramento
-Webhooks para n8n, alertas Telegram, persistência no Supabase/PostgreSQL.
+Webhooks para n8n, alertas WhatsApp (Evolution API), persistência no Supabase/PostgreSQL.
 """
 
 from __future__ import annotations
@@ -26,13 +26,13 @@ class WebhookDispatcher:
 
     def __init__(self, settings: Settings) -> None:
         self._url = settings.orchestration.n8n_webhook_url
-        self._telegram_enabled = settings.orchestration.telegram_enabled
+        self._whatsapp_enabled = settings.orchestration.whatsapp_enabled
         self._timeout = 10
 
     def send(self, event_type: str, payload: Dict[str, Any]) -> bool:
         """
         Dispara webhook para o n8n.
-        O n8n roteia para Telegram, DB, etc., conforme workflow configurado.
+        O n8n roteia para WhatsApp (Evolution), DB, etc., conforme workflow configurado.
         """
         body = {
             "event": event_type,
@@ -203,23 +203,31 @@ class Orchestrator:
 
     def __init__(self, settings: Settings) -> None:
         self.webhook = WebhookDispatcher(settings)
-        self.db = DatabasePersister(settings)
+        self._db_enabled = bool(
+            os.getenv(settings.orchestration.database.url_env)
+            and os.getenv(settings.orchestration.database.key_env)
+        )
+        self.db = DatabasePersister(settings) if self._db_enabled else None
 
     def on_signal(self, signal_data: dict) -> None:
         self.webhook.notify_signal(signal_data)
-        self.db.save_signal(signal_data)
+        if self.db:
+            self.db.save_signal(signal_data)
 
     def on_order(self, order: OrderResult) -> None:
         self.webhook.notify_order(order)
-        self.db.save_trade(order)
+        if self.db:
+            self.db.save_trade(order)
 
     def on_risk_alert(self, risk_data: dict) -> None:
         self.webhook.notify_risk_alert(risk_data)
-        self.db.save_system_log("WARNING", "Risk alert triggered", risk_data)
+        if self.db:
+            self.db.save_system_log("WARNING", "Risk alert triggered", risk_data)
 
     def on_heartbeat(self, status: dict) -> None:
         self.webhook.notify_heartbeat(status)
 
     def on_error(self, error_msg: str, extra: Optional[dict] = None) -> None:
         self.webhook.notify_error({"message": error_msg, **(extra or {})})
-        self.db.save_system_log("ERROR", error_msg, extra)
+        if self.db:
+            self.db.save_system_log("ERROR", error_msg, extra)

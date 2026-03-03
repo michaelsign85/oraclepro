@@ -12,6 +12,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from dotenv import load_dotenv
+load_dotenv()  # Carrega variáveis do .env
+
 # Adiciona raiz do projeto ao path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
