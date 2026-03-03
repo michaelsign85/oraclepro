@@ -1,0 +1,24 @@
+# Oracle Pro — Dependências
+# Instale com: pip install -r requirements.txt
+
+# ── Core ─────────────────────────────────────────────────────────────
+MetaTrader5>=5.0.45
+pandas>=2.1.0
+numpy>=1.24.0
+
+# ── Machine Learning ─────────────────────────────────────────────────
+tensorflow>=2.15.0
+
+# ── LLM / Sentimento ────────────────────────────────────────────────
+anthropic>=0.40.0
+openai>=1.50.0
+
+# ── Banco de Dados ───────────────────────────────────────────────────
+supabase>=2.5.0
+psycopg2-binary>=2.9.9
+
+# ── HTTP / Webhooks ──────────────────────────────────────────────────
+requests>=2.31.0
+
+# ── Utilitários ──────────────────────────────────────────────────────
+python-dotenv>=1.0.0

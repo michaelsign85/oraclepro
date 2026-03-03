@@ -1,0 +1,19 @@
+# Dependências
+node_modules/
+__pycache__/
+*.pyc
+.env
+
+# Modelos treinados (pesados)
+models/*.keras
+models/*.h5
+
+# Logs
+logs/*.log
+
+# Backups de config
+config/settings.json.bak.*
+
+# OS
+Thumbs.db
+.DS_Store

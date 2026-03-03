@@ -1,0 +1,308 @@
+"""
+Oracle Pro — Main Entry Point
+Loop principal de trading automatizado.
+"""
+
+from __future__ import annotations
+
+import logging
+import signal
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+# Adiciona raiz do projeto ao path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from config.config import load_settings, Settings
+from modules.data_collector import DataCollector, DataPipeline
+from modules.ai_brain import AIBrain, Signal
+from modules.execution import OrderExecutor
+from modules.risk_manager import RiskManager
+from modules.orchestrator import Orchestrator
+from modules.resilience import (
+    setup_logging,
+    ConnectionGuardian,
+    HeartbeatMonitor,
+    ErrorClassifier,
+)
+
+logger = logging.getLogger("oracle_pro.main")
+
+
+# ═══════════════════════════ Trading Engine ═══════════════════════════════════
+
+class TradingEngine:
+    """Orquestra todos os módulos do Oracle Pro."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._running = False
+
+        # Módulos
+        self.collector = DataCollector(settings)
+        self.pipeline = DataPipeline(settings)
+        self.brain = AIBrain(settings)
+        self.executor = OrderExecutor(settings)
+        self.risk = RiskManager(settings, self.executor)
+        self.orchestrator = Orchestrator(settings)
+        self.guardian = ConnectionGuardian(settings)
+        self.heartbeat = HeartbeatMonitor(settings)
+
+    # ── Inicialização ────────────────────────────────────────────────────────
+
+    def start(self) -> None:
+        """Conecta ao MT5 e inicia o loop de trading."""
+        logger.info("=" * 60)
+        logger.info("  ORACLE PRO — Sistema de Trading Automatizado")
+        logger.info("  Símbolo: %s | Timeframe: %s",
+                     self._settings.trading.symbol,
+                     self._settings.trading.timeframe)
+        logger.info("=" * 60)
+
+        if not self.collector.connect():
+            logger.critical("Não foi possível conectar ao MT5. Encerrando.")
+            sys.exit(1)
+
+        # Tenta carregar modelo LSTM pré-treinado
+        try:
+            self.brain.lstm.load()
+            logger.info("Modelo LSTM carregado com sucesso.")
+        except Exception:
+            logger.warning(
+                "Modelo LSTM não encontrado. Execute o modo de treinamento primeiro."
+            )
+
+        self._running = True
+        self._main_loop()
+
+    def stop(self) -> None:
+        """Encerramento gracioso."""
+        logger.info("Encerrando Oracle Pro...")
+        self._running = False
+        self.collector.disconnect()
+        logger.info("Sistema encerrado com segurança.")
+
+    # ── Loop Principal ───────────────────────────────────────────────────────
+
+    def _main_loop(self) -> None:
+        """Loop contínuo: coleta → análise → decisão → execução → monitoramento."""
+        cycle = 0
+
+        while self._running:
+            cycle += 1
+            try:
+                # ── 0. Verificar conexão ─────────────────────────────────────
+                if not self.guardian.ensure_connection():
+                    self.orchestrator.on_error("Conexão MT5 perdida irrecuperável")
+                    self.stop()
+                    break
+
+                # ── 1. Heartbeat ─────────────────────────────────────────────
+                if self.heartbeat.should_beat():
+                    status = self.heartbeat.beat()
+                    self.orchestrator.on_heartbeat(status)
+
+                # ── 2. Verificar limite de risco diário ──────────────────────
+                if not self.risk.check_daily_loss_limit():
+                    logger.warning("Limite de perda diária atingido. Pausando.")
+                    self.orchestrator.on_risk_alert(self.risk.risk_summary())
+                    time.sleep(60)
+                    continue
+
+                # ── 3. Coletar dados ─────────────────────────────────────────
+                df = self.collector.fetch_ohlcv(bars=500)
+                if df.empty:
+                    logger.warning("Sem dados. Tentando novamente em 30s.")
+                    time.sleep(30)
+                    continue
+
+                # ── 4. Pipeline de pré-processamento ─────────────────────────
+                df_clean = self.pipeline.clean(df)
+                df_enriched = self.pipeline.add_indicators(df_clean)
+                df_normalized = self.pipeline.normalize(df_enriched, fit=True)
+
+                features = [f for f in self._settings.ai.lstm.features
+                            if f in df_normalized.columns]
+                X, _ = self.pipeline.create_sequences(
+                    df_normalized, features,
+                    seq_length=self._settings.ai.lstm.sequence_length,
+                )
+
+                if len(X) == 0:
+                    logger.warning("Sequência insuficiente para predição.")
+                    time.sleep(30)
+                    continue
+
+                # Pega a última sequência para inferência
+                X_latest = X[-1:].copy()
+
+                # ── 5. Gerar sinal IA ────────────────────────────────────────
+                signal = self.brain.generate_signal(
+                    df=df_enriched,
+                    X_latest=X_latest,
+                    headlines=None,  # Preencher com feed de notícias real
+                )
+
+                self.orchestrator.on_signal({
+                    "direction": signal.direction,
+                    "strength": signal.strength,
+                    "regime": signal.regime.name,
+                    "sentiment": signal.sentiment_score,
+                    "confidence": signal.confidence,
+                    "cycle": cycle,
+                })
+
+                # ── 6. Executar se sinal válido ──────────────────────────────
+                if signal.direction in ("BUY", "SELL"):
+                    self._execute_signal(signal, df_enriched)
+
+                # ── 7. Trailing Stop em posições abertas ─────────────────────
+                self.risk.apply_trailing_stop(adapted_params=signal.metadata)
+
+                # ── 8. Aguardar próximo ciclo ────────────────────────────────
+                self._wait_next_candle()
+
+            except KeyboardInterrupt:
+                self.stop()
+                break
+
+            except Exception as exc:
+                classification = ErrorClassifier.classify(0, str(exc))
+                logger.error("Erro no ciclo %d [%s]: %s", cycle, classification, exc)
+                self.orchestrator.on_error(str(exc), {"cycle": cycle, "class": classification})
+
+                if classification == "FATAL":
+                    self.stop()
+                    break
+
+                time.sleep(self._settings.resilience.retry_delay_seconds)
+
+    # ── Execução de Sinal ────────────────────────────────────────────────────
+
+    def _execute_signal(self, signal: Signal, df) -> None:
+        """Calcula risk levels e envia a ordem."""
+        import MetaTrader5 as mt5
+
+        tick = mt5.symbol_info_tick(self._settings.trading.symbol)
+        if tick is None:
+            return
+
+        price = tick.ask if signal.direction == "BUY" else tick.bid
+        atr = df["atr"].iloc[-1] if "atr" in df.columns else 0
+
+        # Escolhe método de SL/TP: ATR se houver ATR, Fibonacci caso contrário
+        if atr > 0:
+            levels = self.risk.calculate_levels_atr(
+                direction=signal.direction,
+                current_price=price,
+                atr=atr,
+                adapted_params=signal.metadata,
+            )
+        else:
+            levels = self.risk.calculate_levels_fibonacci(
+                direction=signal.direction,
+                df=df,
+                current_price=price,
+            )
+
+        logger.info(
+            "Níveis de risco [%s]: SL=%.5f | TP=%.5f | Size=%.2f | RR=%.2f",
+            levels.method, levels.stop_loss, levels.take_profit,
+            levels.position_size, levels.risk_reward_ratio,
+        )
+
+        # Só executa se Risk/Reward for favorável
+        if levels.risk_reward_ratio < 1.5:
+            logger.info("R/R insuficiente (%.2f). Operação descartada.", levels.risk_reward_ratio)
+            return
+
+        result = self.executor.open_position(
+            direction=signal.direction,
+            volume=levels.position_size,
+            sl=levels.stop_loss,
+            tp=levels.take_profit,
+            comment=f"Oracle_{signal.regime.name}_{signal.direction}",
+        )
+
+        self.orchestrator.on_order(result)
+
+    # ── Aguardar próximo candle ──────────────────────────────────────────────
+
+    def _wait_next_candle(self) -> None:
+        """Calcula o tempo até o próximo candle e aguarda."""
+        tf_map = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800,
+                  "H1": 3600, "H4": 14400, "D1": 86400}
+        interval = tf_map.get(self._settings.trading.timeframe, 300)
+
+        now = time.time()
+        next_candle = ((now // interval) + 1) * interval
+        wait = max(1, next_candle - now + 2)  # +2s de margem
+
+        logger.debug("Aguardando %.0fs até o próximo candle.", wait)
+        time.sleep(wait)
+
+
+# ═══════════════════════════ Train Mode ══════════════════════════════════════
+
+def train_model(settings: Settings) -> None:
+    """Modo de treinamento offline do modelo LSTM."""
+    logger.info("Iniciando modo de TREINAMENTO ...")
+
+    collector = DataCollector(settings)
+    if not collector.connect():
+        logger.critical("Falha na conexão.")
+        return
+
+    pipeline = DataPipeline(settings)
+    brain = AIBrain(settings)
+
+    # Coleta dados históricos (máximo possível)
+    df = collector.fetch_ohlcv(bars=10_000)
+    if df.empty:
+        logger.error("Sem dados para treino.")
+        collector.disconnect()
+        return
+
+    # Pipeline
+    X, y = pipeline.run(df)
+    logger.info("Dados de treino: X=%s | y=%s", X.shape, y.shape)
+
+    # Treina
+    brain.lstm.build(input_shape=(X.shape[1], X.shape[2]))
+    history = brain.lstm.train(X, y)
+
+    # Salva
+    brain.lstm.save()
+    logger.info("Modelo salvo. Acurácia final: %.4f", history["val_accuracy"][-1])
+
+    collector.disconnect()
+
+
+# ═══════════════════════════ Entry Point ═════════════════════════════════════
+
+def main() -> None:
+    settings = load_settings()
+    setup_logging(settings)
+
+    # Flag: --train para modo de treino
+    if "--train" in sys.argv:
+        train_model(settings)
+        return
+
+    engine = TradingEngine(settings)
+
+    # Graceful shutdown
+    def _signal_handler(sig, frame):
+        engine.stop()
+        sys.exit(0)
+
+    signal.signal(signal.SIGINT, _signal_handler)
+    signal.signal(signal.SIGTERM, _signal_handler)
+
+    engine.start()
+
+
+if __name__ == "__main__":
+    main()

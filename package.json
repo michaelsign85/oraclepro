@@ -1,0 +1,16 @@
+{
+    "name": "oracle-pro",
+    "version": "1.0.0",
+    "description": "Oracle Pro — Sistema de Trading Automatizado com IA",
+    "private": true,
+    "scripts": {
+        "dev": "node dashboard/server.js",
+        "start": "node dashboard/server.js",
+        "train": "python main.py --train",
+        "bot": "python main.py"
+    },
+    "dependencies": {
+        "express": "^4.21.0",
+        "cors": "^2.8.5"
+    }
+}

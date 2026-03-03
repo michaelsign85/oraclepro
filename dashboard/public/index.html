@@ -1,0 +1,1400 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Oracle Pro — Dashboard</title>
+    <style>
+        /* ═══════════════ CSS Variables ═══════════════ */
+        :root {
+            --bg-primary: #0a0e17;
+            --bg-secondary: #111827;
+            --bg-card: #1a2332;
+            --bg-input: #0f172a;
+            --border: #1e293b;
+            --border-focus: #3b82f6;
+            --text-primary: #e2e8f0;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --purple: #8b5cf6;
+            --sidebar-w: 260px;
+            --header-h: 64px;
+            --radius: 8px;
+            --font: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+            --mono: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+        }
+
+        /* ═══════════════ Reset ═══════════════ */
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html {
+            font-size: 14px;
+        }
+
+        body {
+            font-family: var(--font);
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        a {
+            color: var(--accent);
+            text-decoration: none;
+        }
+
+        a:hover {
+            text-decoration: underline;
+        }
+
+        /* ═══════════════ Layout ═══════════════ */
+        .layout {
+            display: flex;
+            min-height: 100vh;
+        }
+
+        /* ═══════════════ Sidebar ═══════════════ */
+        .sidebar {
+            width: var(--sidebar-w);
+            background: var(--bg-secondary);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            position: fixed;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            z-index: 100;
+        }
+
+        .sidebar-brand {
+            padding: 20px 24px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .sidebar-brand .logo {
+            width: 36px;
+            height: 36px;
+            background: linear-gradient(135deg, var(--accent), var(--purple));
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 16px;
+            color: #fff;
+        }
+
+        .sidebar-brand h1 {
+            font-size: 16px;
+            font-weight: 600;
+            letter-spacing: -0.3px;
+        }
+
+        .sidebar-brand span {
+            font-size: 11px;
+            color: var(--text-muted);
+            display: block;
+            margin-top: 2px;
+        }
+
+        .sidebar-nav {
+            flex: 1;
+            padding: 16px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .nav-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 14px;
+            border-radius: var(--radius);
+            cursor: pointer;
+            transition: all 0.15s;
+            color: var(--text-secondary);
+            font-size: 13px;
+            font-weight: 500;
+            border: none;
+            background: none;
+            width: 100%;
+            text-align: left;
+        }
+
+        .nav-item:hover {
+            background: rgba(59, 130, 246, 0.08);
+            color: var(--text-primary);
+        }
+
+        .nav-item.active {
+            background: rgba(59, 130, 246, 0.15);
+            color: var(--accent);
+        }
+
+        .nav-item svg {
+            width: 18px;
+            height: 18px;
+            flex-shrink: 0;
+        }
+
+        .nav-divider {
+            height: 1px;
+            background: var(--border);
+            margin: 12px 0;
+        }
+
+        .nav-label {
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-muted);
+            padding: 8px 14px;
+        }
+
+        .sidebar-footer {
+            padding: 16px;
+            border-top: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--danger);
+            flex-shrink: 0;
+        }
+
+        .status-dot.online {
+            background: var(--success);
+        }
+
+        .sidebar-footer span {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        /* ═══════════════ Main Content ═══════════════ */
+        .main {
+            flex: 1;
+            margin-left: var(--sidebar-w);
+        }
+
+        /* ═══════════════ Header ═══════════════ */
+        .header {
+            height: var(--header-h);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 32px;
+            background: var(--bg-secondary);
+            position: sticky;
+            top: 0;
+            z-index: 50;
+        }
+
+        .header-title {
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        /* ═══════════════ Buttons ═══════════════ */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 16px;
+            border-radius: var(--radius);
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            border: 1px solid transparent;
+            transition: all 0.15s;
+            font-family: var(--font);
+        }
+
+        .btn-primary {
+            background: var(--accent);
+            color: #fff;
+            border-color: var(--accent);
+        }
+
+        .btn-primary:hover {
+            background: var(--accent-hover);
+        }
+
+        .btn-success {
+            background: var(--success);
+            color: #fff;
+        }
+
+        .btn-success:hover {
+            background: #059669;
+        }
+
+        .btn-danger {
+            background: var(--danger);
+            color: #fff;
+        }
+
+        .btn-danger:hover {
+            background: #dc2626;
+        }
+
+        .btn-outline {
+            background: transparent;
+            color: var(--text-secondary);
+            border-color: var(--border);
+        }
+
+        .btn-outline:hover {
+            border-color: var(--text-secondary);
+            color: var(--text-primary);
+        }
+
+        .btn-sm {
+            padding: 5px 12px;
+            font-size: 12px;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn svg {
+            width: 16px;
+            height: 16px;
+        }
+
+        /* ═══════════════ Content Area ═══════════════ */
+        .content {
+            padding: 32px;
+        }
+
+        /* ═══════════════ Cards ═══════════════ */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        .card-header {
+            padding: 18px 24px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .card-header h2 {
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .card-body {
+            padding: 24px;
+        }
+
+        /* ═══════════════ Grid ═══════════════ */
+        .grid {
+            display: grid;
+            gap: 24px;
+        }
+
+        .grid-2 {
+            grid-template-columns: repeat(2, 1fr);
+        }
+
+        .grid-3 {
+            grid-template-columns: repeat(3, 1fr);
+        }
+
+        .grid-4 {
+            grid-template-columns: repeat(4, 1fr);
+        }
+
+        /* ═══════════════ Stats ═══════════════ */
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px 24px;
+        }
+
+        .stat-label {
+            font-size: 12px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+        }
+
+        .stat-value {
+            font-size: 28px;
+            font-weight: 700;
+            letter-spacing: -1px;
+        }
+
+        .stat-value.text-success {
+            color: var(--success);
+        }
+
+        .stat-value.text-danger {
+            color: var(--danger);
+        }
+
+        .stat-value.text-warning {
+            color: var(--warning);
+        }
+
+        .stat-value.text-accent {
+            color: var(--accent);
+        }
+
+        /* ═══════════════ Form ═══════════════ */
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-label {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .form-input,
+        .form-select {
+            width: 100%;
+            padding: 9px 14px;
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            color: var(--text-primary);
+            font-size: 13px;
+            font-family: var(--mono);
+            transition: border-color 0.15s;
+        }
+
+        .form-input:focus,
+        .form-select:focus {
+            outline: none;
+            border-color: var(--border-focus);
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+        }
+
+        .form-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .form-hint {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+        }
+
+        .form-row-3 {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+        }
+
+        .form-toggle {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+        }
+
+        .toggle-switch {
+            width: 40px;
+            height: 22px;
+            background: var(--border);
+            border-radius: 11px;
+            position: relative;
+            transition: background 0.2s;
+            flex-shrink: 0;
+        }
+
+        .toggle-switch::after {
+            content: '';
+            width: 16px;
+            height: 16px;
+            background: #fff;
+            border-radius: 50%;
+            position: absolute;
+            top: 3px;
+            left: 3px;
+            transition: transform 0.2s;
+        }
+
+        .toggle-input {
+            display: none;
+        }
+
+        .toggle-input:checked+.toggle-switch {
+            background: var(--accent);
+        }
+
+        .toggle-input:checked+.toggle-switch::after {
+            transform: translateX(18px);
+        }
+
+        /* ═══════════════ Tabs ═══════════════ */
+        .tabs {
+            display: flex;
+            gap: 0;
+            border-bottom: 1px solid var(--border);
+            margin-bottom: 24px;
+        }
+
+        .tab {
+            padding: 10px 20px;
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-muted);
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: all 0.15s;
+            background: none;
+            border-top: none;
+            border-left: none;
+            border-right: none;
+            font-family: var(--font);
+        }
+
+        .tab:hover {
+            color: var(--text-secondary);
+        }
+
+        .tab.active {
+            color: var(--accent);
+            border-bottom-color: var(--accent);
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        /* ═══════════════ Toast ═══════════════ */
+        .toast-container {
+            position: fixed;
+            top: 80px;
+            right: 32px;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .toast {
+            padding: 12px 20px;
+            border-radius: var(--radius);
+            font-size: 13px;
+            font-weight: 500;
+            animation: slideIn 0.3s ease, fadeOut 0.3s ease 2.7s;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+        }
+
+        .toast-success {
+            background: var(--success);
+            color: #fff;
+        }
+
+        .toast-error {
+            background: var(--danger);
+            color: #fff;
+        }
+
+        .toast-warning {
+            background: var(--warning);
+            color: #000;
+        }
+
+        @keyframes slideIn {
+            from {
+                transform: translateX(100%);
+                opacity: 0;
+            }
+
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        @keyframes fadeOut {
+            to {
+                opacity: 0;
+                transform: translateY(-10px);
+            }
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        /* ═══════════════ Logs ═══════════════ */
+        .log-viewer {
+            background: #000;
+            border-radius: var(--radius);
+            padding: 16px;
+            font-family: var(--mono);
+            font-size: 12px;
+            line-height: 1.7;
+            max-height: 600px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        .log-line {
+            padding: 1px 0;
+        }
+
+        .log-INFO {
+            color: #60a5fa;
+        }
+
+        .log-WARNING {
+            color: #fbbf24;
+        }
+
+        .log-ERROR {
+            color: #f87171;
+        }
+
+        .log-CRITICAL {
+            color: #f87171;
+            font-weight: 700;
+        }
+
+        .log-DEBUG {
+            color: #94a3b8;
+        }
+
+        /* ═══════════════ Alert Banner ═══════════════ */
+        .alert {
+            padding: 14px 20px;
+            border-radius: var(--radius);
+            border: 1px solid;
+            margin-bottom: 24px;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .alert-warning {
+            background: rgba(245, 158, 11, 0.1);
+            border-color: rgba(245, 158, 11, 0.3);
+            color: var(--warning);
+        }
+
+        .alert-danger {
+            background: rgba(239, 68, 68, 0.1);
+            border-color: rgba(239, 68, 68, 0.3);
+            color: var(--danger);
+        }
+
+        .alert-success {
+            background: rgba(16, 185, 129, 0.1);
+            border-color: rgba(16, 185, 129, 0.3);
+            color: var(--success);
+        }
+
+        .alert svg {
+            width: 18px;
+            height: 18px;
+            flex-shrink: 0;
+        }
+
+        /* ═══════════════ Badges ═══════════════ */
+        .badge {
+            display: inline-flex;
+            padding: 3px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .badge-success {
+            background: rgba(16, 185, 129, 0.15);
+            color: var(--success);
+        }
+
+        .badge-danger {
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--danger);
+        }
+
+        .badge-warning {
+            background: rgba(245, 158, 11, 0.15);
+            color: var(--warning);
+        }
+
+        /* ═══════════════ Responsive ═══════════════ */
+        @media (max-width: 1024px) {
+            .grid-4 {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .form-row-3 {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .sidebar {
+                display: none;
+            }
+
+            .main {
+                margin-left: 0;
+            }
+
+            .grid-2,
+            .grid-3,
+            .grid-4 {
+                grid-template-columns: 1fr;
+            }
+
+            .form-row {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* ═══════════════ Section Hide ═══════════════ */
+        .page {
+            display: none;
+        }
+
+        .page.active {
+            display: block;
+        }
+
+        /* ═══════════════ Password Toggle ═══════════════ */
+        .input-group {
+            position: relative;
+        }
+
+        .input-group .form-input {
+            padding-right: 40px;
+        }
+
+        .input-toggle {
+            position: absolute;
+            right: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            padding: 4px;
+        }
+
+        .input-toggle:hover {
+            color: var(--text-primary);
+        }
+
+        /* ═══════════════ Section title ═══════════════ */
+        .section-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 16px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid var(--border);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="layout">
+        <!-- ═══════════ Sidebar ═══════════ -->
+        <aside class="sidebar">
+            <div class="sidebar-brand">
+                <div class="logo">OP</div>
+                <div>
+                    <h1>Oracle Pro</h1>
+                    <span>Trading AI System</span>
+                </div>
+            </div>
+
+            <nav class="sidebar-nav">
+                <div class="nav-label">Principal</div>
+                <button class="nav-item active" data-page="dashboard" onclick="showPage('dashboard')">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="3" y="3" width="7" height="7" rx="1" />
+                        <rect x="14" y="3" width="7" height="7" rx="1" />
+                        <rect x="3" y="14" width="7" height="7" rx="1" />
+                        <rect x="14" y="14" width="7" height="7" rx="1" />
+                    </svg>
+                    Dashboard
+                </button>
+                <button class="nav-item" data-page="settings" onclick="showPage('settings')">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="3" />
+                        <path
+                            d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+                    </svg>
+                    Configurações
+                </button>
+
+                <div class="nav-divider"></div>
+                <div class="nav-label">Monitoramento</div>
+                <button class="nav-item" data-page="logs" onclick="showPage('logs')">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+                        <polyline points="14,2 14,8 20,8" />
+                        <line x1="16" y1="13" x2="8" y2="13" />
+                        <line x1="16" y1="17" x2="8" y2="17" />
+                    </svg>
+                    Logs
+                </button>
+                <button class="nav-item" data-page="control" onclick="showPage('control')">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polygon points="5,3 19,12 5,21" />
+                    </svg>
+                    Controle do Bot
+                </button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="status-dot" id="statusDot"></div>
+                <span id="statusText">Offline</span>
+            </div>
+        </aside>
+
+        <!-- ═══════════ Main ═══════════ -->
+        <main class="main">
+            <!-- Header -->
+            <header class="header">
+                <span class="header-title" id="pageTitle">Dashboard</span>
+                <div class="header-actions">
+                    <button class="btn btn-outline btn-sm" onclick="loadSettings()">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                            height="14">
+                            <polyline points="23,4 23,10 17,10" />
+                            <path d="M20.49 15a9 9 0 11-2.12-9.36L23 10" />
+                        </svg>
+                        Recarregar
+                    </button>
+                </div>
+            </header>
+
+            <!-- ═══════════ PAGE: Dashboard ═══════════ -->
+            <div class="content page active" id="page-dashboard">
+                <div id="validationAlerts"></div>
+
+                <div class="grid grid-4" style="margin-bottom: 24px;">
+                    <div class="stat-card">
+                        <div class="stat-label">Status</div>
+                        <div class="stat-value text-danger" id="statStatus">Offline</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Símbolo</div>
+                        <div class="stat-value text-accent" id="statSymbol">—</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Timeframe</div>
+                        <div class="stat-value" id="statTimeframe">—</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label">Risco / Trade</div>
+                        <div class="stat-value text-warning" id="statRisk">—</div>
+                    </div>
+                </div>
+
+                <div class="grid grid-2">
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Configuração Rápida</h2>
+                        </div>
+                        <div class="card-body">
+                            <div id="quickConfig"></div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Últimos Logs</h2>
+                            <button class="btn btn-outline btn-sm" onclick="showPage('logs')">Ver todos</button>
+                        </div>
+                        <div class="card-body">
+                            <div class="log-viewer" id="dashboardLogs" style="max-height: 280px;">Carregando...</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══════════ PAGE: Settings ═══════════ -->
+            <div class="content page" id="page-settings">
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Parâmetros da Estratégia</h2>
+                        <div style="display:flex;gap:8px;">
+                            <button class="btn btn-outline btn-sm" onclick="loadSettings()">Descartar</button>
+                            <button class="btn btn-primary btn-sm" onclick="saveSettings()">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
+                                    height="14">
+                                    <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" />
+                                    <polyline points="17,21 17,13 7,13 7,21" />
+                                    <polyline points="7,3 7,8 15,8" />
+                                </svg>
+                                Salvar Tudo
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <div class="tabs">
+                            <button class="tab active" onclick="switchTab(this, 'tab-mt5')">MetaTrader 5</button>
+                            <button class="tab" onclick="switchTab(this, 'tab-trading')">Trading</button>
+                            <button class="tab" onclick="switchTab(this, 'tab-ai')">Inteligência Artificial</button>
+                            <button class="tab" onclick="switchTab(this, 'tab-risk')">Gestão de Risco</button>
+                            <button class="tab" onclick="switchTab(this, 'tab-orch')">Orquestração</button>
+                            <button class="tab" onclick="switchTab(this, 'tab-resilience')">Resiliência</button>
+                        </div>
+
+                        <!-- TAB: MT5 -->
+                        <div class="tab-content active" id="tab-mt5">
+                            <div class="section-title">Credenciais da Conta</div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">Número da Conta</label>
+                                    <input class="form-input" type="number" id="mt5_account"
+                                        placeholder="Ex: 5012345678">
+                                    <div class="form-hint">Número de login da sua conta MT5</div>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Servidor</label>
+                                    <input class="form-input" type="text" id="mt5_server"
+                                        placeholder="Ex: MetaQuotes-Demo">
+                                    <div class="form-hint">Nome do servidor da corretora</div>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">Senha</label>
+                                    <div class="input-group">
+                                        <input class="form-input" type="password" id="mt5_password"
+                                            placeholder="••••••••">
+                                        <button class="input-toggle"
+                                            onclick="togglePassword('mt5_password')">👁</button>
+                                    </div>
+                                    <div class="form-hint">Senha de investidor ou master</div>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Caminho do Terminal</label>
+                                    <input class="form-input" type="text" id="mt5_path">
+                                    <div class="form-hint">Caminho completo do terminal64.exe</div>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">Timeout (ms)</label>
+                                    <input class="form-input" type="number" id="mt5_timeout_ms" min="1000" step="1000">
+                                </div>
+                                <div></div>
+                            </div>
+
+                            <!-- Botão Testar Conexão -->
+                            <div
+                                style="margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); display: flex; align-items: center; gap: 16px;">
+                                <button class="btn btn-primary" onclick="testConnection()" id="btnTestConn">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        width="16" height="16">
+                                        <path d="M22 11.08V12a10 10 0 11-5.93-9.14" />
+                                        <polyline points="22 4 12 14.01 9 11.01" />
+                                    </svg>
+                                    Testar Conexão
+                                </button>
+                                <span id="connTestStatus" style="font-size: 13px; color: var(--text-muted);">Clique para
+                                    verificar se as credenciais estão corretas.</span>
+                            </div>
+
+                            <!-- Resultado da Conexão -->
+                            <div id="connResultPanel"
+                                style="display: none; margin-top: 16px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px;">
+                                <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+                                    <span id="connResultIcon" style="font-size: 28px;"></span>
+                                    <div>
+                                        <div id="connResultTitle" style="font-weight: 600; font-size: 15px;"></div>
+                                        <div id="connResultSubtitle"
+                                            style="font-size: 12px; color: var(--text-muted); margin-top: 2px;"></div>
+                                    </div>
+                                </div>
+                                <div id="connResultDetails"
+                                    style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;"></div>
+                                <div id="connResultError"
+                                    style="display: none; margin-top: 12px; padding: 12px; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); border-radius: var(--radius); color: var(--danger); font-size: 13px;">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB: Trading -->
+                        <div class="tab-content" id="tab-trading">
+                            <div class="section-title">Parâmetros de Negociação</div>
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label class="form-label">Símbolo</label>
+                                    <input class="form-input" type="text" id="trading_symbol" placeholder="WINM26">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Timeframe</label>
+                                    <select class="form-select" id="trading_timeframe">
+                                        <option value="M1">M1 (1 min)</option>
+                                        <option value="M5">M5 (5 min)</option>
+                                        <option value="M15">M15 (15 min)</option>
+                                        <option value="M30">M30 (30 min)</option>
+                                        <option value="H1">H1 (1 hora)</option>
+                                        <option value="H4">H4 (4 horas)</option>
+                                        <option value="D1">D1 (Diário)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Magic Number</label>
+                                    <input class="form-input" type="number" id="trading_magic_number">
+                                </div>
+                            </div>
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label class="form-label">Lote</label>
+                                    <input class="form-input" type="number" id="trading_lot_size" step="0.01"
+                                        min="0.01">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Desvio (pts)</label>
+                                    <input class="form-input" type="number" id="trading_deviation" min="1">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Max Posições</label>
+                                    <input class="form-input" type="number" id="trading_max_positions" min="1">
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">Horário Início</label>
+                                    <input class="form-input" type="time" id="trading_hours_start">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Horário Fim</label>
+                                    <input class="form-input" type="time" id="trading_hours_end">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB: AI -->
+                        <div class="tab-content" id="tab-ai">
+                            <div class="section-title">Modelo LSTM</div>
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label class="form-label">Sequence Length</label>
+                                    <input class="form-input" type="number" id="ai_lstm_sequence_length" min="10">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Dropout</label>
+                                    <input class="form-input" type="number" id="ai_lstm_dropout" step="0.05" min="0"
+                                        max="0.9">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Learning Rate</label>
+                                    <input class="form-input" type="number" id="ai_lstm_learning_rate" step="0.0001"
+                                        min="0.00001">
+                                </div>
+                            </div>
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label class="form-label">Epochs</label>
+                                    <input class="form-input" type="number" id="ai_lstm_epochs" min="5">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Batch Size</label>
+                                    <input class="form-input" type="number" id="ai_lstm_batch_size" min="8">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Hidden Units</label>
+                                    <input class="form-input" type="text" id="ai_lstm_hidden_units"
+                                        placeholder="128, 64">
+                                    <div class="form-hint">Separado por vírgula</div>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Features</label>
+                                <input class="form-input" type="text" id="ai_lstm_features"
+                                    placeholder="close, high, low, volume, atr, rsi, macd">
+                                <div class="form-hint">Colunas usadas como entrada do modelo (separadas por vírgula)
+                                </div>
+                            </div>
+
+                            <div class="section-title" style="margin-top: 24px;">Análise de Sentimento</div>
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label class="form-label">Provider</label>
+                                    <select class="form-select" id="ai_sentiment_provider">
+                                        <option value="anthropic">Anthropic (Claude)</option>
+                                        <option value="openai">OpenAI (GPT)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Modelo</label>
+                                    <input class="form-input" type="text" id="ai_sentiment_model">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Max Tokens</label>
+                                    <input class="form-input" type="number" id="ai_sentiment_max_tokens">
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">API Key (variável de ambiente)</label>
+                                    <input class="form-input" type="text" id="ai_sentiment_api_key_env"
+                                        placeholder="ANTHROPIC_API_KEY">
+                                    <div class="form-hint">Nome da variável de ambiente que contém a chave</div>
+                                </div>
+                                <div class="form-group"
+                                    style="display: flex; align-items: flex-end; padding-bottom: 24px;">
+                                    <label class="form-toggle">
+                                        <input type="checkbox" class="toggle-input" id="ai_sentiment_enabled">
+                                        <div class="toggle-switch"></div>
+                                        <span>Sentimento Habilitado</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="section-title" style="margin-top: 24px;">Motor Adaptativo</div>
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label class="form-label">Trend Threshold</label>
+                                    <input class="form-input" type="number" id="ai_adaptive_trend_threshold"
+                                        step="0.05">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">ATR Period</label>
+                                    <input class="form-input" type="number" id="ai_adaptive_atr_period">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">RSI Period</label>
+                                    <input class="form-input" type="number" id="ai_adaptive_rsi_period">
+                                </div>
+                            </div>
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label class="form-label">MACD Fast</label>
+                                    <input class="form-input" type="number" id="ai_adaptive_macd_fast">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">MACD Slow</label>
+                                    <input class="form-input" type="number" id="ai_adaptive_macd_slow">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">MACD Signal</label>
+                                    <input class="form-input" type="number" id="ai_adaptive_macd_signal">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Regime Lookback</label>
+                                <input class="form-input" type="number" id="ai_adaptive_regime_lookback"
+                                    style="max-width: 200px;">
+                            </div>
+                        </div>
+
+                        <!-- TAB: Risk -->
+                        <div class="tab-content" id="tab-risk">
+                            <div class="section-title">Limites de Risco</div>
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label class="form-label">Risco / Trade (%)</label>
+                                    <input class="form-input" type="number" id="risk_max_risk_per_trade_pct" step="0.1"
+                                        min="0.1" max="10">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Perda Diária Máx (%)</label>
+                                    <input class="form-input" type="number" id="risk_max_daily_loss_pct" step="0.5"
+                                        min="0.5" max="20">
+                                </div>
+                                <div></div>
+                            </div>
+
+                            <div class="section-title" style="margin-top: 24px;">ATR (Stop-Loss / Take-Profit)</div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">Multiplicador SL (ATR)</label>
+                                    <input class="form-input" type="number" id="risk_atr_sl_multiplier" step="0.1"
+                                        min="0.5">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Multiplicador TP (ATR)</label>
+                                    <input class="form-input" type="number" id="risk_atr_tp_multiplier" step="0.1"
+                                        min="0.5">
+                                </div>
+                            </div>
+
+                            <div class="section-title" style="margin-top: 24px;">Trailing Stop</div>
+                            <div class="form-row-3">
+                                <div class="form-group"
+                                    style="display: flex; align-items: flex-end; padding-bottom: 24px;">
+                                    <label class="form-toggle">
+                                        <input type="checkbox" class="toggle-input" id="risk_trailing_enabled">
+                                        <div class="toggle-switch"></div>
+                                        <span>Trailing Habilitado</span>
+                                    </label>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Ativação (%)</label>
+                                    <input class="form-input" type="number" id="risk_trailing_activation_pct"
+                                        step="0.1">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Step (%)</label>
+                                    <input class="form-input" type="number" id="risk_trailing_step_pct" step="0.05">
+                                </div>
+                            </div>
+
+                            <div class="section-title" style="margin-top: 24px;">Níveis Fibonacci</div>
+                            <div class="form-group">
+                                <label class="form-label">Retrações</label>
+                                <input class="form-input" type="text" id="risk_fibonacci_levels"
+                                    placeholder="0.236, 0.382, 0.5, 0.618, 0.786">
+                                <div class="form-hint">Níveis de Fibonacci separados por vírgula</div>
+                            </div>
+                        </div>
+
+                        <!-- TAB: Orchestration -->
+                        <div class="tab-content" id="tab-orch">
+                            <div class="section-title">n8n / Webhooks</div>
+                            <div class="form-group">
+                                <label class="form-label">URL do Webhook n8n</label>
+                                <input class="form-input" type="url" id="orch_n8n_webhook_url"
+                                    placeholder="http://localhost:5678/webhook/trading-bot">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-toggle">
+                                    <input type="checkbox" class="toggle-input" id="orch_telegram_enabled">
+                                    <div class="toggle-switch"></div>
+                                    <span>Alertas Telegram</span>
+                                </label>
+                            </div>
+
+                            <div class="section-title" style="margin-top: 24px;">Banco de Dados</div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">Provider</label>
+                                    <select class="form-select" id="orch_db_provider">
+                                        <option value="supabase">Supabase</option>
+                                        <option value="postgresql">PostgreSQL</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">URL (variável de ambiente)</label>
+                                    <input class="form-input" type="text" id="orch_db_url_env"
+                                        placeholder="SUPABASE_URL">
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label">Key (variável de ambiente)</label>
+                                    <input class="form-input" type="text" id="orch_db_key_env"
+                                        placeholder="SUPABASE_KEY">
+                                </div>
+                                <div></div>
+                            </div>
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label class="form-label">Tabela: Trades</label>
+                                    <input class="form-input" type="text" id="orch_db_table_trades">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Tabela: Sinais</label>
+                                    <input class="form-input" type="text" id="orch_db_table_signals">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Tabela: Logs</label>
+                                    <input class="form-input" type="text" id="orch_db_table_logs">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB: Resilience -->
+                        <div class="tab-content" id="tab-resilience">
+                            <div class="section-title">Reconexão & Retries</div>
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label class="form-label">Max Retries</label>
+                                    <input class="form-input" type="number" id="res_max_retries" min="1">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Delay entre Retries (s)</label>
+                                    <input class="form-input" type="number" id="res_retry_delay_seconds" min="1">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Heartbeat Interval (s)</label>
+                                    <input class="form-input" type="number" id="res_heartbeat_interval_seconds" min="5">
+                                </div>
+                            </div>
+
+                            <div class="section-title" style="margin-top: 24px;">Logging</div>
+                            <div class="form-row-3">
+                                <div class="form-group">
+                                    <label class="form-label">Nível de Log</label>
+                                    <select class="form-select" id="res_log_level">
+                                        <option value="DEBUG">DEBUG</option>
+                                        <option value="INFO">INFO</option>
+                                        <option value="WARNING">WARNING</option>
+                                        <option value="ERROR">ERROR</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Max bytes/arquivo</label>
+                                    <input class="form-input" type="number" id="res_log_max_bytes" min="1048576">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Backups</label>
+                                    <input class="form-input" type="number" id="res_log_backup_count" min="1" max="20">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Arquivo de Log</label>
+                                <input class="form-input" type="text" id="res_log_file">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══════════ PAGE: Logs ═══════════ -->
+            <div class="content page" id="page-logs">
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Logs do Sistema</h2>
+                        <div style="display:flex;gap:8px;align-items:center;">
+                            <select class="form-select" id="logFilter" style="width:auto;" onchange="filterLogs()">
+                                <option value="">Todos</option>
+                                <option value="INFO">INFO</option>
+                                <option value="WARNING">WARNING</option>
+                                <option value="ERROR">ERROR</option>
+                                <option value="CRITICAL">CRITICAL</option>
+                                <option value="DEBUG">DEBUG</option>
+                            </select>
+                            <button class="btn btn-outline btn-sm" onclick="loadLogs()">Atualizar</button>
+                            <button class="btn btn-danger btn-sm" onclick="clearLogs()">Limpar</button>
+                        </div>
+                    </div>
+                    <div class="card-body" style="padding: 0;">
+                        <div class="log-viewer" id="logViewer" style="max-height: 70vh; border-radius: 0;">Carregando...
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══════════ PAGE: Control ═══════════ -->
+            <div class="content page" id="page-control">
+                <div class="grid grid-2">
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Controle do Bot</h2>
+                        </div>
+                        <div class="card-body" style="display:flex;flex-direction:column;gap:16px;">
+                            <div>
+                                <p style="color: var(--text-secondary); margin-bottom: 16px; font-size: 13px;">
+                                    Inicie o bot de trading ou o modo de treinamento do modelo LSTM diretamente pelo
+                                    dashboard.
+                                </p>
+                            </div>
+                            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+                                <button class="btn btn-success" onclick="startBot('trade')" id="btnStartTrade">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        width="16" height="16">
+                                        <polygon points="5,3 19,12 5,21" />
+                                    </svg>
+                                    Iniciar Trading
+                                </button>
+                                <button class="btn btn-primary" onclick="startBot('train')" id="btnStartTrain">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        width="16" height="16">
+                                        <path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z" />
+                                        <path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z" />
+                                    </svg>
+                                    Treinar Modelo
+                                </button>
+                                <button class="btn btn-danger" onclick="stopBot()" id="btnStop" disabled>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        width="16" height="16">
+                                        <rect x="6" y="6" width="12" height="12" rx="2" />
+                                    </svg>
+                                    Parar Bot
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Status em Tempo Real</h2>
+                        </div>
+                        <div class="card-body" id="botStatusPanel">
+                            <p style="color: var(--text-muted);">Nenhum bot em execução.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card" style="margin-top: 24px;">
+                    <div class="card-header">
+                        <h2>Checklist Pré-Operação</h2>
+                    </div>
+                    <div class="card-body" id="checklist"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Toast container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>

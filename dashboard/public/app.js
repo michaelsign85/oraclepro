@@ -1,0 +1,675 @@
+/**
+ * Oracle Pro — Dashboard Frontend Application
+ * Lógica de UI, comunicação com API e gerenciamento de estado.
+ */
+
+// ═══════════════════════════ State ═══════════════════════════════════════════
+
+let currentSettings = null;
+let allLogLines = [];
+
+// ═══════════════════════════ Init ════════════════════════════════════════════
+
+document.addEventListener("DOMContentLoaded", async () => {
+    await loadSettings();
+    await loadLogs();
+    await checkStatus();
+    setInterval(checkStatus, 15000);
+    setInterval(loadLogs, 30000);
+});
+
+// ═══════════════════════════ Navigation ══════════════════════════════════════
+
+function showPage(pageId) {
+    // Desativa todas as páginas
+    document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+    document.querySelectorAll(".nav-item").forEach((n) => n.classList.remove("active"));
+
+    // Ativa a página selecionada
+    const page = document.getElementById("page-" + pageId);
+    if (page) page.classList.add("active");
+
+    const navItem = document.querySelector(`.nav-item[data-page="${pageId}"]`);
+    if (navItem) navItem.classList.add("active");
+
+    // Atualiza título no header
+    const titles = {
+        dashboard: "Dashboard",
+        settings: "Configurações",
+        logs: "Logs do Sistema",
+        control: "Controle do Bot",
+    };
+    document.getElementById("pageTitle").textContent = titles[pageId] || pageId;
+
+    // Recarrega logs ao acessar
+    if (pageId === "logs") loadLogs();
+    if (pageId === "control") runChecklist();
+}
+
+// ═══════════════════════════ Tabs ════════════════════════════════════════════
+
+function switchTab(tabEl, contentId) {
+    tabEl.closest(".tabs").querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+    tabEl.classList.add("active");
+
+    const parent = tabEl.closest(".card-body") || tabEl.closest(".card");
+    parent.querySelectorAll(".tab-content").forEach((c) => c.classList.remove("active"));
+    document.getElementById(contentId).classList.add("active");
+}
+
+// ═══════════════════════════ Settings CRUD ═══════════════════════════════════
+
+async function loadSettings() {
+    try {
+        const resp = await fetch("/api/settings");
+        if (!resp.ok) throw new Error("Falha ao carregar");
+        currentSettings = await resp.json();
+        populateForm(currentSettings);
+        updateDashboardStats(currentSettings);
+        updateQuickConfig(currentSettings);
+    } catch (err) {
+        toast("Erro ao carregar configurações: " + err.message, "error");
+    }
+}
+
+async function saveSettings() {
+    try {
+        const data = collectForm();
+        // Validar antes de salvar
+        const valResp = await fetch("/api/validate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data),
+        });
+        const validation = await valResp.json();
+
+        if (!validation.valid) {
+            toast("Erros de validação:\n" + validation.errors.join("\n"), "error");
+            // Still allow saving with warnings
+            if (validation.errors.some(e => e.includes("ausente"))) return;
+        }
+
+        const resp = await fetch("/api/settings", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data),
+        });
+
+        if (!resp.ok) throw new Error("Falha ao salvar");
+        const result = await resp.json();
+        currentSettings = data;
+        toast(result.message, "success");
+        updateDashboardStats(data);
+    } catch (err) {
+        toast("Erro ao salvar: " + err.message, "error");
+    }
+}
+
+// ═══════════════════════════ Form ↔ JSON ════════════════════════════════════
+
+function populateForm(cfg) {
+    // MT5
+    setVal("mt5_account", cfg.mt5.account || "");
+    setVal("mt5_password", cfg.mt5.password || "");
+    setVal("mt5_server", cfg.mt5.server || "");
+    setVal("mt5_path", cfg.mt5.path || "");
+    setVal("mt5_timeout_ms", cfg.mt5.timeout_ms);
+
+    // Trading
+    setVal("trading_symbol", cfg.trading.symbol);
+    setVal("trading_timeframe", cfg.trading.timeframe);
+    setVal("trading_magic_number", cfg.trading.magic_number);
+    setVal("trading_lot_size", cfg.trading.lot_size);
+    setVal("trading_deviation", cfg.trading.deviation);
+    setVal("trading_max_positions", cfg.trading.max_positions);
+    setVal("trading_hours_start", cfg.trading.allowed_hours.start);
+    setVal("trading_hours_end", cfg.trading.allowed_hours.end);
+
+    // AI - LSTM
+    setVal("ai_lstm_sequence_length", cfg.ai.lstm.sequence_length);
+    setVal("ai_lstm_dropout", cfg.ai.lstm.dropout);
+    setVal("ai_lstm_learning_rate", cfg.ai.lstm.learning_rate);
+    setVal("ai_lstm_epochs", cfg.ai.lstm.epochs);
+    setVal("ai_lstm_batch_size", cfg.ai.lstm.batch_size);
+    setVal("ai_lstm_hidden_units", cfg.ai.lstm.hidden_units.join(", "));
+    setVal("ai_lstm_features", cfg.ai.lstm.features.join(", "));
+
+    // AI - Sentiment
+    setVal("ai_sentiment_provider", cfg.ai.sentiment.provider);
+    setVal("ai_sentiment_model", cfg.ai.sentiment.model);
+    setVal("ai_sentiment_max_tokens", cfg.ai.sentiment.max_tokens);
+    setVal("ai_sentiment_api_key_env", cfg.ai.sentiment.api_key_env);
+    setChecked("ai_sentiment_enabled", cfg.ai.sentiment.enabled);
+
+    // AI - Adaptive
+    setVal("ai_adaptive_trend_threshold", cfg.ai.adaptive.trend_threshold);
+    setVal("ai_adaptive_atr_period", cfg.ai.adaptive.atr_period);
+    setVal("ai_adaptive_rsi_period", cfg.ai.adaptive.rsi_period);
+    setVal("ai_adaptive_macd_fast", cfg.ai.adaptive.macd_fast);
+    setVal("ai_adaptive_macd_slow", cfg.ai.adaptive.macd_slow);
+    setVal("ai_adaptive_macd_signal", cfg.ai.adaptive.macd_signal);
+    setVal("ai_adaptive_regime_lookback", cfg.ai.adaptive.regime_lookback);
+
+    // Risk
+    setVal("risk_max_risk_per_trade_pct", cfg.risk.max_risk_per_trade_pct);
+    setVal("risk_max_daily_loss_pct", cfg.risk.max_daily_loss_pct);
+    setVal("risk_atr_sl_multiplier", cfg.risk.atr_sl_multiplier);
+    setVal("risk_atr_tp_multiplier", cfg.risk.atr_tp_multiplier);
+    setChecked("risk_trailing_enabled", cfg.risk.trailing_stop.enabled);
+    setVal("risk_trailing_activation_pct", cfg.risk.trailing_stop.activation_pct);
+    setVal("risk_trailing_step_pct", cfg.risk.trailing_stop.step_pct);
+    setVal("risk_fibonacci_levels", cfg.risk.fibonacci_levels.join(", "));
+
+    // Orchestration
+    setVal("orch_n8n_webhook_url", cfg.orchestration.n8n_webhook_url);
+    setChecked("orch_telegram_enabled", cfg.orchestration.telegram_enabled);
+    setVal("orch_db_provider", cfg.orchestration.database.provider);
+    setVal("orch_db_url_env", cfg.orchestration.database.url_env);
+    setVal("orch_db_key_env", cfg.orchestration.database.key_env);
+    setVal("orch_db_table_trades", cfg.orchestration.database.table_trades);
+    setVal("orch_db_table_signals", cfg.orchestration.database.table_signals);
+    setVal("orch_db_table_logs", cfg.orchestration.database.table_logs);
+
+    // Resilience
+    setVal("res_max_retries", cfg.resilience.max_retries);
+    setVal("res_retry_delay_seconds", cfg.resilience.retry_delay_seconds);
+    setVal("res_heartbeat_interval_seconds", cfg.resilience.heartbeat_interval_seconds);
+    setVal("res_log_level", cfg.resilience.log_level);
+    setVal("res_log_max_bytes", cfg.resilience.log_max_bytes);
+    setVal("res_log_backup_count", cfg.resilience.log_backup_count);
+    setVal("res_log_file", cfg.resilience.log_file);
+}
+
+function collectForm() {
+    return {
+        mt5: {
+            account: getNum("mt5_account"),
+            password: getVal("mt5_password"),
+            server: getVal("mt5_server"),
+            path: getVal("mt5_path"),
+            timeout_ms: getNum("mt5_timeout_ms"),
+        },
+        trading: {
+            symbol: getVal("trading_symbol"),
+            timeframe: getVal("trading_timeframe"),
+            magic_number: getNum("trading_magic_number"),
+            deviation: getNum("trading_deviation"),
+            lot_size: getFloat("trading_lot_size"),
+            max_positions: getNum("trading_max_positions"),
+            allowed_hours: {
+                start: getVal("trading_hours_start"),
+                end: getVal("trading_hours_end"),
+            },
+        },
+        ai: {
+            lstm: {
+                sequence_length: getNum("ai_lstm_sequence_length"),
+                features: getList("ai_lstm_features"),
+                hidden_units: getList("ai_lstm_hidden_units").map(Number),
+                dropout: getFloat("ai_lstm_dropout"),
+                epochs: getNum("ai_lstm_epochs"),
+                batch_size: getNum("ai_lstm_batch_size"),
+                learning_rate: getFloat("ai_lstm_learning_rate"),
+                model_path: currentSettings?.ai?.lstm?.model_path || "models/lstm_model.keras",
+            },
+            sentiment: {
+                provider: getVal("ai_sentiment_provider"),
+                api_key_env: getVal("ai_sentiment_api_key_env"),
+                model: getVal("ai_sentiment_model"),
+                max_tokens: getNum("ai_sentiment_max_tokens"),
+                enabled: getChecked("ai_sentiment_enabled"),
+            },
+            adaptive: {
+                trend_threshold: getFloat("ai_adaptive_trend_threshold"),
+                atr_period: getNum("ai_adaptive_atr_period"),
+                rsi_period: getNum("ai_adaptive_rsi_period"),
+                macd_fast: getNum("ai_adaptive_macd_fast"),
+                macd_slow: getNum("ai_adaptive_macd_slow"),
+                macd_signal: getNum("ai_adaptive_macd_signal"),
+                regime_lookback: getNum("ai_adaptive_regime_lookback"),
+            },
+        },
+        risk: {
+            max_risk_per_trade_pct: getFloat("risk_max_risk_per_trade_pct"),
+            max_daily_loss_pct: getFloat("risk_max_daily_loss_pct"),
+            atr_sl_multiplier: getFloat("risk_atr_sl_multiplier"),
+            atr_tp_multiplier: getFloat("risk_atr_tp_multiplier"),
+            trailing_stop: {
+                enabled: getChecked("risk_trailing_enabled"),
+                activation_pct: getFloat("risk_trailing_activation_pct"),
+                step_pct: getFloat("risk_trailing_step_pct"),
+            },
+            fibonacci_levels: getList("risk_fibonacci_levels").map(Number),
+        },
+        orchestration: {
+            n8n_webhook_url: getVal("orch_n8n_webhook_url"),
+            telegram_enabled: getChecked("orch_telegram_enabled"),
+            database: {
+                provider: getVal("orch_db_provider"),
+                url_env: getVal("orch_db_url_env"),
+                key_env: getVal("orch_db_key_env"),
+                table_trades: getVal("orch_db_table_trades"),
+                table_signals: getVal("orch_db_table_signals"),
+                table_logs: getVal("orch_db_table_logs"),
+            },
+        },
+        resilience: {
+            max_retries: getNum("res_max_retries"),
+            retry_delay_seconds: getNum("res_retry_delay_seconds"),
+            heartbeat_interval_seconds: getNum("res_heartbeat_interval_seconds"),
+            log_level: getVal("res_log_level"),
+            log_file: getVal("res_log_file"),
+            log_max_bytes: getNum("res_log_max_bytes"),
+            log_backup_count: getNum("res_log_backup_count"),
+        },
+    };
+}
+
+// ═══════════════════════════ Dashboard Stats ═════════════════════════════════
+
+function updateDashboardStats(cfg) {
+    document.getElementById("statSymbol").textContent = cfg.trading.symbol || "—";
+    document.getElementById("statTimeframe").textContent = cfg.trading.timeframe || "—";
+    document.getElementById("statRisk").textContent = cfg.risk.max_risk_per_trade_pct + "%";
+
+    // Alertas de validação
+    const alerts = [];
+    if (!cfg.mt5.account) alerts.push({ type: "warning", msg: "Conta MT5 não configurada — preencha na aba Configurações → MetaTrader 5." });
+    if (!cfg.mt5.password) alerts.push({ type: "warning", msg: "Senha MT5 não configurada." });
+    if (!cfg.mt5.server) alerts.push({ type: "warning", msg: "Servidor MT5 não configurado." });
+
+    const container = document.getElementById("validationAlerts");
+    container.innerHTML = alerts
+        .map(
+            (a) => `
+        <div class="alert alert-${a.type}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            ${a.msg}
+        </div>`
+        )
+        .join("");
+}
+
+function updateQuickConfig(cfg) {
+    const items = [
+        { label: "Conta MT5", value: cfg.mt5.account || "Não configurada", ok: !!cfg.mt5.account },
+        { label: "Servidor", value: cfg.mt5.server || "Não configurado", ok: !!cfg.mt5.server },
+        { label: "Símbolo", value: cfg.trading.symbol, ok: true },
+        { label: "Timeframe", value: cfg.trading.timeframe, ok: true },
+        { label: "Risco/Trade", value: cfg.risk.max_risk_per_trade_pct + "%", ok: cfg.risk.max_risk_per_trade_pct <= 3 },
+        { label: "Perda Diária", value: cfg.risk.max_daily_loss_pct + "%", ok: cfg.risk.max_daily_loss_pct <= 5 },
+        { label: "Sentimento IA", value: cfg.ai.sentiment.enabled ? "Ativo" : "Desativado", ok: true },
+        { label: "Trailing Stop", value: cfg.risk.trailing_stop.enabled ? "Ativo" : "Desativado", ok: true },
+    ];
+
+    document.getElementById("quickConfig").innerHTML = items
+        .map(
+            (i) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);">
+            <span style="color:var(--text-secondary);font-size:13px;">${i.label}</span>
+            <span class="badge ${i.ok ? "badge-success" : "badge-warning"}">${i.value}</span>
+        </div>`
+        )
+        .join("");
+}
+
+// ═══════════════════════════ Logs ════════════════════════════════════════════
+
+async function loadLogs() {
+    try {
+        const resp = await fetch("/api/logs?lines=500");
+        if (!resp.ok) throw new Error("Falha");
+        const data = await resp.json();
+        allLogLines = data.lines || [];
+        renderLogs(allLogLines);
+        renderDashboardLogs(allLogLines.slice(-15));
+    } catch (err) {
+        console.error("Erro ao carregar logs:", err);
+    }
+}
+
+function renderLogs(lines) {
+    const filter = document.getElementById("logFilter")?.value || "";
+    const filtered = filter ? lines.filter((l) => l.includes(filter)) : lines;
+
+    const viewer = document.getElementById("logViewer");
+    if (!viewer) return;
+
+    if (filtered.length === 0) {
+        viewer.innerHTML = '<span style="color:var(--text-muted);">Nenhum log disponível.</span>';
+        return;
+    }
+
+    viewer.innerHTML = filtered
+        .map((line) => {
+            let cls = "";
+            if (line.includes("| INFO")) cls = "log-INFO";
+            else if (line.includes("| WARNING")) cls = "log-WARNING";
+            else if (line.includes("| ERROR")) cls = "log-ERROR";
+            else if (line.includes("| CRITICAL")) cls = "log-CRITICAL";
+            else if (line.includes("| DEBUG")) cls = "log-DEBUG";
+            return `<div class="log-line ${cls}">${escapeHtml(line)}</div>`;
+        })
+        .join("");
+
+    viewer.scrollTop = viewer.scrollHeight;
+}
+
+function renderDashboardLogs(lines) {
+    const el = document.getElementById("dashboardLogs");
+    if (!el) return;
+    if (lines.length === 0) {
+        el.innerHTML = '<span style="color:var(--text-muted);">Nenhum log ainda.</span>';
+        return;
+    }
+    el.innerHTML = lines
+        .map((line) => {
+            let cls = "";
+            if (line.includes("| INFO")) cls = "log-INFO";
+            else if (line.includes("| WARNING")) cls = "log-WARNING";
+            else if (line.includes("| ERROR")) cls = "log-ERROR";
+            else if (line.includes("| CRITICAL")) cls = "log-CRITICAL";
+            return `<div class="log-line ${cls}">${escapeHtml(line)}</div>`;
+        })
+        .join("");
+    el.scrollTop = el.scrollHeight;
+}
+
+function filterLogs() {
+    renderLogs(allLogLines);
+}
+
+async function clearLogs() {
+    if (!confirm("Limpar todos os logs?")) return;
+    try {
+        await fetch("/api/logs", { method: "DELETE" });
+        allLogLines = [];
+        renderLogs([]);
+        renderDashboardLogs([]);
+        toast("Logs limpos.", "success");
+    } catch (err) {
+        toast("Erro ao limpar logs.", "error");
+    }
+}
+
+// ═══════════════════════════ Bot Control ═════════════════════════════════════
+
+async function checkStatus() {
+    try {
+        const resp = await fetch("/api/status");
+        const status = await resp.json();
+
+        const dot = document.getElementById("statusDot");
+        const text = document.getElementById("statusText");
+        const statStatus = document.getElementById("statStatus");
+
+        if (status.bot_running) {
+            dot.classList.add("online");
+            text.textContent = "Bot Ativo";
+            statStatus.textContent = "Online";
+            statStatus.className = "stat-value text-success";
+            document.getElementById("btnStop").disabled = false;
+            document.getElementById("btnStartTrade").disabled = true;
+            document.getElementById("btnStartTrain").disabled = true;
+        } else {
+            dot.classList.remove("online");
+            text.textContent = "Offline";
+            statStatus.textContent = "Offline";
+            statStatus.className = "stat-value text-danger";
+            document.getElementById("btnStop").disabled = true;
+            document.getElementById("btnStartTrade").disabled = false;
+            document.getElementById("btnStartTrain").disabled = false;
+        }
+
+        updateBotStatusPanel(status);
+    } catch (err) {
+        console.error("Status check failed:", err);
+    }
+}
+
+function updateBotStatusPanel(status) {
+    const panel = document.getElementById("botStatusPanel");
+    if (!status.bot_running) {
+        panel.innerHTML = `<p style="color: var(--text-muted);">Nenhum bot em execução.</p>`;
+        return;
+    }
+    panel.innerHTML = `
+        <div style="display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;justify-content:space-between;">
+                <span style="color:var(--text-secondary);">PID</span>
+                <span style="font-family:var(--mono);">${status.pid || "—"}</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;">
+                <span style="color:var(--text-secondary);">Última Atividade</span>
+                <span style="font-family:var(--mono);">${status.last_activity ? new Date(status.last_activity).toLocaleTimeString("pt-BR") : "—"}</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;">
+                <span style="color:var(--text-secondary);">Config</span>
+                <span class="badge badge-success">OK</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;">
+                <span style="color:var(--text-secondary);">Logs</span>
+                <span class="badge ${status.log_exists ? "badge-success" : "badge-warning"}">${status.log_exists ? "Disponível" : "Vazio"}</span>
+            </div>
+        </div>
+    `;
+}
+
+async function startBot(mode) {
+    try {
+        const resp = await fetch("/api/bot/start", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode }),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            toast(data.message, "success");
+            setTimeout(checkStatus, 1000);
+        } else {
+            toast(data.error, "error");
+        }
+    } catch (err) {
+        toast("Erro ao iniciar bot: " + err.message, "error");
+    }
+}
+
+async function stopBot() {
+    try {
+        const resp = await fetch("/api/bot/stop", { method: "POST" });
+        const data = await resp.json();
+        if (resp.ok) {
+            toast(data.message, "success");
+            setTimeout(checkStatus, 1000);
+        } else {
+            toast(data.error, "error");
+        }
+    } catch (err) {
+        toast("Erro ao parar bot: " + err.message, "error");
+    }
+}
+
+// ═══════════════════════════ Checklist ═══════════════════════════════════════
+
+function runChecklist() {
+    if (!currentSettings) return;
+    const cfg = currentSettings;
+
+    const checks = [
+        { label: "Conta MT5 configurada", ok: !!cfg.mt5.account && cfg.mt5.account > 0 },
+        { label: "Senha MT5 definida", ok: !!cfg.mt5.password },
+        { label: "Servidor MT5 definido", ok: !!cfg.mt5.server },
+        { label: "Caminho do terminal MT5", ok: !!cfg.mt5.path },
+        { label: "Símbolo de negociação", ok: !!cfg.trading.symbol },
+        { label: "Horários de negociação", ok: !!cfg.trading.allowed_hours.start && !!cfg.trading.allowed_hours.end },
+        { label: "Risco por trade ≤ 3%", ok: cfg.risk.max_risk_per_trade_pct <= 3 },
+        { label: "Perda diária ≤ 5%", ok: cfg.risk.max_daily_loss_pct <= 5 },
+        { label: "Webhook n8n configurado", ok: !!cfg.orchestration.n8n_webhook_url },
+    ];
+
+    const el = document.getElementById("checklist");
+    el.innerHTML = checks
+        .map(
+            (c) => `
+        <div style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border);">
+            <span style="font-size:18px;">${c.ok ? "✅" : "⚠️"}</span>
+            <span style="color:${c.ok ? "var(--text-primary)" : "var(--warning)"};font-size:13px;">${c.label}</span>
+        </div>`
+        )
+        .join("");
+}
+
+// ═══════════════════════════ Helpers ═════════════════════════════════════════
+
+function setVal(id, val) {
+    const el = document.getElementById(id);
+    if (el) el.value = val;
+}
+function setChecked(id, val) {
+    const el = document.getElementById(id);
+    if (el) el.checked = !!val;
+}
+function getVal(id) {
+    const el = document.getElementById(id);
+    return el ? el.value.trim() : "";
+}
+function getNum(id) {
+    return parseInt(getVal(id)) || 0;
+}
+function getFloat(id) {
+    return parseFloat(getVal(id)) || 0;
+}
+function getChecked(id) {
+    const el = document.getElementById(id);
+    return el ? el.checked : false;
+}
+function getList(id) {
+    return getVal(id)
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+}
+
+function togglePassword(id) {
+    const input = document.getElementById(id);
+    input.type = input.type === "password" ? "text" : "password";
+}
+
+// ═══════════════════════════ Test Connection ═════════════════════════════════
+
+async function testConnection() {
+    const btn = document.getElementById("btnTestConn");
+    const statusEl = document.getElementById("connTestStatus");
+    const panel = document.getElementById("connResultPanel");
+    const icon = document.getElementById("connResultIcon");
+    const title = document.getElementById("connResultTitle");
+    const subtitle = document.getElementById("connResultSubtitle");
+    const details = document.getElementById("connResultDetails");
+    const errorDiv = document.getElementById("connResultError");
+
+    // Estado: testando
+    btn.disabled = true;
+    btn.innerHTML = `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" style="animation: spin 1s linear infinite;"><path d="M21 12a9 9 0 11-6.219-8.56"/></svg>
+        Testando...
+    `;
+    statusEl.textContent = "Conectando ao MetaTrader 5...";
+    statusEl.style.color = "var(--warning)";
+    panel.style.display = "none";
+
+    // Salva as configs atuais antes de testar
+    const mt5Data = {
+        account: parseInt(document.getElementById("mt5_account").value) || 0,
+        password: document.getElementById("mt5_password").value,
+        server: document.getElementById("mt5_server").value,
+        path: document.getElementById("mt5_path").value,
+        timeout_ms: parseInt(document.getElementById("mt5_timeout_ms").value) || 10000,
+    };
+
+    try {
+        const resp = await fetch("/api/test-connection", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(mt5Data),
+        });
+        const result = await resp.json();
+
+        panel.style.display = "block";
+        errorDiv.style.display = "none";
+
+        if (result.success) {
+            // Sucesso
+            icon.textContent = "✅";
+            title.textContent = "Conexão estabelecida com sucesso!";
+            title.style.color = "var(--success)";
+            subtitle.textContent = `${result.broker} — Conta ${result.account}`;
+            statusEl.textContent = "Conexão OK!";
+            statusEl.style.color = "var(--success)";
+
+            const items = [
+                { label: "Conta", value: result.account },
+                { label: "Servidor", value: result.server },
+                { label: "Corretora", value: result.broker },
+                { label: "Saldo", value: `${result.balance} ${result.currency}` },
+                { label: "Alavancagem", value: result.leverage },
+                { label: "Trade Permitido", value: result.trade_allowed ? "Sim" : "Não" },
+                { label: "Terminal Conectado", value: result.terminal_connected ? "Sim" : "Não" },
+                { label: "Símbolos Disponíveis", value: result.symbols_total },
+            ];
+
+            details.innerHTML = items.map(i => `
+                <div style="display: flex; justify-content: space-between; padding: 8px 12px; background: var(--bg-card); border-radius: 6px;">
+                    <span style="color: var(--text-secondary); font-size: 12px;">${i.label}</span>
+                    <span style="font-family: var(--mono); font-size: 12px; font-weight: 600;">${i.value ?? '—'}</span>
+                </div>
+            `).join("");
+
+            toast("Conexão MT5 verificada com sucesso!", "success");
+
+        } else {
+            // Falha
+            icon.textContent = "❌";
+            title.textContent = "Falha na conexão";
+            title.style.color = "var(--danger)";
+            subtitle.textContent = "Verifique as credenciais e tente novamente.";
+            statusEl.textContent = "Conexão falhou.";
+            statusEl.style.color = "var(--danger)";
+            details.innerHTML = "";
+
+            if (result.error) {
+                errorDiv.style.display = "block";
+                errorDiv.textContent = result.error;
+            }
+
+            toast("Falha na conexão MT5.", "error");
+        }
+
+    } catch (err) {
+        statusEl.textContent = "Erro de comunicação com o servidor.";
+        statusEl.style.color = "var(--danger)";
+        toast("Erro: " + err.message, "error");
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = `
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            Testar Conexão
+        `;
+    }
+}
+
+function escapeHtml(text) {
+    const div = document.createElement("div");
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+// ═══════════════════════════ Toast ═══════════════════════════════════════════
+
+function toast(msg, type = "success") {
+    const container = document.getElementById("toastContainer");
+    const el = document.createElement("div");
+    el.className = `toast toast-${type}`;
+    el.textContent = msg;
+    container.appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+}
