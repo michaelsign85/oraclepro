@@ -259,7 +259,10 @@ p = positions[0]
 close_type = mt5.ORDER_TYPE_SELL if p.type == mt5.ORDER_TYPE_BUY else mt5.ORDER_TYPE_BUY
 tick = mt5.symbol_info_tick(p.symbol)
 price = tick.bid if close_type == mt5.ORDER_TYPE_SELL else tick.ask
-req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": p.symbol, "volume": p.volume, "type": close_type, "position": ${ticket}, "price": price, "deviation": s.trading.deviation, "magic": s.trading.magic_number, "comment": "Dashboard_Close", "type_time": mt5.ORDER_TIME_GTC, "type_filling": mt5.ORDER_FILLING_IOC}
+info = mt5.symbol_info(p.symbol)
+fm = info.filling_mode if info else 0
+fill = mt5.ORDER_FILLING_FOK if fm & 1 else (mt5.ORDER_FILLING_IOC if fm & 2 else mt5.ORDER_FILLING_RETURN)
+req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": p.symbol, "volume": p.volume, "type": close_type, "position": ${ticket}, "price": price, "deviation": s.trading.deviation, "magic": s.trading.magic_number, "comment": "Dashboard_Close", "type_time": mt5.ORDER_TIME_GTC, "type_filling": fill}
 result = mt5.order_send(req)
 ok = result and result.retcode == mt5.TRADE_RETCODE_DONE
 print(json.dumps({"success": ok, "ticket": ${ticket}, "retcode": result.retcode if result else -1, "comment": result.comment if result else "Erro"}))

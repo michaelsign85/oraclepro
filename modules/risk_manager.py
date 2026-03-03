@@ -280,13 +280,17 @@ class RiskManager:
                         pos.ticket, pos.sl, be_sl, profit_pct,
                     )
 
-    # ── Trailing Stop Avançado ───────────────────────────────────────────────
+    # ── Trailing Stop Progressivo (Scalping) ───────────────────────────────
 
     def apply_trailing_stop(self, adapted_params: Optional[dict] = None) -> None:
         """
-        Percorre todas as posições abertas do bot e ajusta o SL
-        conforme o Trailing Stop avançado.
-        Só ativa DEPOIS do breakeven já ter sido aplicado.
+        Trailing stop progressivo para scalping:
+        - Após breakeven, conforme o lucro cresce, SL acompanha
+        - Usa ATR do símbolo para calcular distância inteligente
+          (não % fixo, que é irrelevante para ativos com preços muito diferentes)
+        - SL nunca volta — só avança a favor do trade
+        - Para BUY: new_sl = preço_atual - (ATR × step_mult)
+        - Para SELL: new_sl = preço_atual + (ATR × step_mult)
         """
         enabled = (
             adapted_params.get("trailing_enabled", self._cfg.trailing_stop.enabled)
@@ -299,10 +303,13 @@ class RiskManager:
             adapted_params.get("trailing_activation", self._cfg.trailing_stop.activation_pct)
             if adapted_params else self._cfg.trailing_stop.activation_pct
         )
-        step_pct = self._cfg.trailing_stop.step_pct / 100
+        # step_pct re-interpretado como multiplicador de ATR para distância do trailing
+        # Ex: step_pct=0.2 → SL fica a 0.2 × ATR de distância do preço atual
+        trail_atr_mult = self._cfg.trailing_stop.step_pct
 
         import MetaTrader5 as mt5
         positions = self._executor.get_open_positions()
+
         for pos in positions:
             info = mt5.symbol_info(pos.symbol)
             tick = mt5.symbol_info_tick(pos.symbol)
@@ -310,30 +317,54 @@ class RiskManager:
                 continue
 
             digits = info.digits
+            min_dist = info.trade_stops_level * info.point
+
+            # Calcular ATR rápido (20 períodos) para distância do trailing
+            rates = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M1, 0, 25)
+            if rates is None or len(rates) < 5:
+                continue
+
+            # ATR simplificado: média do range (high - low) dos últimos 20 candles
+            atr = np.mean([r['high'] - r['low'] for r in rates[-20:]])
+            trail_dist = max(atr * trail_atr_mult, min_dist)  # nunca menor que min stops
 
             if pos.type == mt5.ORDER_TYPE_BUY:
                 current = tick.bid
                 profit_pct = ((current - pos.price_open) / pos.price_open) * 100
+
                 if profit_pct < activation_pct:
                     continue
-                new_sl = round(current * (1 - step_pct), digits)
-                if new_sl > pos.sl:
+
+                # SL = preço atual - trailing_distance
+                new_sl = round(current - trail_dist, digits)
+
+                # Só move se for ACIMA do SL atual (nunca volta)
+                # E deve estar acima do preço de entrada (já em lucro)
+                if new_sl > pos.sl and new_sl > pos.price_open:
+                    locked_profit = new_sl - pos.price_open
                     self._executor.modify_position(pos.ticket, sl=new_sl, tp=pos.tp)
                     logger.info(
-                        "Trailing BUY #%d — SL: %.{0}f → %.{0}f (lucro: %.2f%%)".format(digits),
-                        pos.ticket, pos.sl, new_sl, profit_pct,
+                        "Trailing BUY #%d %s — SL: %.{0}f → %.{0}f | Lucro travado: %.{0}f | Lucro atual: %.2f%%".format(digits),
+                        pos.ticket, pos.symbol, pos.sl, new_sl, locked_profit, profit_pct,
                     )
+
             else:  # SELL
                 current = tick.ask
                 profit_pct = ((pos.price_open - current) / pos.price_open) * 100
+
                 if profit_pct < activation_pct:
                     continue
-                new_sl = round(current * (1 + step_pct), digits)
-                if new_sl < pos.sl or pos.sl == 0:
+
+                new_sl = round(current + trail_dist, digits)
+
+                # Só move se for ABAIXO do SL atual (nunca volta)
+                # E deve estar abaixo do preço de entrada
+                if (new_sl < pos.sl or pos.sl == 0) and new_sl < pos.price_open:
+                    locked_profit = pos.price_open - new_sl
                     self._executor.modify_position(pos.ticket, sl=new_sl, tp=pos.tp)
                     logger.info(
-                        "Trailing SELL #%d — SL: %.{0}f → %.{0}f (lucro: %.2f%%)".format(digits),
-                        pos.ticket, pos.sl, new_sl, profit_pct,
+                        "Trailing SELL #%d %s — SL: %.{0}f → %.{0}f | Lucro travado: %.{0}f | Lucro atual: %.2f%%".format(digits),
+                        pos.ticket, pos.symbol, pos.sl, new_sl, locked_profit, profit_pct,
                     )
 
     # ── Controle de Perda Diária ─────────────────────────────────────────────
