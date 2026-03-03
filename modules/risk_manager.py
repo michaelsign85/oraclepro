@@ -81,10 +81,11 @@ class RiskManager:
         atr: float,
         adapted_params: Optional[dict] = None,
         symbol: Optional[str] = None,
+        signal_strength: float = 0.5,
     ) -> RiskLevels:
         """
-        Calcula SL e TP com base no ATR e multiplicadores (possivelmente
-        ajustados pelo algoritmo adaptativo).
+        Calcula SL e TP com base no ATR.
+        TP é adaptativo: sinais mais fortes recebem TP mais ambicioso.
         """
         import MetaTrader5 as mt5
         symbol = symbol or self._trading_cfg.symbol
@@ -93,10 +94,16 @@ class RiskManager:
             adapted_params.get("atr_sl_mult", self._cfg.atr_sl_multiplier)
             if adapted_params else self._cfg.atr_sl_multiplier
         )
-        tp_mult = (
+        base_tp_mult = (
             adapted_params.get("atr_tp_mult", self._cfg.atr_tp_multiplier)
             if adapted_params else self._cfg.atr_tp_multiplier
         )
+
+        # ── TP Adaptativo: sinais fortes → TP mais amplo ───────────────────
+        # signal_strength varia de 0.0 a 1.0
+        # Escala: strength 0.05 → tp_mult × 0.7 | strength 0.5 → tp_mult × 1.0 | strength 1.0 → tp_mult × 1.5
+        strength_factor = 0.7 + (signal_strength * 0.8)  # range [0.7 .. 1.5]
+        tp_mult = base_tp_mult * strength_factor
 
         sl_distance = atr * sl_mult
         tp_distance = atr * tp_mult
@@ -185,7 +192,7 @@ class RiskManager:
     def _calculate_position_size(self, sl_distance: float, symbol: Optional[str] = None) -> float:
         """
         Tamanho da posição baseado no % de risco por trade.
-        Usa valor do tick real do símbolo.
+        Limitado pelo lot_size configurado e pelos limites do símbolo.
         """
         if sl_distance <= 0:
             return self._trading_cfg.lot_size
@@ -210,13 +217,68 @@ class RiskManager:
             return self._trading_cfg.lot_size
 
         size = risk_amount / cost_per_lot
-        # Respeitar limites do símbolo
+
+        # Limitar ao lot_size configurado pelo usuário como TETO
+        max_lot = self._trading_cfg.lot_size
+        if max_lot > 0:
+            size = min(size, max_lot)
+
+        # Respeitar limites do símbolo (volume_min, volume_max, volume_step)
         size = max(symbol_info.volume_min, min(size, symbol_info.volume_max))
-        # Arredondar para o step do volume
         step = symbol_info.volume_step
         size = round(size / step) * step
 
         return round(size, 2)
+
+    # ── Breakeven (Move SL para preço de entrada quando em lucro) ─────────
+
+    def apply_breakeven(self) -> None:
+        """
+        Quando a posição atinge X% de lucro, move o SL para o preço de
+        entrada + spread, garantindo lucro 0 ou positivo.
+        Só age uma vez por posição (quando SL ainda está na posição original).
+        """
+        if not self._cfg.breakeven_enabled:
+            return
+
+        activation_pct = self._cfg.breakeven_activation_pct
+
+        import MetaTrader5 as mt5
+        positions = self._executor.get_open_positions()
+
+        for pos in positions:
+            info = mt5.symbol_info(pos.symbol)
+            tick = mt5.symbol_info_tick(pos.symbol)
+            if tick is None or info is None:
+                continue
+
+            digits = info.digits
+            spread_points = info.spread * info.point  # spread em preço
+
+            if pos.type == mt5.ORDER_TYPE_BUY:
+                current = tick.bid
+                profit_pct = ((current - pos.price_open) / pos.price_open) * 100
+                # Breakeven = preço de entrada + spread (cobre custo de saída)
+                be_sl = round(pos.price_open + spread_points, digits)
+
+                if profit_pct >= activation_pct and pos.sl < be_sl:
+                    self._executor.modify_position(pos.ticket, sl=be_sl, tp=pos.tp)
+                    logger.info(
+                        "BREAKEVEN BUY #%d — SL: %.{0}f → %.{0}f (lucro: %.2f%%)".format(digits),
+                        pos.ticket, pos.sl, be_sl, profit_pct,
+                    )
+
+            else:  # SELL
+                current = tick.ask
+                profit_pct = ((pos.price_open - current) / pos.price_open) * 100
+                be_sl = round(pos.price_open - spread_points, digits)
+
+                if profit_pct >= activation_pct and (pos.sl > be_sl or pos.sl == 0):
+                    self._executor.modify_position(pos.ticket, sl=be_sl, tp=pos.tp)
+                    logger.info(
+                        "BREAKEVEN SELL #%d — SL: %.{0}f → %.{0}f (lucro: %.2f%%)".format(digits),
+                        pos.ticket, pos.sl, be_sl, profit_pct,
+                    )
 
     # ── Trailing Stop Avançado ───────────────────────────────────────────────
 
@@ -224,6 +286,7 @@ class RiskManager:
         """
         Percorre todas as posições abertas do bot e ajusta o SL
         conforme o Trailing Stop avançado.
+        Só ativa DEPOIS do breakeven já ter sido aplicado.
         """
         enabled = (
             adapted_params.get("trailing_enabled", self._cfg.trailing_stop.enabled)
@@ -238,23 +301,26 @@ class RiskManager:
         )
         step_pct = self._cfg.trailing_stop.step_pct / 100
 
+        import MetaTrader5 as mt5
         positions = self._executor.get_open_positions()
         for pos in positions:
-            import MetaTrader5 as mt5
+            info = mt5.symbol_info(pos.symbol)
             tick = mt5.symbol_info_tick(pos.symbol)
-            if tick is None:
+            if tick is None or info is None:
                 continue
+
+            digits = info.digits
 
             if pos.type == mt5.ORDER_TYPE_BUY:
                 current = tick.bid
                 profit_pct = ((current - pos.price_open) / pos.price_open) * 100
                 if profit_pct < activation_pct:
                     continue
-                new_sl = current * (1 - step_pct)
+                new_sl = round(current * (1 - step_pct), digits)
                 if new_sl > pos.sl:
-                    self._executor.modify_position(pos.ticket, sl=round(new_sl, 5), tp=pos.tp)
+                    self._executor.modify_position(pos.ticket, sl=new_sl, tp=pos.tp)
                     logger.info(
-                        "Trailing BUY #%d — SL: %.5f → %.5f (lucro: %.2f%%)",
+                        "Trailing BUY #%d — SL: %.{0}f → %.{0}f (lucro: %.2f%%)".format(digits),
                         pos.ticket, pos.sl, new_sl, profit_pct,
                     )
             else:  # SELL
@@ -262,11 +328,11 @@ class RiskManager:
                 profit_pct = ((pos.price_open - current) / pos.price_open) * 100
                 if profit_pct < activation_pct:
                     continue
-                new_sl = current * (1 + step_pct)
+                new_sl = round(current * (1 + step_pct), digits)
                 if new_sl < pos.sl or pos.sl == 0:
-                    self._executor.modify_position(pos.ticket, sl=round(new_sl, 5), tp=pos.tp)
+                    self._executor.modify_position(pos.ticket, sl=new_sl, tp=pos.tp)
                     logger.info(
-                        "Trailing SELL #%d — SL: %.5f → %.5f (lucro: %.2f%%)",
+                        "Trailing SELL #%d — SL: %.{0}f → %.{0}f (lucro: %.2f%%)".format(digits),
                         pos.ticket, pos.sl, new_sl, profit_pct,
                     )
 

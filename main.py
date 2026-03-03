@@ -118,10 +118,13 @@ class TradingEngine:
                 for symbol in self._settings.trading.symbols:
                     self._process_symbol(symbol, cycle)
 
-                # ── 4. Trailing Stop em TODAS as posições abertas ────────────
+                # ── 4. Breakeven nas posições abertas ──────────────────────
+                self.risk.apply_breakeven()
+
+                # ── 5. Trailing Stop em TODAS as posições abertas ────────────
                 self.risk.apply_trailing_stop()
 
-                # ── 5. Aguardar próximo ciclo ────────────────────────────────
+                # ── 6. Aguardar próximo ciclo ────────────────────────────────
                 self._wait_next_candle()
 
             except KeyboardInterrupt:
@@ -214,6 +217,7 @@ class TradingEngine:
                 atr=atr,
                 adapted_params=signal.metadata,
                 symbol=symbol,
+                signal_strength=signal.strength,
             )
         else:
             levels = self.risk.calculate_levels_fibonacci(

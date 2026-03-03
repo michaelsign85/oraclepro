@@ -104,6 +104,8 @@ class RiskConfig:
     max_daily_loss_pct: float
     atr_sl_multiplier: float
     atr_tp_multiplier: float
+    breakeven_enabled: bool
+    breakeven_activation_pct: float
     trailing_stop: TrailingStopConfig
     fibonacci_levels: List[float]
 
@@ -205,7 +207,9 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         ),
         risk=RiskConfig(
             **{k: v for k, v in raw["risk"].items()
-               if k not in ("trailing_stop", "fibonacci_levels")},
+               if k not in ("trailing_stop", "fibonacci_levels", "breakeven_enabled", "breakeven_activation_pct")},
+            breakeven_enabled=raw["risk"].get("breakeven_enabled", True),
+            breakeven_activation_pct=raw["risk"].get("breakeven_activation_pct", 0.3),
             trailing_stop=TrailingStopConfig(**raw["risk"]["trailing_stop"]),
             fibonacci_levels=raw["risk"]["fibonacci_levels"],
         ),

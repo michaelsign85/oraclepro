@@ -80,6 +80,8 @@ const PRESETS = {
             max_daily_loss_pct: 3,
             atr_sl_multiplier: 2.0,
             atr_tp_multiplier: 3.0,
+            breakeven_enabled: true,
+            breakeven_activation_pct: 0.5,
             trailing_stop: { enabled: true, activation_pct: 0.8, step_pct: 0.3 },
         },
         thresholds: { prob_offset: 0.08, min_confidence: 0.35, ranging_confidence: 0.50, min_rr: 2.0 },
@@ -102,6 +104,8 @@ const PRESETS = {
             max_daily_loss_pct: 7,
             atr_sl_multiplier: 1.5,
             atr_tp_multiplier: 2.5,
+            breakeven_enabled: true,
+            breakeven_activation_pct: 0.3,
             trailing_stop: { enabled: true, activation_pct: 0.5, step_pct: 0.2 },
         },
         thresholds: { prob_offset: 0.04, min_confidence: 0.15, ranging_confidence: 0.25, min_rr: 1.2 },
@@ -124,6 +128,8 @@ const PRESETS = {
             max_daily_loss_pct: 15,
             atr_sl_multiplier: 1.0,
             atr_tp_multiplier: 3.0,
+            breakeven_enabled: true,
+            breakeven_activation_pct: 0.15,
             trailing_stop: { enabled: true, activation_pct: 0.3, step_pct: 0.15 },
         },
         thresholds: { prob_offset: 0.02, min_confidence: 0.05, ranging_confidence: 0.10, min_rr: 0.8 },
@@ -153,6 +159,8 @@ function applyPreset(presetName) {
     setVal("risk_max_daily_loss_pct", preset.risk.max_daily_loss_pct);
     setVal("risk_atr_sl_multiplier", preset.risk.atr_sl_multiplier);
     setVal("risk_atr_tp_multiplier", preset.risk.atr_tp_multiplier);
+    setChecked("risk_breakeven_enabled", preset.risk.breakeven_enabled);
+    setVal("risk_breakeven_activation_pct", preset.risk.breakeven_activation_pct);
     setChecked("risk_trailing_enabled", preset.risk.trailing_stop.enabled);
     setVal("risk_trailing_activation_pct", preset.risk.trailing_stop.activation_pct);
     setVal("risk_trailing_step_pct", preset.risk.trailing_stop.step_pct);
@@ -302,6 +310,8 @@ function populateForm(cfg) {
     setVal("risk_max_daily_loss_pct", cfg.risk.max_daily_loss_pct);
     setVal("risk_atr_sl_multiplier", cfg.risk.atr_sl_multiplier);
     setVal("risk_atr_tp_multiplier", cfg.risk.atr_tp_multiplier);
+    setChecked("risk_breakeven_enabled", cfg.risk.breakeven_enabled !== false);
+    setVal("risk_breakeven_activation_pct", cfg.risk.breakeven_activation_pct || 0.3);
     setChecked("risk_trailing_enabled", cfg.risk.trailing_stop.enabled);
     setVal("risk_trailing_activation_pct", cfg.risk.trailing_stop.activation_pct);
     setVal("risk_trailing_step_pct", cfg.risk.trailing_stop.step_pct);
@@ -394,6 +404,8 @@ function collectForm() {
             max_daily_loss_pct: getFloat("risk_max_daily_loss_pct"),
             atr_sl_multiplier: getFloat("risk_atr_sl_multiplier"),
             atr_tp_multiplier: getFloat("risk_atr_tp_multiplier"),
+            breakeven_enabled: getChecked("risk_breakeven_enabled"),
+            breakeven_activation_pct: getFloat("risk_breakeven_activation_pct"),
             trailing_stop: {
                 enabled: getChecked("risk_trailing_enabled"),
                 activation_pct: getFloat("risk_trailing_activation_pct"),
