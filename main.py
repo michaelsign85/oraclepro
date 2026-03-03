@@ -378,7 +378,7 @@ class TradingEngine:
     # ── Aguardar próximo candle ──────────────────────────────────────────────
 
     def _wait_next_candle(self) -> None:
-        """Calcula o tempo até o próximo candle e aguarda."""
+        """Aguarda o próximo candle, mas checa trailing/breakeven a cada 10s."""
         tf_map = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800,
                   "H1": 3600, "H4": 14400, "D1": 86400}
         interval = tf_map.get(self._settings.trading.timeframe, 300)
@@ -387,8 +387,23 @@ class TradingEngine:
         next_candle = ((now // interval) + 1) * interval
         wait = max(1, next_candle - now + 2)  # +2s de margem
 
-        logger.debug("Aguardando %.0fs até o próximo candle.", wait)
-        time.sleep(wait)
+        logger.debug("Aguardando %.0fs até o próximo candle (risk check a cada 10s).", wait)
+
+        # Em vez de dormir o tempo todo, checa trailing/breakeven periodicamente
+        check_interval = 10  # segundos
+        elapsed = 0.0
+        while elapsed < wait:
+            sleep_time = min(check_interval, wait - elapsed)
+            time.sleep(sleep_time)
+            elapsed += sleep_time
+
+            # Verificar trailing/breakeven entre candles (exceto último ciclo)
+            if elapsed < wait:
+                try:
+                    self.risk.apply_breakeven()
+                    self.risk.apply_trailing_stop()
+                except Exception as exc:
+                    logger.debug("Risk check entre candles: %s", exc)
 
 
 # ═══════════════════════════ Train Mode ══════════════════════════════════════
