@@ -46,6 +46,24 @@ class OrderExecutor:
 
     # ── Helpers ──────────────────────────────────────────────────────────────
 
+    def _get_filling_mode(self, symbol: str) -> int:
+        """Detecta automaticamente o filling mode suportado pelo símbolo."""
+        info = mt5.symbol_info(symbol)
+        if info is None:
+            logger.warning("symbol_info indisponível para %s — usando RETURN", symbol)
+            return mt5.ORDER_FILLING_RETURN
+
+        filling = info.filling_mode  # bitmask
+
+        # Tenta FOK primeiro (mais comum na Deriv)
+        if filling & 1:  # SYMBOL_FILLING_FOK
+            return mt5.ORDER_FILLING_FOK
+        if filling & 2:  # SYMBOL_FILLING_IOC
+            return mt5.ORDER_FILLING_IOC
+
+        # RETURN é sempre permitido como fallback
+        return mt5.ORDER_FILLING_RETURN
+
     def _get_tick(self, symbol: Optional[str] = None) -> Optional[mt5.Tick]:
         symbol = symbol or self._cfg.symbol
         tick = mt5.symbol_info_tick(symbol)
@@ -144,7 +162,7 @@ class OrderExecutor:
             "magic": self._magic,
             "comment": comment,
             "type_time": mt5.ORDER_TIME_GTC,
-            "type_filling": mt5.ORDER_FILLING_IOC,
+            "type_filling": self._get_filling_mode(symbol),
         }
 
         result = mt5.order_send(request)
@@ -216,7 +234,7 @@ class OrderExecutor:
             "magic": self._magic,
             "comment": "OraclePro_Close",
             "type_time": mt5.ORDER_TIME_GTC,
-            "type_filling": mt5.ORDER_FILLING_IOC,
+            "type_filling": self._get_filling_mode(pos.symbol),
         }
 
         result = mt5.order_send(request)
