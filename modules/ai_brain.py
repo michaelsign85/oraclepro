@@ -461,6 +461,11 @@ class AIBrain:
         if regime == MarketRegime.RANGING and confidence < th.ranging_confidence:
             direction = "NEUTRAL"
 
+        # ── Filtro FINAL de confiança mínima ──────────────────────────
+        # Nenhum sinal com confiança abaixo do threshold passa
+        if direction != "NEUTRAL" and confidence < th.min_confidence:
+            direction = "NEUTRAL"
+
         # Força combinada
         combined_strength = abs(adjusted_prob - 0.5) * 2 * 0.4 + tech_strength * 0.6
 

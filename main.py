@@ -385,6 +385,11 @@ class TradingEngine:
             logger.info("R/R insuficiente (%.2f < %.2f). Operação descartada.", levels.risk_reward_ratio, min_rr)
             return
 
+        # ── Rejeitar se position_size = 0 (volume_min excede risco) ────
+        if levels.position_size <= 0:
+            logger.info("[%s] REJEITADO — volume mínimo do broker excede orçamento de risco.", symbol)
+            return
+
         # ── Filtro de spread: SL deve ser ≥ 3× spread ─────────────────
         spread_price = info.spread * info.point if info else 0
         sl_dist = abs(price - levels.stop_loss)

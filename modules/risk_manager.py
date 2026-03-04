@@ -263,7 +263,21 @@ class RiskManager:
         if max_lot > 0:
             size = min(size, max_lot)
 
-        return _clamp_volume(size)
+        final = _clamp_volume(size)
+
+        # ── SEGURANÇA: se volume_min do broker é muito grande, verificar risco ──
+        if symbol_info and final > size * 3:
+            # volume_min forçou um tamanho 3× maior que o desejado → risco excessivo
+            min_cost = symbol_info.volume_min * cost_per_lot
+            if min_cost > risk_amount * 2:
+                logger.warning(
+                    "[%s] volume_min=%.2f excede orçamento de risco ($%.2f vs $%.2f). "
+                    "Retornando 0 para rejeitar trade.",
+                    symbol, symbol_info.volume_min, min_cost, risk_amount,
+                )
+                return 0.0
+
+        return final
 
     # ── Breakeven (Move SL para preço de entrada quando em lucro) ─────────
 

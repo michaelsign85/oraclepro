@@ -66,6 +66,7 @@ const PRESETS = {
         label: "🛡️ Conservador",
         badgeClass: "badge-success",
         description: "Trend Following em H1. Poucos trades de alta qualidade, SL 2× ATR, R:R 2:1. Máx 3 posições. Para preservação de capital.",
+        symbols: ["XAUUSD", "EURUSD", "GBPUSD"],
         trading: {
             timeframe: "H1",
             lot_size: 0.05,
@@ -90,6 +91,7 @@ const PRESETS = {
         label: "⚖️ Moderado",
         badgeClass: "badge-warning",
         description: "Swing em M5. Equilíbrio entre frequência e qualidade. SL 2.5× ATR, R:R 1.6:1. 1 posição/símbolo, máx 6. Filtro de spread ativo.",
+        symbols: ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "BTCUSD"],
         trading: {
             timeframe: "M5",
             lot_size: 0.05,
@@ -114,6 +116,7 @@ const PRESETS = {
         label: "🔥 Agressivo",
         badgeClass: "badge-danger",
         description: "Scalping M1. Trades rápidos, SL 3× ATR. 2 posições/símbolo, máx 10. Para Demo/capital de risco apenas!",
+        symbols: ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "BTCUSD", "ETHUSD"],
         trading: {
             timeframe: "M1",
             lot_size: 0.1,
@@ -140,7 +143,15 @@ function applyPreset(presetName) {
     const preset = PRESETS[presetName];
     if (!preset) return;
 
-    if (!confirm(`Aplicar o perfil "${preset.label}"?\n\n${preset.description}\n\nIsso vai alterar Trading, IA e Gestão de Risco.\nClique em "Salvar Tudo" depois para confirmar.`)) return;
+    if (!confirm(`Aplicar o perfil "${preset.label}"?\n\n${preset.description}\n\nIsso vai alterar Símbolos, Trading, IA e Gestão de Risco.\nClique em "Salvar Tudo" depois para confirmar.`)) return;
+
+    // Símbolos — seleciona apenas os do preset
+    if (preset.symbols) {
+        const symSelect = document.getElementById("trading_symbols");
+        Array.from(symSelect.options).forEach(opt => {
+            opt.selected = preset.symbols.includes(opt.value);
+        });
+    }
 
     // Trading
     setVal("trading_timeframe", preset.trading.timeframe);
