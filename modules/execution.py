@@ -98,11 +98,17 @@ class OrderExecutor:
         now = datetime.now()
         start_h, start_m = map(int, self._cfg.allowed_hours["start"].split(":"))
         end_h, end_m = map(int, self._cfg.allowed_hours["end"].split(":"))
-        if not (
-            (start_h * 60 + start_m)
-            <= (now.hour * 60 + now.minute)
-            <= (end_h * 60 + end_m)
-        ):
+        now_mins = now.hour * 60 + now.minute
+        start_mins = start_h * 60 + start_m
+        end_mins = end_h * 60 + end_m
+
+        if end_mins <= start_mins:
+            # Horário cruza meia-noite (ex: 07:00 → 00:00 ou 22:00 → 06:00)
+            in_range = now_mins >= start_mins or now_mins <= end_mins
+        else:
+            in_range = start_mins <= now_mins <= end_mins
+
+        if not in_range:
             logger.info("Fora do horário permitido de negociação.")
             return False
 
