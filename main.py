@@ -54,6 +54,11 @@ class TradingEngine:
         self.guardian = ConnectionGuardian(settings)
         self.heartbeat = HeartbeatMonitor(settings)
 
+        # Controle anti-overtrading
+        self._last_trade_time: dict[str, float] = {}    # symbol → timestamp
+        self._last_direction: dict[str, str] = {}       # symbol → "BUY"/"SELL"
+        self._cooldown_seconds = 300  # 5 min cooldown entre trades no mesmo símbolo
+
     # ── Inicialização ────────────────────────────────────────────────────────
 
     def start(self) -> None:
@@ -148,6 +153,11 @@ class TradingEngine:
     def _process_symbol(self, symbol: str, cycle: int) -> None:
         """Executa o ciclo completo de análise e decisão para um símbolo."""
         try:
+            # ── Cooldown: evita overtrading no mesmo símbolo ─────────────
+            last_time = self._last_trade_time.get(symbol, 0)
+            if time.time() - last_time < self._cooldown_seconds:
+                return  # silencioso — aguardar cooldown
+
             # Coletar dados
             df = self.collector.fetch_ohlcv(symbol=symbol, bars=500)
             if df.empty:
@@ -191,13 +201,23 @@ class TradingEngine:
 
             # Executar se sinal válido + filtro de qualidade
             if signal.direction in ("BUY", "SELL"):
+                # ── Consistência: não inverter direção rapidamente ────────
+                last_dir = self._last_direction.get(symbol)
+                if last_dir and last_dir != signal.direction:
+                    # Só permite inversão se confiança for alta
+                    if signal.confidence < 0.30:
+                        logger.info(
+                            "[%s] %s ignorado — última operação foi %s (evitar flip-flop).",
+                            symbol, signal.direction, last_dir,
+                        )
+                        return
+
                 filter_result = self._signal_quality_filter(
                     signal.direction, df_enriched, symbol
                 )
                 if filter_result == "ALLOW":
                     self._execute_signal(signal, df_enriched, symbol)
                 elif filter_result == "REVERSAL":
-                    # Mean-reversion scalp: TP mais curto para lucro rápido
                     self._execute_signal(signal, df_enriched, symbol)
                     logger.info(
                         "[%s] %s executado como SCALP contra-tendência (RSI extremo).",
@@ -205,7 +225,7 @@ class TradingEngine:
                     )
                 else:
                     logger.info(
-                        "[%s] Sinal %s REJEITADO — contra tendência M15 sem reversão RSI.",
+                        "[%s] Sinal %s REJEITADO — contra tendência HTF sem reversão RSI.",
                         symbol, signal.direction,
                     )
 
@@ -327,8 +347,9 @@ class TradingEngine:
         import MetaTrader5 as mt5
 
         symbol = symbol or self._settings.trading.symbol
+        info = mt5.symbol_info(symbol)
         tick = mt5.symbol_info_tick(symbol)
-        if tick is None:
+        if tick is None or info is None:
             return
 
         price = tick.ask if signal.direction == "BUY" else tick.bid
@@ -364,6 +385,16 @@ class TradingEngine:
             logger.info("R/R insuficiente (%.2f < %.2f). Operação descartada.", levels.risk_reward_ratio, min_rr)
             return
 
+        # ── Filtro de spread: SL deve ser ≥ 3× spread ─────────────────
+        spread_price = info.spread * info.point if info else 0
+        sl_dist = abs(price - levels.stop_loss)
+        if spread_price > 0 and sl_dist < spread_price * 3:
+            logger.info(
+                "[%s] REJEITADO — SL (%.5f) < 3× spread (%.5f). Spread muito alto.",
+                symbol, sl_dist, spread_price * 3,
+            )
+            return
+
         result = self.executor.open_position(
             direction=signal.direction,
             volume=levels.position_size,
@@ -372,6 +403,11 @@ class TradingEngine:
             comment=f"Oracle_{signal.regime.name}_{signal.direction}",
             symbol=symbol,
         )
+
+        # Registrar trade para cooldown e consistência
+        if result.success:
+            self._last_trade_time[symbol] = time.time()
+            self._last_direction[symbol] = signal.direction
 
         self.orchestrator.on_order(result)
 
