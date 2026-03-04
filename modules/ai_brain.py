@@ -268,7 +268,7 @@ class AdaptiveEngine:
         }
 
         if regime in (MarketRegime.TRENDING_UP, MarketRegime.TRENDING_DOWN):
-            base["atr_tp_mult"] *= 1.4   # TP mais largo em tendência
+            base["atr_tp_mult"] *= 1.2   # TP mais largo em tendência (ajustado de 1.4 para 1.2)
             base["trailing_enabled"] = True
             base["trailing_activation"] *= 0.8  # ativa antes
             logger.debug("Parâmetros adaptados para TENDÊNCIA")

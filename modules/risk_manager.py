@@ -132,8 +132,9 @@ class RiskManager:
 
         # ── TP Adaptativo: sinais fortes → TP mais amplo ───────────────────
         # signal_strength varia de 0.0 a 1.0
-        # Escala: strength 0.05 → tp_mult × 0.7 | strength 0.5 → tp_mult × 1.0 | strength 1.0 → tp_mult × 1.5
-        strength_factor = 0.7 + (signal_strength * 0.8)  # range [0.7 .. 1.5]
+        # Escala: strength 0.05 → tp_mult × 0.9 | strength 0.5 → tp_mult × 1.05 | strength 1.0 → tp_mult × 1.2
+        # Fator mais conservador para evitar TPs inalcançáveis
+        strength_factor = 0.9 + (signal_strength * 0.3)  # range [0.9 .. 1.2]
         tp_mult = base_tp_mult * strength_factor
 
         sl_distance = atr * sl_mult
@@ -437,7 +438,7 @@ class RiskManager:
                 trail_based_sl = round(current - effective_trail, digits)
 
                 # Lock-in mínimo: travar % crescente do lucro
-                lock_pct = min(0.60, 0.30 + (profit_ratio - 1.0) * 0.10)
+                lock_pct = min(0.85, 0.40 + (profit_ratio - 1.0) * 0.15)
                 lock_based_sl = round(pos.price_open + profit_dist * lock_pct, digits)
 
                 # Usar o mais agressivo (maior SL para BUY)
@@ -478,7 +479,7 @@ class RiskManager:
 
                 trail_based_sl = round(current + effective_trail, digits)
 
-                lock_pct = min(0.60, 0.30 + (profit_ratio - 1.0) * 0.10)
+                lock_pct = min(0.85, 0.40 + (profit_ratio - 1.0) * 0.15)
                 lock_based_sl = round(pos.price_open - profit_dist * lock_pct, digits)
 
                 # Usar o mais agressivo (menor SL para SELL)

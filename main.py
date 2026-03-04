@@ -287,9 +287,11 @@ class TradingEngine:
                     slope = ema20.iloc[-1] - ema20.iloc[-3]
                     ema_gap_pct = abs(ema20.iloc[-1] - ema50.iloc[-1]) / close_htf.iloc[-1]
 
-                    if ema_gap_pct > 0.0005 and ema20.iloc[-1] > ema50.iloc[-1] and slope > 0:
+                    # Ajustado de 0.05% para 0.02% (melhor adaptação multi-ativos)
+                    min_gap = 0.0002
+                    if ema_gap_pct > min_gap and ema20.iloc[-1] > ema50.iloc[-1] and slope > 0:
                         htf_trend = "UP"
-                    elif ema_gap_pct > 0.0005 and ema20.iloc[-1] < ema50.iloc[-1] and slope < 0:
+                    elif ema_gap_pct > min_gap and ema20.iloc[-1] < ema50.iloc[-1] and slope < 0:
                         htf_trend = "DOWN"
             except Exception:
                 pass
@@ -298,6 +300,23 @@ class TradingEngine:
             rsi_val = None
             if "rsi" in df_m1.columns:
                 rsi_val = df_m1["rsi"].iloc[-1]
+
+            # ── 2.5 Bollinger Bands Edge Filter (Evitar comprar no topo) ─
+            if "bb_upper" in df_m1.columns and "bb_lower" in df_m1.columns:
+                bb_upper = df_m1["bb_upper"].iloc[-1]
+                bb_lower = df_m1["bb_lower"].iloc[-1]
+                close_price = df_m1["close"].iloc[-1]
+                
+                # Tolerância para não abrir ordens grudadas na margem
+                bb_width = bb_upper - bb_lower
+                
+                if direction == "BUY" and close_price > bb_upper - (bb_width * 0.15):
+                    logger.debug("[%s] BLOCK BUY — Preço (%.5f) muito colado na BB Superior (%.5f)", symbol, close_price, bb_upper)
+                    return "BLOCK"
+                
+                if direction == "SELL" and close_price < bb_lower + (bb_width * 0.15):
+                    logger.debug("[%s] BLOCK SELL — Preço (%.5f) muito colado na BB Inferior (%.5f)", symbol, close_price, bb_lower)
+                    return "BLOCK"
 
             # ── 3. Decisão ───────────────────────────────────────────────
             aligned = (
@@ -390,13 +409,13 @@ class TradingEngine:
             logger.info("[%s] REJEITADO — volume mínimo do broker excede orçamento de risco.", symbol)
             return
 
-        # ── Filtro de spread: SL deve ser ≥ 3× spread ─────────────────
+        # ── Filtro de spread: SL deve ser ≥ 1.5× spread ─────────────────
         spread_price = info.spread * info.point if info else 0
         sl_dist = abs(price - levels.stop_loss)
-        if spread_price > 0 and sl_dist < spread_price * 3:
+        if spread_price > 0 and sl_dist < spread_price * 1.5:
             logger.info(
-                "[%s] REJEITADO — SL (%.5f) < 3× spread (%.5f). Spread muito alto.",
-                symbol, sl_dist, spread_price * 3,
+                "[%s] REJEITADO — SL (%.5f) < 1.5× spread (%.5f). Spread muito alto.",
+                symbol, sl_dist, spread_price * 1.5,
             )
             return
 
@@ -415,6 +434,73 @@ class TradingEngine:
             self._last_direction[symbol] = signal.direction
 
         self.orchestrator.on_order(result)
+
+    # ── Encerramento Antecipado (Early Exit) ─────────────────────────────────
+
+    def _check_early_exit(self) -> None:
+        """
+        Analisa as posições abertas. Se o ativo mostrar uma reversão técnica
+        forte contra a direção da posição, ela é encerrada a mercado antes
+        de atingir o SL completo, protegendo o capital ou mantendo lucro.
+        """
+        positions = self.executor.get_open_positions()
+        if not positions:
+            return
+
+        import MetaTrader5 as mt5
+        for pos in positions:
+            try:
+                # Usa o timeframe configurado para não reagir a ruídos de apenas 1 min
+                # Se for Scalping (M1), M1 é rápido o suficiente.
+                df = self.collector.fetch_ohlcv(symbol=pos.symbol, bars=60)
+                if df.empty:
+                    continue
+
+                df_clean = self.pipeline.clean(df)
+                df_enriched = self.pipeline.add_indicators(df_clean)
+
+                # Avalia o sinal técnico da posição atual
+                tech_direction, tech_strength = self.brain._technical_signal(df_enriched)
+
+                current_close = df_enriched["close"].iloc[-1]
+                bb_upper = df_enriched["bb_upper"].iloc[-1]
+                bb_lower = df_enriched["bb_lower"].iloc[-1]
+
+                reversal = False
+                reason = ""
+                
+                if pos.type == mt5.ORDER_TYPE_BUY:
+                    if tech_direction == "SELL" and tech_strength >= 0.35:
+                        reversal = True
+                        reason = f"Tendência rev (Força: {tech_strength:.2f})"
+                    elif current_close >= bb_upper and pos.profit > 0:
+                        reversal = True
+                        reason = f"Bollinger Superior tocada ({current_close:.2f} >= {bb_upper:.2f})"
+                elif pos.type == mt5.ORDER_TYPE_SELL:
+                    if tech_direction == "BUY" and tech_strength >= 0.35:
+                        reversal = True
+                        reason = f"Tendência rev (Força: {tech_strength:.2f})"
+                    elif current_close <= bb_lower and pos.profit > 0:
+                        reversal = True
+                        reason = f"Bollinger Inferior tocada ({current_close:.2f} <= {bb_lower:.2f})"
+
+                if reversal:
+                    logger.warning(
+                        "[%s] EARLY EXIT acionado (Posição #%d). %s",
+                        pos.symbol, pos.ticket, reason
+                    )
+                    
+                    # Se fechou a posição, registrar pra evitar reentrada idêntica logo depois
+                    close_res = self.executor.close_position(pos.ticket)
+                    if close_res:
+                        self._last_trade_time[pos.symbol] = time.time()
+                        self.orchestrator.on_error(
+                            f"Early Exit acionado em {pos.symbol}", 
+                            {"symbol": pos.symbol, "ticket": pos.ticket, "new_trend": tech_direction}
+                        )
+
+            except Exception as exc:
+                logger.error("Erro no verificação de Early Exit [%s]: %s", pos.symbol, exc)
 
     # ── Aguardar próximo candle ──────────────────────────────────────────────
 
@@ -443,8 +529,9 @@ class TradingEngine:
                 try:
                     self.risk.apply_breakeven()
                     self.risk.apply_trailing_stop()
+                    self._check_early_exit()  # Consulta IA para ver reversões
                 except Exception as exc:
-                    logger.debug("Risk check entre candles: %s", exc)
+                    logger.debug("Risk/Exit check entre candles: %s", exc)
 
 
 # ═══════════════════════════ Train Mode ══════════════════════════════════════

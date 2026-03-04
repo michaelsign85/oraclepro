@@ -78,22 +78,33 @@ def main():
     deals = mt5.history_deals_get(date_from, datetime.now())
     recent_deals = []
     if deals:
-        for d in deals[-50:]:
-            if d.magic == magic or d.magic == 0:
-                recent_deals.append({
-                    "ticket": d.ticket,
-                    "order": d.order,
-                    "symbol": d.symbol,
-                    "type": "BUY" if d.type in (mt5.DEAL_TYPE_BUY,) else "SELL" if d.type in (mt5.DEAL_TYPE_SELL,) else "OTHER",
-                    "volume": d.volume,
-                    "price": d.price,
-                    "profit": round(d.profit, 2),
-                    "swap": round(d.swap, 2),
-                    "commission": round(d.commission, 2),
-                    "time": datetime.utcfromtimestamp(d.time).strftime("%Y-%m-%d %H:%M:%S"),
-                    "comment": d.comment,
-                    "magic": d.magic,
-                })
+        # Filtra apenas negociações de SAÍDA (fechamento de posições)
+        out_deals = [d for d in deals if d.entry in (mt5.DEAL_ENTRY_OUT, mt5.DEAL_ENTRY_INOUT) and (d.magic == magic or d.magic == 0)]
+        
+        for d in out_deals[-50:]:
+            # No fechamento, o tipo de deal é o inverso da posição original
+            # Deal SELL fecha Posição BUY. Deal BUY fecha Posição SELL.
+            if d.type == mt5.DEAL_TYPE_BUY:
+                pos_type = "SELL"
+            elif d.type == mt5.DEAL_TYPE_SELL:
+                pos_type = "BUY"
+            else:
+                pos_type = "OTHER"
+                
+            recent_deals.append({
+                "ticket": d.position_id, # Usar position_id para bater com o histórico do MT5 em vez do ticket do deal
+                "order": d.order,
+                "symbol": d.symbol,
+                "type": pos_type,
+                "volume": d.volume,
+                "price": d.price,
+                "profit": round(d.profit, 2),
+                "swap": round(d.swap, 2),
+                "commission": round(d.commission, 2),
+                "time": datetime.utcfromtimestamp(d.time).strftime("%Y-%m-%d %H:%M:%S"),
+                "comment": d.comment,
+                "magic": d.magic,
+            })
 
     mt5.shutdown()
 

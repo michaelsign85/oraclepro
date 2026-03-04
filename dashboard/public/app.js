@@ -79,8 +79,8 @@ const PRESETS = {
         risk: {
             max_risk_per_trade_pct: 1,
             max_daily_loss_pct: 3,
-            atr_sl_multiplier: 2.0,
-            atr_tp_multiplier: 4.0,
+            atr_sl_multiplier: 1.5,
+            atr_tp_multiplier: 3.0,
             breakeven_enabled: true,
             breakeven_activation_pct: 0.8,
             trailing_stop: { enabled: true, activation_pct: 1.2, step_pct: 0.4 },
@@ -104,8 +104,8 @@ const PRESETS = {
         risk: {
             max_risk_per_trade_pct: 2,
             max_daily_loss_pct: 5,
-            atr_sl_multiplier: 2.5,
-            atr_tp_multiplier: 4.0,
+            atr_sl_multiplier: 2.0,
+            atr_tp_multiplier: 3.0,
             breakeven_enabled: true,
             breakeven_activation_pct: 1.0,
             trailing_stop: { enabled: true, activation_pct: 1.5, step_pct: 0.5 },
@@ -129,13 +129,13 @@ const PRESETS = {
         risk: {
             max_risk_per_trade_pct: 3,
             max_daily_loss_pct: 8,
-            atr_sl_multiplier: 3.0,
-            atr_tp_multiplier: 5.0,
+            atr_sl_multiplier: 2.0,
+            atr_tp_multiplier: 2.8,
             breakeven_enabled: true,
-            breakeven_activation_pct: 1.5,
-            trailing_stop: { enabled: true, activation_pct: 2.0, step_pct: 0.8 },
+            breakeven_activation_pct: 1.0,
+            trailing_stop: { enabled: true, activation_pct: 1.5, step_pct: 0.2 },
         },
-        thresholds: { prob_offset: 0.02, min_confidence: 0.15, ranging_confidence: 0.25, min_rr: 1.2 },
+        thresholds: { prob_offset: 0.02, min_confidence: 0.25, ranging_confidence: 0.35, min_rr: 1.2 },
     },
 };
 

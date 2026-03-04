@@ -197,6 +197,12 @@ class DataPipeline:
         df["macd_signal"] = df["macd"].ewm(span=self._cfg.macd_signal, adjust=False).mean()
         df["macd_hist"] = df["macd"] - df["macd_signal"]
 
+        # Bollinger Bands (20, 2.0)
+        df["bb_mid"] = df["close"].rolling(window=20).mean()
+        df["bb_std"] = df["close"].rolling(window=20).std()
+        df["bb_upper"] = df["bb_mid"] + (df["bb_std"] * 2.0)
+        df["bb_lower"] = df["bb_mid"] - (df["bb_std"] * 2.0)
+
         df.dropna(inplace=True)
         return df
 
