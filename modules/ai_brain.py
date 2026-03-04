@@ -292,6 +292,94 @@ class AIBrain:
         self.adaptive = AdaptiveEngine(settings)
         self._settings = settings
 
+    # ── Análise Técnica complementar ao LSTM ─────────────────────────────────
+
+    def _technical_signal(self, df: pd.DataFrame) -> tuple[str, float]:
+        """
+        Gera sinal baseado em indicadores técnicos clássicos.
+        Retorna (direção, força) onde força = 0.0 a 1.0.
+        Usa: RSI, MACD, EMA crossover, Bollinger Bands.
+        """
+        if len(df) < 50:
+            return "NEUTRAL", 0.0
+
+        close = df["close"].values
+        high = df["high"].values
+        low = df["low"].values
+
+        # EMA 9 / 21 crossover
+        ema9 = pd.Series(close).ewm(span=9).mean().values
+        ema21 = pd.Series(close).ewm(span=21).mean().values
+        ema_diff = (ema9[-1] - ema21[-1]) / ema21[-1] * 100  # % diferença
+
+        # RSI
+        rsi = df["rsi"].iloc[-1] if "rsi" in df.columns else 50.0
+
+        # MACD
+        macd = df["macd"].iloc[-1] if "macd" in df.columns else 0.0
+        macd_prev = df["macd"].iloc[-2] if "macd" in df.columns and len(df) > 1 else 0.0
+
+        # Bollinger Bands (20, 2)
+        sma20 = pd.Series(close).rolling(20).mean().values[-1]
+        std20 = pd.Series(close).rolling(20).std().values[-1]
+        upper_bb = sma20 + 2 * std20
+        lower_bb = sma20 - 2 * std20
+        bb_position = (close[-1] - lower_bb) / (upper_bb - lower_bb) if (upper_bb - lower_bb) > 0 else 0.5
+
+        # Voting system — cada indicador dá um voto
+        votes_buy = 0.0
+        votes_sell = 0.0
+
+        # EMA crossover (peso 0.30)
+        if ema_diff > 0.02:
+            votes_buy += 0.30
+        elif ema_diff < -0.02:
+            votes_sell += 0.30
+        elif ema_diff > 0:
+            votes_buy += 0.15
+        elif ema_diff < 0:
+            votes_sell += 0.15
+
+        # RSI (peso 0.25)
+        if rsi < 30:
+            votes_buy += 0.25   # oversold → buy
+        elif rsi < 40:
+            votes_buy += 0.15
+        elif rsi > 70:
+            votes_sell += 0.25  # overbought → sell
+        elif rsi > 60:
+            votes_sell += 0.15
+
+        # MACD direction (peso 0.25)
+        if macd > 0 and macd > macd_prev:
+            votes_buy += 0.25   # MACD positivo e subindo
+        elif macd > 0:
+            votes_buy += 0.10
+        elif macd < 0 and macd < macd_prev:
+            votes_sell += 0.25  # MACD negativo e caindo
+        elif macd < 0:
+            votes_sell += 0.10
+
+        # Bollinger position (peso 0.20)
+        if bb_position < 0.15:
+            votes_buy += 0.20   # perto da banda inferior → buy
+        elif bb_position < 0.30:
+            votes_buy += 0.10
+        elif bb_position > 0.85:
+            votes_sell += 0.20  # perto da banda superior → sell
+        elif bb_position > 0.70:
+            votes_sell += 0.10
+
+        # Decisão
+        net = votes_buy - votes_sell
+        strength = abs(net)
+
+        if net > 0.15:
+            return "BUY", strength
+        elif net < -0.15:
+            return "SELL", strength
+        return "NEUTRAL", strength
+
     def generate_signal(
         self,
         df: pd.DataFrame,
@@ -299,39 +387,86 @@ class AIBrain:
         headlines: Optional[list[str]] = None,
     ) -> Signal:
         """
-        Pipeline completa: LSTM → Sentimento → Regime → Sinal final.
+        Pipeline completa: LSTM → Técnica → Sentimento → Regime → Sinal final.
+        Sistema HÍBRIDO: LSTM + indicadores técnicos se complementam.
         """
         # 1. Previsão da LSTM
-        prob, confidence = self.lstm.predict(X_latest)
+        prob, lstm_confidence = self.lstm.predict(X_latest)
 
-        # 2. Regime de mercado
+        # 2. Análise técnica
+        tech_direction, tech_strength = self._technical_signal(df)
+
+        # 3. Regime de mercado
         regime = self.adaptive.detect_regime(df)
 
-        # 3. Sentimento (se headlines disponíveis)
+        # 4. Sentimento (se headlines disponíveis)
         sentiment_score = self.sentiment.analyze(headlines or [])
 
-        # 4. Compor sinal — usando thresholds da config
-        adjusted_prob = prob + (sentiment_score * 0.1)  # sentimento influencia levemente
+        # 5. Combinar LSTM + Técnica (peso: 40% LSTM, 50% técnica, 10% sentimento)
+        adjusted_prob = prob + (sentiment_score * 0.1)
         adjusted_prob = max(0.0, min(1.0, adjusted_prob))
 
         th = self._settings.ai.signal_thresholds
         buy_threshold = 0.5 + th.prob_offset
         sell_threshold = 0.5 - th.prob_offset
 
-        if adjusted_prob > buy_threshold and confidence > th.min_confidence:
-            direction = "BUY"
-        elif adjusted_prob < sell_threshold and confidence > th.min_confidence:
-            direction = "SELL"
+        # LSTM signal
+        if adjusted_prob > buy_threshold:
+            lstm_dir = "BUY"
+        elif adjusted_prob < sell_threshold:
+            lstm_dir = "SELL"
         else:
+            lstm_dir = "NEUTRAL"
+
+        # Lógica de combinação:
+        # A) LSTM concorda com técnica → sinal forte (confiança alta)
+        # B) LSTM é NEUTRAL mas técnica é forte → usa técnica (confiança média)
+        # C) LSTM e técnica discordam → NEUTRAL (conflito)
+        # D) Ambos NEUTRAL → NEUTRAL
+
+        if lstm_dir == tech_direction and lstm_dir != "NEUTRAL":
+            # A) Concordância total — sinal forte
+            direction = lstm_dir
+            confidence = min(1.0, lstm_confidence + tech_strength * 0.5)
+        elif lstm_dir != "NEUTRAL" and lstm_confidence >= th.min_confidence:
+            # LSTM tem confiança suficiente sozinho
+            if tech_direction == "NEUTRAL":
+                direction = lstm_dir
+                confidence = lstm_confidence
+            elif tech_direction != lstm_dir:
+                # Conflito — ser conservador
+                direction = "NEUTRAL"
+                confidence = 0.0
+            else:
+                direction = lstm_dir
+                confidence = lstm_confidence
+        elif tech_direction != "NEUTRAL" and tech_strength >= 0.25:
+            # B) Técnica forte, LSTM indeciso — usa técnica
+            direction = tech_direction
+            confidence = tech_strength * 0.8  # desconto por falta de LSTM
+        elif tech_direction != "NEUTRAL" and tech_strength >= 0.15:
+            # Técnica moderada — só em tendência
+            if regime in (MarketRegime.TRENDING_UP, MarketRegime.TRENDING_DOWN):
+                direction = tech_direction
+                confidence = tech_strength * 0.6
+            else:
+                direction = "NEUTRAL"
+                confidence = 0.0
+        else:
+            # D) Sem sinal claro
             direction = "NEUTRAL"
+            confidence = 0.0
 
         # Em lateralização, exigir confiança maior
         if regime == MarketRegime.RANGING and confidence < th.ranging_confidence:
             direction = "NEUTRAL"
 
+        # Força combinada
+        combined_strength = abs(adjusted_prob - 0.5) * 2 * 0.4 + tech_strength * 0.6
+
         signal = Signal(
             direction=direction,
-            strength=abs(adjusted_prob - 0.5) * 2,
+            strength=combined_strength,
             regime=regime,
             sentiment_score=sentiment_score,
             confidence=confidence,
@@ -339,7 +474,9 @@ class AIBrain:
         )
 
         logger.info(
-            "Sinal gerado: %s | Força: %.2f | Regime: %s | Confiança: %.2f",
-            signal.direction, signal.strength, signal.regime.name, signal.confidence,
+            "Sinal: %s | LSTM: %.2f (%.2f) | Técnica: %s (%.2f) | Regime: %s | Conf: %.2f",
+            signal.direction, prob, lstm_confidence,
+            tech_direction, tech_strength,
+            signal.regime.name, signal.confidence,
         )
         return signal
