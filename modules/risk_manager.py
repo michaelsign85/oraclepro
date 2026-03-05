@@ -330,7 +330,8 @@ class RiskManager:
                 current = tick.bid
                 profit_dist = current - pos.price_open
 
-                if profit_dist < activation_dist:
+                dollar_profit = getattr(pos, 'profit', 0.0)
+                if profit_dist < activation_dist and dollar_profit < 2.0:
                     continue
 
                 # Breakeven = preço de entrada (sem adicionar spread)
@@ -344,15 +345,16 @@ class RiskManager:
                 if pos.sl < be_sl:
                     self._executor.modify_position(pos.ticket, sl=be_sl, tp=pos.tp)
                     logger.info(
-                        "BREAKEVEN BUY #%d %s — SL: %.{0}f → %.{0}f (lucro: %.{0}f, ATR: %.{0}f)".format(digits),
-                        pos.ticket, pos.symbol, pos.sl, be_sl, profit_dist, atr,
+                        "BREAKEVEN BUY #%d %s — SL: %.{0}f → %.{0}f (lucro dist: %.{0}f, lucro $: %.2f)".format(digits),
+                        pos.ticket, pos.symbol, pos.sl, be_sl, profit_dist, dollar_profit,
                     )
 
             else:  # SELL
                 current = tick.ask
                 profit_dist = pos.price_open - current
 
-                if profit_dist < activation_dist:
+                dollar_profit = getattr(pos, 'profit', 0.0)
+                if profit_dist < activation_dist and dollar_profit < 2.0:
                     continue
 
                 be_sl = round(pos.price_open, digits)
@@ -365,8 +367,8 @@ class RiskManager:
                 if pos.sl > be_sl or pos.sl == 0:
                     self._executor.modify_position(pos.ticket, sl=be_sl, tp=pos.tp)
                     logger.info(
-                        "BREAKEVEN SELL #%d %s — SL: %.{0}f → %.{0}f (lucro: %.{0}f, ATR: %.{0}f)".format(digits),
-                        pos.ticket, pos.symbol, pos.sl, be_sl, profit_dist, atr,
+                        "BREAKEVEN SELL #%d %s — SL: %.{0}f → %.{0}f (lucro dist: %.{0}f, lucro $: %.2f)".format(digits),
+                        pos.ticket, pos.symbol, pos.sl, be_sl, profit_dist, dollar_profit,
                     )
 
     # ── Trailing Stop Progressivo ────────────────────────────────────────────
