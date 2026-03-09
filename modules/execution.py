@@ -112,6 +112,14 @@ class OrderExecutor:
             logger.info("Fora do horário permitido de negociação.")
             return False
 
+        # ── Verificar se o mercado do símbolo está aberto ─────────────────────
+        # trade_mode: 0=DISABLED, 1=LONGONLY, 2=SHORTONLY, 4=FULL
+        # Se for 0 (DISABLED), o mercado está fechado — não tenta enviar ordem
+        sym_info = mt5.symbol_info(symbol)
+        if sym_info is not None and sym_info.trade_mode == 0:
+            logger.info("[%s] Mercado fechado (trade_mode=DISABLED). Pulando.", symbol)
+            return False
+
         return True
 
     # ── Execução ─────────────────────────────────────────────────────────────

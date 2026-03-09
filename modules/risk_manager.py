@@ -342,12 +342,15 @@ class RiskManager:
                 if be_sl > max_allowed_sl:
                     continue  # Preço ainda muito perto da entrada
 
-                if pos.sl < be_sl:
+                # Só modifica se be_sl é DIFERENTE do SL atual (evita erros 'No changes')
+                if pos.sl < be_sl and round(be_sl, digits) != round(pos.sl, digits):
                     self._executor.modify_position(pos.ticket, sl=be_sl, tp=pos.tp)
                     logger.info(
                         "BREAKEVEN BUY #%d %s — SL: %.{0}f → %.{0}f (lucro dist: %.{0}f, lucro $: %.2f)".format(digits),
                         pos.ticket, pos.symbol, pos.sl, be_sl, profit_dist, dollar_profit,
                     )
+                elif pos.sl >= be_sl:
+                    logger.debug("BREAKEVEN BUY #%d %s — SL já está em breakeven (%.{0}f). Skip.".format(digits), pos.ticket, pos.symbol, pos.sl)
 
             else:  # SELL
                 current = tick.ask
@@ -364,12 +367,15 @@ class RiskManager:
                 if be_sl < min_allowed_sl:
                     continue  # Preço ainda muito perto da entrada
 
-                if pos.sl > be_sl or pos.sl == 0:
+                # Só modifica se be_sl é diferente do SL atual (evita erros 'No changes')
+                if (pos.sl > be_sl or pos.sl == 0) and round(be_sl, digits) != round(pos.sl, digits):
                     self._executor.modify_position(pos.ticket, sl=be_sl, tp=pos.tp)
                     logger.info(
                         "BREAKEVEN SELL #%d %s — SL: %.{0}f → %.{0}f (lucro dist: %.{0}f, lucro $: %.2f)".format(digits),
                         pos.ticket, pos.symbol, pos.sl, be_sl, profit_dist, dollar_profit,
                     )
+                elif pos.sl <= be_sl and pos.sl != 0:
+                    logger.debug("BREAKEVEN SELL #%d %s — SL já está em breakeven (%.{0}f). Skip.".format(digits), pos.ticket, pos.symbol, pos.sl)
 
     # ── Trailing Stop Progressivo ────────────────────────────────────────────
 
@@ -539,7 +545,7 @@ class RiskManager:
         return {
             "daily_pnl": self._daily_pnl,
             "open_positions": len(positions),
-            "max_positions": self._trading_cfg.max_positions,
+            "max_positions": self._trading_cfg.max_positions_total,
             "balance": account.balance if account else 0,
             "equity": account.equity if account else 0,
             "can_trade": self.check_daily_loss_limit(),

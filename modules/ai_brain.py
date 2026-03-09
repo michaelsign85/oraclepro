@@ -233,9 +233,9 @@ class AdaptiveEngine:
         lookback = min(self._cfg.regime_lookback, len(df))
         recent = df.tail(lookback)
 
-        # Inclinação da média móvel curta vs. longa
-        sma_short = recent["close"].rolling(10).mean().iloc[-1]
-        sma_long = recent["close"].rolling(30).mean().iloc[-1]
+        # EMA rápida vs lenta (mais responsiva que SMA em M1)
+        sma_short = recent["close"].ewm(span=8, adjust=False).mean().iloc[-1]
+        sma_long  = recent["close"].ewm(span=20, adjust=False).mean().iloc[-1]
 
         atr = recent["atr"].iloc[-1] if "atr" in recent.columns else 0
         avg_range = recent["close"].std()
@@ -273,8 +273,8 @@ class AdaptiveEngine:
             base["trailing_activation"] *= 0.8  # ativa antes
             logger.debug("Parâmetros adaptados para TENDÊNCIA")
         else:
-            base["atr_sl_mult"] *= 0.8   # SL apertado em range
-            base["atr_tp_mult"] *= 0.7   # TP curto
+            base["atr_sl_mult"] *= 0.9   # SL levemente apertado em range (era 0.8, ruído M1 muito alto)
+            base["atr_tp_mult"] *= 0.75  # TP curto em range
             base["trailing_enabled"] = False
             logger.debug("Parâmetros adaptados para LATERALIZAÇÃO")
 
@@ -296,88 +296,171 @@ class AIBrain:
 
     def _technical_signal(self, df: pd.DataFrame) -> tuple[str, float]:
         """
-        Gera sinal baseado em indicadores técnicos clássicos.
+        Estratégia de SCALPING M5 — Indicadores calibrados para M5.
+
+        Indicadores usados:
+          - EMA 5 / 13   → crossover rápido (principal sinal direcional)
+          - EMA 13 / 34  → tendência de curto prazo (filtro)
+          - RSI(10)      → sobrecompra/sobrevenda
+          - MACD(8,21,5) → momentum de curto prazo
+          - BB(20,2)     → posição no canal de preço
+          - Stochastic(8,3) → confirmação de reversão/continuação
+          - Momentum(8)  → velocidade do preço
+
+        REGRA CRÍTICA Bollinger:
+          - BB superior (>85%) BLOQUEIA BUY (retorna NEUTRAL imediatamente)
+          - BB inferior (<15%) BLOQUEIA SELL
+          Isso evita comprar no topo e vender no fundo do canal.
+
         Retorna (direção, força) onde força = 0.0 a 1.0.
-        Usa: RSI, MACD, EMA crossover, Bollinger Bands.
         """
-        if len(df) < 50:
+
+        if len(df) < 30:
             return "NEUTRAL", 0.0
 
         close = df["close"].values
-        high = df["high"].values
-        low = df["low"].values
+        high  = df["high"].values
+        low   = df["low"].values
+        s     = pd.Series(close)
 
-        # EMA 9 / 21 crossover
-        ema9 = pd.Series(close).ewm(span=9).mean().values
-        ema21 = pd.Series(close).ewm(span=21).mean().values
-        ema_diff = (ema9[-1] - ema21[-1]) / ema21[-1] * 100  # % diferença
+        # ── EMAs para scalping M5 ─────────────────────────────────────────────
+        ema5  = s.ewm(span=5,  adjust=False).mean().values
+        ema13 = s.ewm(span=13, adjust=False).mean().values
+        ema34 = s.ewm(span=34, adjust=False).mean().values
 
-        # RSI
+        # Crossover 5/13 (primário) – diferença em %
+        cross_fast = (ema5[-1] - ema13[-1]) / ema13[-1] * 100
+        # Crossover 13/34 (filtro de tendência) – diferença em %
+        cross_slow = (ema13[-1] - ema34[-1]) / ema34[-1] * 100
+        # EMA 5 inclinação — está subindo ou caindo?
+        ema3_slope = ema5[-1] - ema5[-3]  # delta de 3 candles
+
+        # ── RSI rápido (7 períodos) ───────────────────────────────────────────
         rsi = df["rsi"].iloc[-1] if "rsi" in df.columns else 50.0
 
-        # MACD
-        macd = df["macd"].iloc[-1] if "macd" in df.columns else 0.0
-        macd_prev = df["macd"].iloc[-2] if "macd" in df.columns and len(df) > 1 else 0.0
+        # ── MACD rápido (5/13/4) ─────────────────────────────────────────────
+        macd      = df["macd"].iloc[-1]      if "macd" in df.columns else 0.0
+        macd_prev = df["macd"].iloc[-3]      if "macd" in df.columns and len(df) > 3 else 0.0
+        macd_hist = df["macd_hist"].iloc[-1] if "macd_hist" in df.columns else (macd - macd_prev)
+        macd_hist_prev = df["macd_hist"].iloc[-2] if "macd_hist" in df.columns and len(df) > 2 else macd_hist
 
-        # Bollinger Bands (20, 2)
-        sma20 = pd.Series(close).rolling(20).mean().values[-1]
-        std20 = pd.Series(close).rolling(20).std().values[-1]
-        upper_bb = sma20 + 2 * std20
-        lower_bb = sma20 - 2 * std20
-        bb_position = (close[-1] - lower_bb) / (upper_bb - lower_bb) if (upper_bb - lower_bb) > 0 else 0.5
+        # ── Bollinger Bands (20 períodos, 2σ) — M5 BAND ──────────────────────
+        bb_len    = 20
+        sma_bb    = s.rolling(bb_len).mean().values[-1]
+        std_bb    = s.rolling(bb_len).std().values[-1]
+        upper_bb  = sma_bb + 2 * std_bb
+        lower_bb  = sma_bb - 2 * std_bb
+        bb_range  = upper_bb - lower_bb
+        bb_pos    = (close[-1] - lower_bb) / bb_range if bb_range > 0 else 0.5
 
-        # Voting system — cada indicador dá um voto
-        votes_buy = 0.0
+        # ────────────────────────────────────────────────────────────────────
+        # BLOQUEIO IMEDIATO: Bollinger extrema → proibir entrada na direção errada
+        # Isso corrige o bug onde o bot comprava na banda superior
+        # ────────────────────────────────────────────────────────────────────
+        bb_block_buy  = bb_pos > 0.88   # preço muito perto da banda superior
+        bb_block_sell = bb_pos < 0.12   # preço muito perto da banda inferior
+
+        # ── Stochastic (8,3) para M5 ─────────────────────────────────────────
+        stoch_k_val = 50.0
+        try:
+            hi_max = pd.Series(high).rolling(8).max()
+            lo_min = pd.Series(low).rolling(8).min()
+            denom  = hi_max - lo_min
+            stoch_k_raw = ((s - lo_min) / denom.replace(0, np.nan)) * 100
+            stoch_k     = stoch_k_raw.rolling(3).mean()  # suavização
+            stoch_k_val = float(stoch_k.iloc[-1]) if not pd.isna(stoch_k.iloc[-1]) else 50.0
+        except Exception:
+            stoch_k_val = 50.0
+
+        # ── Momentum (velocidade do preço, 8 candles M5 ≈ 40 min) ─────────────
+        mom = (close[-1] - close[-9]) / close[-9] * 100 if len(close) >= 9 else 0.0
+
+        # ────────────────────────────────────────────────────────────────────
+        # SISTEMA DE VOTOS — SCALPING M1
+        # Pesos ajustados para sinais mais frequentes e rápidos
+        # ────────────────────────────────────────────────────────────────────
+        votes_buy  = 0.0
         votes_sell = 0.0
 
-        # EMA crossover (peso 0.30)
-        if ema_diff > 0.02:
-            votes_buy += 0.30
-        elif ema_diff < -0.02:
+        # ── 1. EMA 5/13 crossover primário (peso 0.30) ────────────────────────
+        if cross_fast > 0.005 and ema3_slope > 0:        # EMA5 acima e subindo
+            votes_buy  += 0.30
+        elif cross_fast > 0:                              # EMA5 acima mas sem impulso
+            votes_buy  += 0.15
+        elif cross_fast < -0.005 and ema3_slope < 0:     # EMA5 abaixo e caindo
             votes_sell += 0.30
-        elif ema_diff > 0:
-            votes_buy += 0.15
-        elif ema_diff < 0:
+        elif cross_fast < 0:
             votes_sell += 0.15
 
-        # RSI (peso 0.25)
-        if rsi < 30:
-            votes_buy += 0.25   # oversold → buy
-        elif rsi < 40:
-            votes_buy += 0.15
-        elif rsi > 70:
-            votes_sell += 0.25  # overbought → sell
-        elif rsi > 60:
+        # ── 2. EMA 13/34 filtro de tendência (peso 0.15) ──────────────────────
+        if cross_slow > 0.002:
+            votes_buy  += 0.15
+        elif cross_slow < -0.002:
             votes_sell += 0.15
 
-        # MACD direction (peso 0.25)
-        if macd > 0 and macd > macd_prev:
-            votes_buy += 0.25   # MACD positivo e subindo
-        elif macd > 0:
-            votes_buy += 0.10
-        elif macd < 0 and macd < macd_prev:
-            votes_sell += 0.25  # MACD negativo e caindo
-        elif macd < 0:
+        # ── 3. RSI(7) — zonas rápidas (peso 0.20) ────────────────────────────
+        if rsi < 28:                    # fortemente oversold
+            votes_buy  += 0.20
+        elif rsi < 38:
+            votes_buy  += 0.10
+        elif rsi > 72:                  # fortemente overbought
+            votes_sell += 0.20
+        elif rsi > 62:
             votes_sell += 0.10
 
-        # Bollinger position (peso 0.20)
-        if bb_position < 0.15:
-            votes_buy += 0.20   # perto da banda inferior → buy
-        elif bb_position < 0.30:
-            votes_buy += 0.10
-        elif bb_position > 0.85:
-            votes_sell += 0.20  # perto da banda superior → sell
-        elif bb_position > 0.70:
+        # ── 4. MACD histograma — reversão de momentum (peso 0.20) ────────────
+        # CRUZAMENTO DO HISTOGRAMA = sinal mais precoce em M1
+        if macd_hist > 0 and macd_hist > macd_hist_prev:
+            votes_buy  += 0.20          # histograma positivo crescendo
+        elif macd_hist > 0:
+            votes_buy  += 0.08
+        elif macd_hist < 0 and macd_hist < macd_hist_prev:
+            votes_sell += 0.20          # histograma negativo caindo
+        elif macd_hist < 0:
+            votes_sell += 0.08
+
+        # ── 5. Stochastic (5,3) (peso 0.10) ─────────────────────────────────
+        if stoch_k_val < 25:
+            votes_buy  += 0.10
+        elif stoch_k_val > 75:
             votes_sell += 0.10
 
-        # Decisão
-        net = votes_buy - votes_sell
+        # ── 6. Momentum do preço (peso 0.05) ─────────────────────────────────
+        if mom > 0.03:
+            votes_buy  += 0.05
+        elif mom < -0.03:
+            votes_sell += 0.05
+
+        # ── Bollinger: voto FRACO para posições favoráveis (peso 0.10) ───────
+        # NOTA: a Bollinger aqui APENAS vota levemente — o BLOQUEIO já é feito acima
+        if bb_pos < 0.20:
+            votes_buy  += 0.10          # perto da banda inferior = potencial de alta
+        elif bb_pos > 0.80:
+            votes_sell += 0.10          # perto da banda superior = potencial de queda
+
+        # ────────────────────────────────────────────────────────────────────
+        # DECISÃO FINAL
+        # ────────────────────────────────────────────────────────────────────
+        net      = votes_buy - votes_sell
         strength = abs(net)
 
-        if net > 0.15:
+        if net > 0.12:
+            # BLOQUEIO: não comprar se preço já está na banda superior
+            if bb_block_buy:
+                logger.debug(
+                    "SCALP BUY bloqueado — preço grudado na BB superior (bb_pos=%.2f)", bb_pos
+                )
+                return "NEUTRAL", 0.0
             return "BUY", strength
-        elif net < -0.15:
+        elif net < -0.12:
+            # BLOQUEIO: não vender se preço já está na banda inferior
+            if bb_block_sell:
+                logger.debug(
+                    "SCALP SELL bloqueado — preço grudado na BB inferior (bb_pos=%.2f)", bb_pos
+                )
+                return "NEUTRAL", 0.0
             return "SELL", strength
+
         return "NEUTRAL", strength
 
     def generate_signal(

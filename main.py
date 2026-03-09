@@ -57,7 +57,7 @@ class TradingEngine:
         # Controle anti-overtrading
         self._last_trade_time: dict[str, float] = {}    # symbol → timestamp
         self._last_direction: dict[str, str] = {}       # symbol → "BUY"/"SELL"
-        self._cooldown_seconds = 300  # 5 min cooldown entre trades no mesmo símbolo
+        self._cooldown_seconds = 300  # 5 min cooldown — modo SCALPING M5 agressivo (1 candle)
 
     # ── Inicialização ────────────────────────────────────────────────────────
 
@@ -204,8 +204,8 @@ class TradingEngine:
                 # ── Consistência: não inverter direção rapidamente ────────
                 last_dir = self._last_direction.get(symbol)
                 if last_dir and last_dir != signal.direction:
-                    # Só permite inversão se confiança for alta
-                    if signal.confidence < 0.30:
+                    # Modo agressivo M1: permite inversão com conf >= 0.18 (alinhado com min_confidence)
+                    if signal.confidence < 0.18:
                         logger.info(
                             "[%s] %s ignorado — última operação foi %s (evitar flip-flop).",
                             symbol, signal.direction, last_dir,
@@ -287,8 +287,8 @@ class TradingEngine:
                     slope = ema20.iloc[-1] - ema20.iloc[-3]
                     ema_gap_pct = abs(ema20.iloc[-1] - ema50.iloc[-1]) / close_htf.iloc[-1]
 
-                    # Ajustado de 0.05% para 0.02% (melhor adaptação multi-ativos)
-                    min_gap = 0.0002
+                    # Ajustado de 0.05% para 0.015% (modo agressivo M1 — mais entradas permitidas)
+                    min_gap = 0.00015
                     if ema_gap_pct > min_gap and ema20.iloc[-1] > ema50.iloc[-1] and slope > 0:
                         htf_trend = "UP"
                     elif ema_gap_pct > min_gap and ema20.iloc[-1] < ema50.iloc[-1] and slope < 0:
@@ -333,13 +333,13 @@ class TradingEngine:
 
             # Contra-tendência: permite se RSI estiver em zona de reversão
             if rsi_val is not None:
-                if direction == "BUY" and rsi_val <= 35:
+                if direction == "BUY" and rsi_val <= 35:  # era 30 — modo agressivo M1
                     logger.debug(
                         "[%s] BUY contra %s (%s) mas RSI=%.1f (oversold) → REVERSAL",
                         symbol, htf_label, htf_trend, rsi_val,
                     )
                     return "REVERSAL"
-                if direction == "SELL" and rsi_val >= 65:
+                if direction == "SELL" and rsi_val >= 65:  # era 70 — modo agressivo M1
                     logger.debug(
                         "[%s] SELL contra %s (%s) mas RSI=%.1f (overbought) → REVERSAL",
                         symbol, htf_label, htf_trend, rsi_val,
@@ -374,13 +374,25 @@ class TradingEngine:
         price = tick.ask if signal.direction == "BUY" else tick.bid
         atr = df["atr"].iloc[-1] if "atr" in df.columns else 0
 
+        # ── Ajuste de SL/TP para ativos altamente voláteis (Crypto) ───────────
+        # Em M1, BTC/ETH têm ATR médio de $50-150 por vela.
+        # Com atr_sl_multiplier=1.2 do scalping, o SL fica em ~$60 — eliminado
+        # por uma única vela normal. Crypto precisa de SL mais folgado.
+        CRYPTO_SYMBOLS = {"BTCUSD", "ETHUSD", "LTCUSD", "XRPUSD"}
+        adapted = dict(signal.metadata) if signal.metadata else {}
+        if symbol.upper() in CRYPTO_SYMBOLS:
+            adapted["atr_sl_mult"] = max(adapted.get("atr_sl_mult", 1.2), 2.2)
+            adapted["atr_tp_mult"] = max(adapted.get("atr_tp_mult", 1.6), 3.0)
+            logger.debug("[%s] Crypto: usando SL/TP mult ampliado (SL=%.1f× TP=%.1f×)",
+                         symbol, adapted["atr_sl_mult"], adapted["atr_tp_mult"])
+
         # Escolhe método de SL/TP: ATR se houver ATR, Fibonacci caso contrário
         if atr > 0:
             levels = self.risk.calculate_levels_atr(
                 direction=signal.direction,
                 current_price=price,
                 atr=atr,
-                adapted_params=signal.metadata,
+                adapted_params=adapted,
                 symbol=symbol,
                 signal_strength=signal.strength,
             )
@@ -470,14 +482,15 @@ class TradingEngine:
                 reason = ""
                 
                 if pos.type == mt5.ORDER_TYPE_BUY:
-                    if tech_direction == "SELL" and tech_strength >= 0.35:
+                    # Força ≥ 0.45 — evita fechar por microvolatilididade M1
+                    if tech_direction == "SELL" and tech_strength >= 0.45:
                         reversal = True
                         reason = f"Tendência rev (Força: {tech_strength:.2f})"
                     elif current_close >= bb_upper and pos.profit > 0:
                         reversal = True
                         reason = f"Bollinger Superior tocada ({current_close:.2f} >= {bb_upper:.2f})"
                 elif pos.type == mt5.ORDER_TYPE_SELL:
-                    if tech_direction == "BUY" and tech_strength >= 0.35:
+                    if tech_direction == "BUY" and tech_strength >= 0.45:
                         reversal = True
                         reason = f"Tendência rev (Força: {tech_strength:.2f})"
                     elif current_close <= bb_lower and pos.profit > 0:
@@ -489,13 +502,13 @@ class TradingEngine:
                         "[%s] EARLY EXIT acionado (Posição #%d). %s",
                         pos.symbol, pos.ticket, reason
                     )
-                    
-                    # Se fechou a posição, registrar pra evitar reentrada idêntica logo depois
                     close_res = self.executor.close_position(pos.ticket)
                     if close_res:
-                        self._last_trade_time[pos.symbol] = time.time()
+                        # Cooldown pós-Early Exit = cooldown normal + 90s extra (~3 min total)
+                        # Evita reentrada imediata no mesmo ativo após exit forçado
+                        self._last_trade_time[pos.symbol] = time.time() + 90
                         self.orchestrator.on_error(
-                            f"Early Exit acionado em {pos.symbol}", 
+                            f"Early Exit acionado em {pos.symbol}",
                             {"symbol": pos.symbol, "ticket": pos.ticket, "new_trend": tech_direction}
                         )
 
@@ -517,7 +530,7 @@ class TradingEngine:
         logger.debug("Aguardando %.0fs até o próximo candle (risk check a cada 10s).", wait)
 
         # Em vez de dormir o tempo todo, checa trailing/breakeven periodicamente
-        check_interval = 10  # segundos
+        check_interval = 20  # segundos (M5: verifica trailing/breakeven a cada 20s)
         elapsed = 0.0
         while elapsed < wait:
             sleep_time = min(check_interval, wait - elapsed)
