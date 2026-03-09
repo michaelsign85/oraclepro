@@ -197,8 +197,8 @@ class DataPipeline:
         df["macd_signal"] = df["macd"].ewm(span=self._cfg.macd_signal, adjust=False).mean()
         df["macd_hist"] = df["macd"] - df["macd_signal"]
 
-        # Bollinger Bands — período lido do settings (bb_period, padrao 20 para M5)
-        bb_period = getattr(self._cfg, "bb_period", 20)
+        # Bollinger Bands — período alinhado ao scalping M1 (10 velas)
+        bb_period = getattr(self._cfg, "bb_period", 10)
         df["bb_mid"]   = df["close"].rolling(window=bb_period).mean()
         df["bb_std"]   = df["close"].rolling(window=bb_period).std()
         df["bb_upper"] = df["bb_mid"] + (df["bb_std"] * 2.0)

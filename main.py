@@ -307,15 +307,15 @@ class TradingEngine:
                 bb_lower = df_m1["bb_lower"].iloc[-1]
                 close_price = df_m1["close"].iloc[-1]
                 
-                # Tolerancia: nao abrir ordens nos ultimos 10% antes da borda
+                # Tolerância para não abrir ordens grudadas na margem
                 bb_width = bb_upper - bb_lower
                 
-                if direction == "BUY" and close_price > bb_upper - (bb_width * 0.10):
-                    logger.debug("[%s] BLOCK BUY — Preco (%.5f) muito perto da BB Superior (%.5f) [M5 filtro 10%%]", symbol, close_price, bb_upper)
+                if direction == "BUY" and close_price > bb_upper - (bb_width * 0.15):
+                    logger.debug("[%s] BLOCK BUY — Preço (%.5f) muito colado na BB Superior (%.5f)", symbol, close_price, bb_upper)
                     return "BLOCK"
                 
-                if direction == "SELL" and close_price < bb_lower + (bb_width * 0.10):
-                    logger.debug("[%s] BLOCK SELL — Preco (%.5f) muito perto da BB Inferior (%.5f) [M5 filtro 10%%]", symbol, close_price, bb_lower)
+                if direction == "SELL" and close_price < bb_lower + (bb_width * 0.15):
+                    logger.debug("[%s] BLOCK SELL — Preço (%.5f) muito colado na BB Inferior (%.5f)", symbol, close_price, bb_lower)
                     return "BLOCK"
 
             # ── 3. Decisão ───────────────────────────────────────────────
