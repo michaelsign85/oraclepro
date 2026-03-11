@@ -1,0 +1,132 @@
+{
+    "mt5": {
+        "account": 0,
+        "password": "SUA_SENHA_AQUI",
+        "server": "Broker-Demo",
+        "path": "C:\\Program Files\\MetaTrader 5\\terminal64.exe",
+        "timeout_ms": 10000
+    },
+    "trading": {
+        "symbols": [
+            "XAUUSD",
+            "XAUEUR",
+            "EURUSD",
+            "GBPUSD",
+            "USDJPY",
+            "AUDUSD",
+            "USDCAD",
+            "USDCHF",
+            "BTCUSD",
+            "ETHUSD"
+        ],
+        "timeframe": "M1",
+        "magic_number": 202603,
+        "deviation": 10,
+        "lot_size": 0.01,
+        "max_positions_per_symbol": 2,
+        "max_positions_total": 8,
+        "allowed_hours": {
+            "start": "00:05",
+            "end": "23:55"
+        }
+    },
+    "ai": {
+        "lstm": {
+            "sequence_length": 60,
+            "features": [
+                "close",
+                "high",
+                "low",
+                "volume",
+                "atr",
+                "rsi",
+                "macd"
+            ],
+            "hidden_units": [128, 64],
+            "dropout": 0.2,
+            "epochs": 50,
+            "batch_size": 32,
+            "learning_rate": 0.001,
+            "model_path": "models/lstm_model.keras"
+        },
+        "sentiment": {
+            "provider": "openai",
+            "api_key_env": "OPENAI_API_KEY",
+            "model": "gpt-4o",
+            "max_tokens": 512,
+            "enabled": true
+        },
+        "adaptive": {
+            "trend_threshold": 0.15,
+            "atr_period": 14,
+            "rsi_period": 10,
+            "macd_fast": 8,
+            "macd_slow": 21,
+            "macd_signal": 5,
+            "regime_lookback": 50
+        },
+        "signal_thresholds": {
+            "prob_offset": 0.05,
+            "min_confidence": 0.55,
+            "ranging_confidence": 0.65,
+            "min_rr": 1.5
+        }
+    },
+    "risk": {
+        "max_risk_per_trade_pct": 1.5,
+        "max_daily_loss_pct": 5,
+        "atr_sl_multiplier": 2.5,
+        "atr_tp_multiplier": 3.5,
+        "breakeven_enabled": true,
+        "breakeven_activation_pct": 0.8,
+        "trailing_stop": {
+            "enabled": true,
+            "activation_pct": 1.2,
+            "step_pct": 0.3
+        },
+        "fibonacci_levels": [0.236, 0.382, 0.5, 0.618, 0.786]
+    },
+    "orchestration": {
+        "n8n_webhook_url": "https://SEU_N8N_HOST/webhook/trading-bot",
+        "whatsapp_enabled": true,
+        "evolution_api": {
+            "url_env": "EVOLUTION_API_URL",
+            "instance_env": "EVOLUTION_INSTANCE",
+            "api_key_env": "EVOLUTION_API_KEY",
+            "whatsapp_number_env": "WHATSAPP_NUMBER"
+        },
+        "database": {
+            "provider": "supabase",
+            "url_env": "SUPABASE_URL",
+            "key_env": "SUPABASE_KEY",
+            "table_trades": "trades",
+            "table_signals": "signals",
+            "table_logs": "system_logs"
+        }
+    },
+    "simulation": {
+        "real_conditions_mode": true,
+        "slippage_points": 8,
+        "spread_multiplier": 2,
+        "commission_per_lot": 3.5,
+        "training": {
+            "bars_per_symbol": 15000,
+            "symbols": [
+                "XAUUSD",
+                "EURUSD",
+                "GBPUSD"
+            ],
+            "walk_forward_splits": 5,
+            "spread_cost_in_training": true
+        }
+    },
+    "resilience": {
+        "max_retries": 5,
+        "retry_delay_seconds": 10,
+        "heartbeat_interval_seconds": 30,
+        "log_level": "INFO",
+        "log_file": "logs/oracle_pro.log",
+        "log_max_bytes": 10485760,
+        "log_backup_count": 5
+    }
+}

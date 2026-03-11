@@ -4,6 +4,9 @@ __pycache__/
 *.pyc
 .env
 
+# Configuração com credenciais (NUNCA commitar)
+config/settings.json
+
 # Modelos treinados (pesados)
 models/*.keras
 models/*.h5

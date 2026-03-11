@@ -440,6 +440,25 @@ class TradingEngine:
             symbol=symbol,
         )
 
+        # Se modo demo-real ativo: logar penalidade de execução sintética
+        if self._settings.simulation.real_conditions_mode:
+            sim = self._settings.simulation
+            info = mt5.symbol_info(symbol)
+            _, extra_cost = self.pipeline.apply_real_conditions(
+                price=price,
+                direction=signal.direction,
+                symbol_info=info,
+                slippage_points=sim.slippage_points,
+                spread_multiplier=sim.spread_multiplier,
+            )
+            if extra_cost > 0:
+                logger.info(
+                    "[DEMO-REAL] %s penalidade sintética aplicada: %.5f "
+                    "(slippage=%d pts, spread_mult=%.1f×)",
+                    symbol, extra_cost,
+                    sim.slippage_points, sim.spread_multiplier,
+                )
+
         # Registrar trade para cooldown e consistência
         if result.success:
             self._last_trade_time[symbol] = time.time()
@@ -550,8 +569,12 @@ class TradingEngine:
 # ═══════════════════════════ Train Mode ══════════════════════════════════════
 
 def train_model(settings: Settings) -> None:
-    """Modo de treinamento offline do modelo LSTM."""
-    logger.info("Iniciando modo de TREINAMENTO ...")
+    """
+    Modo de treinamento offline do modelo LSTM.
+    Treina com múltiplos símbolos e custos reais de transação embutidos no label.
+    Isso melhora drasticamente a generalização para conta real.
+    """
+    logger.info("Iniciando modo de TREINAMENTO com simulação de custo real ...")
 
     collector = DataCollector(settings)
     if not collector.connect():
@@ -561,16 +584,59 @@ def train_model(settings: Settings) -> None:
     pipeline = DataPipeline(settings)
     brain = AIBrain(settings)
 
-    # Coleta dados históricos (máximo possível)
-    df = collector.fetch_ohlcv(bars=10_000)
-    if df.empty:
-        logger.error("Sem dados para treino.")
+    # Calcular custo de transação percentual estimado (spread + slippage + comissão)
+    # Valor típico para Forex/Gold em conta real: 0.02%–0.05%
+    sim = settings.simulation
+    transaction_cost_pct = 0.0
+    if sim.training.spread_cost_in_training:
+        # Estima custo baseado na configuração de simulação
+        # Ex: XAUUSD spread=20pts=.020 × mult=2 + slip=8pts=.008 ≈ 0.028/preco_medio_ouro
+        # Usando um custo percentual genérico conservador
+        transaction_cost_pct = (sim.slippage_points * 0.00001) + (sim.commission_per_lot / 10000)
+        transaction_cost_pct = max(0.0001, transaction_cost_pct)  # mínimo 0.01%
+        logger.info("Custo de transação no treinamento: %.4f%% por trade",
+                    transaction_cost_pct * 100)
+
+    # Coletar dados de múltiplos símbolos para generalização
+    train_symbols = sim.training.symbols
+    bars_per_symbol = sim.training.bars_per_symbol
+
+    logger.info("Coletando dados de %d símbolos (%d velas cada): %s",
+                len(train_symbols), bars_per_symbol, ", ".join(train_symbols))
+
+    all_X, all_y = [], []
+    for sym in train_symbols:
+        logger.info("  └─ Processando %s ...", sym)
+        df = collector.fetch_ohlcv(symbol=sym, bars=bars_per_symbol)
+        if df.empty:
+            logger.warning("  Sem dados para %s. Pulando.", sym)
+            continue
+        try:
+            X_sym, y_sym = pipeline.run(df, transaction_cost_pct=transaction_cost_pct)
+            all_X.append(X_sym)
+            all_y.append(y_sym)
+            logger.info("  %s: %d amostras | Sinal UP=%.1f%% DOWN=%.1f%%",
+                        sym, len(X_sym),
+                        float(y_sym.mean()) * 100,
+                        (1 - float(y_sym.mean())) * 100)
+        except Exception as exc:
+            logger.error("  Erro ao processar %s: %s", sym, exc)
+
+    if not all_X:
+        logger.error("Nenhum dado coletado. Abortando treinamento.")
         collector.disconnect()
         return
 
-    # Pipeline
-    X, y = pipeline.run(df)
-    logger.info("Dados de treino: X=%s | y=%s", X.shape, y.shape)
+    import numpy as np
+    X = np.concatenate(all_X, axis=0)
+    y = np.concatenate(all_y, axis=0)
+
+    # Embaralhar (importante para mix de símbolos)
+    idx = np.random.permutation(len(X))
+    X, y = X[idx], y[idx]
+
+    logger.info("Dataset final: X=%s | y=%s", X.shape, y.shape)
+    logger.info("Taxa de labels UP: %.1f%% | DOWN: %.1f%%", float(y.mean()) * 100, (1 - float(y.mean())) * 100)
 
     # Treina
     brain.lstm.build(input_shape=(X.shape[1], X.shape[2]))
@@ -578,7 +644,18 @@ def train_model(settings: Settings) -> None:
 
     # Salva
     brain.lstm.save()
-    logger.info("Modelo salvo. Acurácia final: %.4f", history["val_accuracy"][-1])
+    logger.info(
+        "\n" + "=" * 60 + "\n"
+        "  TREINAMENTO CONCLUÍDO\n"
+        "  Acurácia final (val): %.4f\n"
+        "  Símbolos: %s\n"
+        "  Amostras: %d | Custo tx embutido: %.4f%%\n" +
+        "=" * 60,
+        history["val_accuracy"][-1],
+        ", ".join(train_symbols),
+        len(X),
+        transaction_cost_pct * 100,
+    )
 
     collector.disconnect()
 

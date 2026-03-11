@@ -246,11 +246,16 @@ class DataPipeline:
         features: list[str],
         target_col: str = "close",
         seq_length: int = 60,
+        transaction_cost_pct: float = 0.0,
     ) -> tuple[np.ndarray, np.ndarray]:
         """
         Retorna (X, y) prontos para treinar a LSTM.
         X shape: (samples, seq_length, n_features)
-        y shape: (samples,) — variação percentual do preço de fechamento (binária: 1=sobe, 0=desce).
+        y shape: (samples,) — 1=movimento suficiente para cobrir custos e dar lucro, 0=não.
+
+        transaction_cost_pct: custo percentual round-turn (spread + slippage + comissão).
+        Ex: 0.0003 = 0.03% do preço. Se definido, o target exige que o movimento supere esse custo.
+        Isso força o modelo a aprender a filtrar trades onde o lucro não cobre os custos reais.
         """
         data = df[features].values
         target = df[target_col].values
@@ -258,13 +263,25 @@ class DataPipeline:
         X, y = [], []
         for i in range(seq_length, len(data)):
             X.append(data[i - seq_length: i])
-            y.append(1 if target[i] > target[i - 1] else 0)
+            price_now  = target[i - 1]
+            price_next = target[i]
+            move = (price_next - price_now) / price_now if price_now > 0 else 0.0
+            # Label 1 se o movimento positivo superar o custo de transacao,
+            # Label 0 se negativo ou nao cobre os custos
+            if transaction_cost_pct > 0:
+                y.append(1 if move > transaction_cost_pct else 0)
+            else:
+                y.append(1 if price_next > price_now else 0)
 
         return np.array(X, dtype=np.float32), np.array(y, dtype=np.float32)
 
     # ── Pipeline Completa ────────────────────────────────────────────────────
 
-    def run(self, df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    def run(
+        self,
+        df: pd.DataFrame,
+        transaction_cost_pct: float = 0.0,
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Executa todo o pipeline: limpeza → indicadores → normalização → sequências."""
         df = self.clean(df)
         df = self.add_indicators(df)
@@ -275,6 +292,57 @@ class DataPipeline:
             features = ["close"]
             logger.warning("Nenhuma feature configurada encontrada. Usando apenas 'close'.")
 
-        X, y = self.create_sequences(df, features, seq_length=self._seq_length)
-        logger.info("Pipeline finalizada — X: %s | y: %s | Features: %s", X.shape, y.shape, features)
+        X, y = self.create_sequences(
+            df, features,
+            seq_length=self._seq_length,
+            transaction_cost_pct=transaction_cost_pct,
+        )
+        logger.info(
+            "Pipeline finalizada — X: %s | y: %s | Features: %s | Custo tx: %.4f%%",
+            X.shape, y.shape, features, transaction_cost_pct * 100,
+        )
         return X, y
+
+    # ── Simulação de Condições Reais (para demo-real mode) ────────────────────
+
+    @staticmethod
+    def apply_real_conditions(
+        price: float,
+        direction: str,
+        symbol_info,
+        slippage_points: int,
+        spread_multiplier: float,
+    ) -> tuple[float, float]:
+        """
+        Simula execução real em conta demo.
+        Retorna (preço_ajustado, custo_adicional_estimado).
+
+        - Spread real = spread_demo × spread_multiplier (demo tem spread menor)
+        - Slippage = slippage_points pontos extras de penalidade
+        Isso simula o deslizamento que ocorre na conta real.
+        """
+        if symbol_info is None:
+            return price, 0.0
+
+        point = symbol_info.point
+        base_spread = symbol_info.spread * point
+
+        # Spread sintético: amplia o spread da demo para nível real
+        synthetic_spread = base_spread * (spread_multiplier - 1.0)
+        slippage = slippage_points * point
+
+        if direction.upper() == "BUY":
+            # Na compra, preço real é mais alto (pior)
+            adjusted_price = price + synthetic_spread + slippage
+            extra_cost = synthetic_spread + slippage
+        else:
+            # Na venda, preço real é mais baixo (pior)
+            adjusted_price = price - synthetic_spread - slippage
+            extra_cost = synthetic_spread + slippage
+
+        logger.debug(
+            "[SIM REAL] %s %s: preço %.5f → %.5f (spread_sintético=%.5f slip=%.5f)",
+            direction, symbol_info.name if hasattr(symbol_info, 'name') else '?',
+            price, adjusted_price, synthetic_spread, slippage,
+        )
+        return round(adjusted_price, symbol_info.digits), extra_cost

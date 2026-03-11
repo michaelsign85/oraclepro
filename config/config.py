@@ -139,6 +139,24 @@ class ResilienceConfig:
 
 
 @dataclass(frozen=True)
+class SimulationTrainingConfig:
+    bars_per_symbol: int
+    symbols: List[str]
+    walk_forward_splits: int
+    spread_cost_in_training: bool
+
+
+@dataclass(frozen=True)
+class SimulationConfig:
+    """Simula condições reais de mercado mesmo em conta demo."""
+    real_conditions_mode: bool
+    slippage_points: int        # pontos extras de slippage sintético
+    spread_multiplier: float    # multiplicador do spread real (demo tem spread menor)
+    commission_per_lot: float   # comissão em USD por lote (round-turn)
+    training: SimulationTrainingConfig
+
+
+@dataclass(frozen=True)
 class Settings:
     mt5: MT5Config
     trading: TradingConfig
@@ -146,6 +164,7 @@ class Settings:
     risk: RiskConfig
     orchestration: OrchestrationConfig
     resilience: ResilienceConfig
+    simulation: SimulationConfig
 
 
 # ─────────────────────────── Loader ──────────────────────────────────────────
@@ -196,6 +215,23 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
     st.setdefault("ranging_confidence", 0.25)
     st.setdefault("min_rr", 1.2)
 
+    # ── Simulation com defaults seguros ─────────────────────────────────────
+    sim_raw = raw.get("simulation", {})
+    sim_train_raw = sim_raw.get("training", {})
+    sim_train = SimulationTrainingConfig(
+        bars_per_symbol=sim_train_raw.get("bars_per_symbol", 15000),
+        symbols=sim_train_raw.get("symbols", ["XAUUSD", "EURUSD", "GBPUSD"]),
+        walk_forward_splits=sim_train_raw.get("walk_forward_splits", 5),
+        spread_cost_in_training=sim_train_raw.get("spread_cost_in_training", True),
+    )
+    simulation = SimulationConfig(
+        real_conditions_mode=sim_raw.get("real_conditions_mode", False),
+        slippage_points=sim_raw.get("slippage_points", 5),
+        spread_multiplier=sim_raw.get("spread_multiplier", 1.5),
+        commission_per_lot=sim_raw.get("commission_per_lot", 3.50),
+        training=sim_train,
+    )
+
     return Settings(
         mt5=MT5Config(**raw["mt5"]),
         trading=TradingConfig(**raw["trading"]),
@@ -219,4 +255,5 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
             database=DatabaseConfig(**raw["orchestration"]["database"]),
         ),
         resilience=ResilienceConfig(**raw["resilience"]),
+        simulation=simulation,
     )
