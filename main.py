@@ -57,7 +57,7 @@ class TradingEngine:
         # Controle anti-overtrading
         self._last_trade_time: dict[str, float] = {}    # symbol → timestamp
         self._last_direction: dict[str, str] = {}       # symbol → "BUY"/"SELL"
-        self._cooldown_seconds = 300  # 5 min cooldown — modo SCALPING M5 agressivo (1 candle)
+        self._cooldown_seconds = 300  # 5 min cooldown — 1 candle M5 (evita dupla entrada no mesmo candle)
 
     # ── Inicialização ────────────────────────────────────────────────────────
 
@@ -597,12 +597,42 @@ def train_model(settings: Settings) -> None:
         logger.info("Custo de transação no treinamento: %.4f%% por trade",
                     transaction_cost_pct * 100)
 
-    # Coletar dados de múltiplos símbolos para generalização
-    train_symbols = sim.training.symbols
+    # Símbolos para treino: usa os mesmos configurados em trading.symbols
+    # Filtra instrumentos sem histórico M5 suficiente no MT5 (índices, petróleo, etc.)
+    # que podem causar falhas na coleta de dados
+    # Prioridade: trading.symbols → simulation.training.symbols (fallback)
+    _SUPPORTED_FOR_TRAINING = {
+        # Forex majors
+        "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD",
+        # Metals
+        "XAUUSD", "XAUEUR", "XAGUSD",
+        # Crypto (disponível 24/7)
+        "BTCUSD", "ETHUSD", "LTCUSD",
+        # Forex minor/exóticos que geralmente têm dados
+        "EURGBP", "EURJPY", "GBPJPY", "AUDJPY", "CADJPY",
+    }
+
+    trading_symbols = [s for s in settings.trading.symbols if s in _SUPPORTED_FOR_TRAINING]
+    fallback_symbols = sim.training.symbols
+
+    if trading_symbols:
+        train_symbols = trading_symbols
+        logger.info("Usando símbolos de trading configurados para treino: %s", ", ".join(train_symbols))
+    else:
+        train_symbols = fallback_symbols
+        logger.warning("Nenhum símbolo de trading compatível com treino. Usando fallback: %s",
+                       ", ".join(train_symbols))
+
     bars_per_symbol = sim.training.bars_per_symbol
 
-    logger.info("Coletando dados de %d símbolos (%d velas cada): %s",
+    # Avisar sobre símbolos ignorados
+    ignored = [s for s in settings.trading.symbols if s not in _SUPPORTED_FOR_TRAINING]
+    if ignored:
+        logger.info("Símbolos ignorados no treino (sem histórico M5 suficiente): %s", ", ".join(ignored))
+
+    logger.info("Coletando dados de %d símbolos (%d velas M5 cada): %s",
                 len(train_symbols), bars_per_symbol, ", ".join(train_symbols))
+
 
     all_X, all_y = [], []
     for sym in train_symbols:

@@ -69,7 +69,7 @@ const PRESETS = {
         symbols: ["XAUUSD", "EURUSD", "GBPUSD"],
         trading: {
             timeframe: "H1",
-            lot_size: 0.05,
+            lot_size: 0.01,
             deviation: 10,
             max_positions_per_symbol: 1,
             max_positions_total: 3,
@@ -85,57 +85,57 @@ const PRESETS = {
             breakeven_activation_pct: 0.8,
             trailing_stop: { enabled: true, activation_pct: 1.2, step_pct: 0.4 },
         },
-        thresholds: { prob_offset: 0.08, min_confidence: 0.40, ranging_confidence: 0.55, min_rr: 2.0 },
+        thresholds: { prob_offset: 0.08, min_confidence: 0.45, ranging_confidence: 0.55, min_rr: 2.0 },
     },
     moderado: {
         label: "⚖️ Moderado",
         badgeClass: "badge-warning",
-        description: "Swing em M5. Equilíbrio entre frequência e qualidade. SL 2.5× ATR, R:R 1.6:1. 1 posição/símbolo, máx 6. Filtro de spread ativo.",
+        description: "Swing em M5. Equilíbrio entre frequência e qualidade. SL 2× ATR, R:R 1.4:1. 1 posição/símbolo, máx 6.",
         symbols: ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "BTCUSD"],
         trading: {
             timeframe: "M5",
-            lot_size: 0.05,
-            deviation: 20,
+            lot_size: 0.02,
+            deviation: 10,
             max_positions_per_symbol: 1,
             max_positions_total: 6,
             allowed_hours: { start: "08:00", end: "22:00" },
         },
         ai: { adaptive: { trend_threshold: 0.45 } },
         risk: {
-            max_risk_per_trade_pct: 2,
-            max_daily_loss_pct: 5,
+            max_risk_per_trade_pct: 1.5,
+            max_daily_loss_pct: 4,
             atr_sl_multiplier: 2.0,
             atr_tp_multiplier: 3.0,
             breakeven_enabled: true,
-            breakeven_activation_pct: 1.0,
-            trailing_stop: { enabled: true, activation_pct: 1.5, step_pct: 0.5 },
+            breakeven_activation_pct: 0.8,
+            trailing_stop: { enabled: true, activation_pct: 1.2, step_pct: 0.4 },
         },
-        thresholds: { prob_offset: 0.04, min_confidence: 0.25, ranging_confidence: 0.35, min_rr: 1.5 },
+        thresholds: { prob_offset: 0.04, min_confidence: 0.42, ranging_confidence: 0.52, min_rr: 1.4 },
     },
     agressivo: {
         label: "🔥 Agressivo",
         badgeClass: "badge-danger",
-        description: "Scalping M1. Trades rápidos, SL 3× ATR. 2 posições/símbolo, máx 10. Para Demo/capital de risco apenas!",
+        description: "Scalping M5. Trades frequentes com filtros de qualidade. SL 1.8× ATR, R:R 1.2:1. 2 posições/símbolo, máx 8. Para Demo/capital de risco apenas!",
         symbols: ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "BTCUSD", "ETHUSD"],
         trading: {
-            timeframe: "M1",
-            lot_size: 0.1,
-            deviation: 30,
+            timeframe: "M5",
+            lot_size: 0.01,
+            deviation: 10,
             max_positions_per_symbol: 2,
-            max_positions_total: 10,
+            max_positions_total: 8,
             allowed_hours: { start: "00:05", end: "23:55" },
         },
         ai: { adaptive: { trend_threshold: 0.15 } },
         risk: {
-            max_risk_per_trade_pct: 3,
-            max_daily_loss_pct: 8,
-            atr_sl_multiplier: 2.0,
-            atr_tp_multiplier: 2.8,
+            max_risk_per_trade_pct: 1.5,
+            max_daily_loss_pct: 5,
+            atr_sl_multiplier: 1.8,
+            atr_tp_multiplier: 2.5,
             breakeven_enabled: true,
-            breakeven_activation_pct: 1.0,
-            trailing_stop: { enabled: true, activation_pct: 1.5, step_pct: 0.2 },
+            breakeven_activation_pct: 0.8,
+            trailing_stop: { enabled: true, activation_pct: 1.2, step_pct: 0.3 },
         },
-        thresholds: { prob_offset: 0.02, min_confidence: 0.25, ranging_confidence: 0.35, min_rr: 1.2 },
+        thresholds: { prob_offset: 0.03, min_confidence: 0.38, ranging_confidence: 0.45, min_rr: 1.2 },
     },
 };
 
@@ -653,23 +653,44 @@ async function checkStatus() {
         const dot = document.getElementById("statusDot");
         const text = document.getElementById("statusText");
         const statStatus = document.getElementById("statStatus");
+        const btnStop = document.getElementById("btnStop");
+        const btnStartTrade = document.getElementById("btnStartTrade");
+        const btnStartTrain = document.getElementById("btnStartTrain");
 
         if (status.bot_running) {
             dot.classList.add("online");
-            text.textContent = "Bot Ativo";
-            statStatus.textContent = "Online";
-            statStatus.className = "stat-value text-success";
-            document.getElementById("btnStop").disabled = false;
-            document.getElementById("btnStartTrade").disabled = true;
-            document.getElementById("btnStartTrain").disabled = true;
+            btnStop.disabled = false;
+            btnStartTrade.disabled = true;
+            btnStartTrain.disabled = true;
+
+            if (status.mode === "train") {
+                // Modo treino ativo
+                text.textContent = "🧠 Treinando Modelo...";
+                statStatus.textContent = "Treinando";
+                statStatus.className = "stat-value";
+                statStatus.style.color = "#f59e0b";
+                btnStartTrade.textContent = "⏳ Aguarde o treino...";
+                btnStartTrain.textContent = "🧠 Treinando...";
+            } else {
+                // Modo trade ativo
+                text.textContent = "Bot Ativo";
+                statStatus.textContent = "Online";
+                statStatus.className = "stat-value text-success";
+                statStatus.style.color = "";
+                btnStartTrade.textContent = "▶ Iniciar Trading";
+                btnStartTrain.textContent = "🧠 Treinar Modelo";
+            }
         } else {
             dot.classList.remove("online");
             text.textContent = "Offline";
             statStatus.textContent = "Offline";
             statStatus.className = "stat-value text-danger";
-            document.getElementById("btnStop").disabled = true;
-            document.getElementById("btnStartTrade").disabled = false;
-            document.getElementById("btnStartTrain").disabled = false;
+            statStatus.style.color = "";
+            btnStop.disabled = true;
+            btnStartTrade.disabled = false;
+            btnStartTrade.textContent = "▶ Iniciar Trading";
+            btnStartTrain.disabled = false;
+            btnStartTrain.textContent = "🧠 Treinar Modelo";
         }
 
         updateBotStatusPanel(status);

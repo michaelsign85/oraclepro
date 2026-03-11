@@ -523,11 +523,11 @@ class AIBrain:
             else:
                 direction = lstm_dir
                 confidence = lstm_confidence
-        elif tech_direction != "NEUTRAL" and tech_strength >= 0.25:
+        elif tech_direction != "NEUTRAL" and tech_strength >= 0.20:
             # B) Técnica forte, LSTM indeciso — usa técnica
             direction = tech_direction
             confidence = tech_strength * 0.8  # desconto por falta de LSTM
-        elif tech_direction != "NEUTRAL" and tech_strength >= 0.15:
+        elif tech_direction != "NEUTRAL" and tech_strength >= 0.12:
             # Técnica moderada — só em tendência
             if regime in (MarketRegime.TRENDING_UP, MarketRegime.TRENDING_DOWN):
                 direction = tech_direction

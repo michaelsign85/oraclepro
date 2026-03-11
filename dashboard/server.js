@@ -34,16 +34,32 @@ app.get("/api/settings", (req, res) => {
     }
 });
 
-// PUT /api/settings — Salva configurações (todo o JSON)
+// PUT /api/settings — Salva configurações (merge com existente para não perder campos desconhecidos pelo frontend)
 app.put("/api/settings", (req, res) => {
     try {
-        const data = req.body;
+        const incoming = req.body;
+
+        // Lê o arquivo atual para preservar campos que o frontend não conhece (ex: simulation)
+        let existing = {};
+        if (fs.existsSync(CONFIG_PATH)) {
+            existing = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf-8"));
+        }
+
         // Backup antes de salvar
         const backupPath = CONFIG_PATH + `.bak.${Date.now()}`;
         if (fs.existsSync(CONFIG_PATH)) {
             fs.copyFileSync(CONFIG_PATH, backupPath);
         }
-        fs.writeFileSync(CONFIG_PATH, JSON.stringify(data, null, 4), "utf-8");
+
+        // Merge profundo: campos do frontend atualizam, campos desconhecidos pelo frontend são preservados
+        const merged = deepMerge(existing, incoming);
+
+        // Garante que simulation nunca é removido (proteção extra)
+        if (existing.simulation && !merged.simulation) {
+            merged.simulation = existing.simulation;
+        }
+
+        fs.writeFileSync(CONFIG_PATH, JSON.stringify(merged, null, 4), "utf-8");
         res.json({ success: true, message: "Configurações salvas com sucesso." });
     } catch (err) {
         res.status(500).json({ error: "Falha ao salvar settings.json", detail: err.message });
@@ -146,6 +162,21 @@ app.delete("/api/logs", (req, res) => {
 // ═══════════════════════════ API: Status do Bot ═════════════════════════════
 
 let botProcess = null;
+let currentMode = null; // "trade" | "train" | null
+
+// Mata todos os processos python em execução (inclusive iniciados fora do dashboard)
+function killAllPythonProcesses() {
+    return new Promise((resolve) => {
+        if (botProcess && !botProcess.killed) {
+            botProcess.kill("SIGTERM");
+            botProcess = null;
+        }
+        // Windows: força encerramento de todos python.exe rodando main.py
+        exec('taskkill /F /IM python.exe /T 2>nul', () => {
+            setTimeout(resolve, 1500); // aguarda MT5 liberar conexão
+        });
+    });
+}
 
 // GET /api/status — Status do sistema
 app.get("/api/status", (req, res) => {
@@ -158,6 +189,7 @@ app.get("/api/status", (req, res) => {
 
     res.json({
         bot_running: botProcess !== null && !botProcess.killed,
+        mode: currentMode,
         config_exists: fs.existsSync(CONFIG_PATH),
         log_exists: logExists,
         last_activity: lastActivity,
@@ -165,14 +197,24 @@ app.get("/api/status", (req, res) => {
     });
 });
 
-// POST /api/bot/start — Inicia o bot
-app.post("/api/bot/start", (req, res) => {
-    if (botProcess && !botProcess.killed) {
-        return res.status(400).json({ error: "Bot já está em execução." });
+// POST /api/bot/start — Inicia o bot (trade) ou treinamento (train)
+app.post("/api/bot/start", async (req, res) => {
+    const mode = req.body.mode || "trade";
+
+    // Modo treino: para TUDO antes de iniciar (evita bot operar durante treino)
+    if (mode === "train") {
+        console.log("[DASHBOARD] Modo TREINO: encerrando todos os processos python...");
+        await killAllPythonProcesses();
+        console.log("[DASHBOARD] Processos encerrados. Iniciando treinamento em 1.5s...");
+    } else {
+        // Modo trade: só verifica processo gerenciado
+        if (botProcess && !botProcess.killed) {
+            return res.status(400).json({ error: "Bot já está operando. Pare-o primeiro." });
+        }
     }
 
-    const mode = req.body.mode || "trade"; // "trade" | "train"
     const args = mode === "train" ? [MAIN_PY, "--train"] : [MAIN_PY];
+    currentMode = mode;
 
     botProcess = spawn("python", args, {
         cwd: path.join(__dirname, ".."),
@@ -188,8 +230,13 @@ app.post("/api/bot/start", (req, res) => {
     });
 
     botProcess.on("close", (code) => {
-        console.log(`[BOT] Processo finalizado com código ${code}`);
+        if (currentMode === "train") {
+            console.log(`[TREINO] Concluido (code=${code}). Clique em "Iniciar Trading" para operar.`);
+        } else {
+            console.log(`[BOT] Processo finalizado com código ${code}`);
+        }
         botProcess = null;
+        currentMode = null;
     });
 
     res.json({ success: true, message: `Bot iniciado em modo: ${mode}`, pid: botProcess.pid });
