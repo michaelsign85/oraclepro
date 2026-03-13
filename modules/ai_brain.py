@@ -440,11 +440,12 @@ class AIBrain:
 
         # ────────────────────────────────────────────────────────────────────
         # DECISÃO FINAL
+        # Limiares calibrados: net > 0.08 em vez de 0.12 para mais sinais
         # ────────────────────────────────────────────────────────────────────
         net      = votes_buy - votes_sell
         strength = abs(net)
 
-        if net > 0.12:
+        if net > 0.08:
             # BLOQUEIO: não comprar se preço já está na banda superior
             if bb_block_buy:
                 logger.debug(
@@ -452,7 +453,7 @@ class AIBrain:
                 )
                 return "NEUTRAL", 0.0
             return "BUY", strength
-        elif net < -0.12:
+        elif net < -0.08:
             # BLOQUEIO: não vender se preço já está na banda inferior
             if bb_block_sell:
                 logger.debug(
@@ -523,15 +524,15 @@ class AIBrain:
             else:
                 direction = lstm_dir
                 confidence = lstm_confidence
-        elif tech_direction != "NEUTRAL" and tech_strength >= 0.20:
+        elif tech_direction != "NEUTRAL" and tech_strength >= 0.15:
             # B) Técnica forte, LSTM indeciso — usa técnica
             direction = tech_direction
             confidence = tech_strength * 0.8  # desconto por falta de LSTM
-        elif tech_direction != "NEUTRAL" and tech_strength >= 0.12:
-            # Técnica moderada — só em tendência
+        elif tech_direction != "NEUTRAL" and tech_strength >= 0.08:
+            # Técnica moderada — só em tendência confirmada
             if regime in (MarketRegime.TRENDING_UP, MarketRegime.TRENDING_DOWN):
                 direction = tech_direction
-                confidence = tech_strength * 0.6
+                confidence = tech_strength * 0.65
             else:
                 direction = "NEUTRAL"
                 confidence = 0.0
@@ -540,9 +541,14 @@ class AIBrain:
             direction = "NEUTRAL"
             confidence = 0.0
 
-        # Em lateralização, exigir confiança maior
+        # Em lateralização (RANGING), exige confiança um pouco maior
+        # mas sem bloquear completamente — apenas eleva o bar
         if regime == MarketRegime.RANGING and confidence < th.ranging_confidence:
-            direction = "NEUTRAL"
+            # Se técnica é forte mesmo em ranging, ainda permite (evita neutralidade excessiva)
+            if tech_strength >= 0.25 and direction != "NEUTRAL":
+                confidence = max(confidence, th.ranging_confidence)  # eleva ao mínimo
+            else:
+                direction = "NEUTRAL"
 
         # ── Filtro FINAL de confiança mínima ──────────────────────────
         # Nenhum sinal com confiança abaixo do threshold passa

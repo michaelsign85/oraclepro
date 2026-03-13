@@ -179,6 +179,33 @@ class OrderExecutor:
             "type_filling": self._get_filling_mode(symbol),
         }
 
+        # ── Pré-validação: evita Retcode 10016 (Invalid Stops) ───────────────
+        # order_check() simula a ordem sem enviar — detecta stops inválidos
+        check = mt5.order_check(request)
+        if check is not None and check.retcode not in (0, mt5.TRADE_RETCODE_DONE):
+            # Retcode 10016 = Invalid stops — tentar corrigir com margem extra
+            if check.retcode == 10016:
+                info = mt5.symbol_info(symbol)
+                if info is not None:
+                    extra_margin = max(info.trade_stops_level * 3, 10) * info.point
+                    if direction.upper() == "BUY":
+                        sl = round(price - (abs(price - sl) + extra_margin), info.digits)
+                        tp = round(price + (abs(tp - price) + extra_margin), info.digits)
+                    else:
+                        sl = round(price + (abs(sl - price) + extra_margin), info.digits)
+                        tp = round(price - (abs(price - tp) + extra_margin), info.digits)
+                    request["sl"] = sl
+                    request["tp"] = tp
+                    logger.debug(
+                        "[%s] Stops corrigidos após order_check 10016: SL=%.5f | TP=%.5f",
+                        symbol, sl, tp,
+                    )
+            else:
+                logger.warning(
+                    "[%s] order_check rejeitou pré-envio: retcode=%d | %s",
+                    symbol, check.retcode, check.comment,
+                )
+
         result = mt5.order_send(request)
         if result is None:
             logger.error("order_send retornou None: %s", mt5.last_error())

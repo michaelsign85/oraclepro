@@ -27,13 +27,20 @@ class WebhookDispatcher:
     def __init__(self, settings: Settings) -> None:
         self._url = settings.orchestration.n8n_webhook_url
         self._whatsapp_enabled = settings.orchestration.whatsapp_enabled
+        self._enabled = getattr(settings.orchestration, "webhook_enabled", True)
         self._timeout = 10
+
+        if not self._enabled:
+            logger.info("Webhook DESATIVADO — modo demo. Notificações n8n/WhatsApp suprimidas.")
 
     def send(self, event_type: str, payload: Dict[str, Any]) -> bool:
         """
         Dispara webhook para o n8n.
-        O n8n roteia para WhatsApp (Evolution), DB, etc., conforme workflow configurado.
+        Retorna True silenciosamente se webhook_enabled=false (modo demo).
         """
+        if not self._enabled:
+            return True
+
         body = {
             "event": event_type,
             "timestamp": datetime.utcnow().isoformat(),

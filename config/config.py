@@ -124,6 +124,7 @@ class DatabaseConfig:
 class OrchestrationConfig:
     n8n_webhook_url: str
     whatsapp_enabled: bool
+    webhook_enabled: bool
     database: DatabaseConfig
 
 
@@ -252,6 +253,7 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         orchestration=OrchestrationConfig(
             n8n_webhook_url=raw["orchestration"]["n8n_webhook_url"],
             whatsapp_enabled=raw["orchestration"]["whatsapp_enabled"],
+            webhook_enabled=raw["orchestration"].get("webhook_enabled", True),
             database=DatabaseConfig(**raw["orchestration"]["database"]),
         ),
         resilience=ResilienceConfig(**raw["resilience"]),
