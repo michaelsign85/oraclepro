@@ -808,6 +808,12 @@
                     </svg>
                     Controle do Bot
                 </button>
+                <button class="nav-item" data-page="autogold" onclick="showPage('autogold')" style="color: var(--warning);">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                    </svg>
+                    Automatic Gold
+                </button>
             </nav>
 
             <div class="sidebar-footer">
@@ -1640,6 +1646,74 @@
                                 </tr>
                             </tbody>
                         </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══════════ PAGE: Automatic Gold ═══════════ -->
+            <div class="content page" id="page-autogold">
+                <div class="card" style="border-left: 4px solid var(--warning);">
+                    <div class="card-header">
+                        <h2>Automatic Gold Engine</h2>
+                        <div>
+                            <span class="badge" style="background:#f59e0b; color:#fff; padding:4px 8px; border-radius:4px;">XAUUSD Exclusivo</span>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <p style="color: var(--text-secondary); margin-bottom: 24px;">Modo de operação automatizado avançado e blindado para Ouro. Utiliza limites de risco fixos determinísticos, gestão de lote dinâmico e proteção contínua de capital.</p>
+                        
+                        <div class="form-row">
+                            <div class="form-group" style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.2); padding: 16px; border-radius: var(--radius);">
+                                <label style="display:flex; align-items:center; gap:10px; font-weight: 600; cursor: pointer; color: var(--text-primary);">
+                                    <input type="checkbox" id="ag_enabled" onchange="toggleAutoGoldState()"> 
+                                    <span style="font-size: 16px;">Ativar Modo "Automatic Gold"</span>
+                                </label>
+                                <p style="font-size: 12px; margin-top: 8px; color: var(--text-secondary);">Quando ativado, o bot ignora o robô manual legado para XAUUSD e delega tudo ao Motor de Risco Dinâmico.</p>
+                                <button class="btn btn-primary btn-sm" style="margin-top:10px; background:var(--warning); color:#fff; border:none;" onclick="saveSettings()">Salvar Modo Escolhido</button>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label class="form-label">Perfil de Risco (Preset)</label>
+                                <select class="form-select" id="ag_riskProfile" onchange="applyAutoGoldPreset()">
+                                    <option value="conservador">🛡️ Conservador (Lote Menor, Timeframe M15/H1)</option>
+                                    <option value="moderado">⚖️ Moderado (Equilíbrio Risk/Return)</option>
+                                    <option value="agressivo">🔥 Agressivo (Scaping Acelerado M5)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-3" style="margin-top:20px; gap:16px;">
+                            <div class="stat-card">
+                                <div class="stat-label">Risco Máximo/Trade (%)</div>
+                                <div class="stat-value text-accent" id="ag_disp_risk">—</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-label">Trava de Stop Diário (%)</div>
+                                <div class="stat-value text-danger" id="ag_disp_daily">—</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-label">Sinais Ativos/Bloqueios</div>
+                                <div class="stat-value text-warning" style="font-size:14px;">Spread Filter & News Filter <br/> SEMPRE Ligados</div>
+                            </div>
+                            <div class="stat-card" style="grid-column: span 3; display:flex; gap:16px; align-items:center; background: rgba(16, 185, 129, 0.05); border: 1px solid rgba(16, 185, 129, 0.2);">
+                                <div style="flex:1;">
+                                    <div class="stat-label">Painel de Proteção e Execução Mestre</div>
+                                    <div class="stat-value" style="font-size:14px; margin-top:4px; color: var(--text-secondary);">O botão de início é equivalente ao da aba de Controle. Após salvar o modo, você pode Iniciar ou Parar o robô diretamente por aqui.</div>
+                                </div>
+                                <button class="btn btn-success" onclick="startBot('trade')" id="btnStartAutoGold">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                                        <polygon points="5,3 19,12 5,21" />
+                                    </svg>
+                                    ▶ Iniciar Bot Seguro
+                                </button>
+                                <button class="btn btn-danger" onclick="stopBot()" id="btnStopAutoGold" disabled>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                                        <rect x="6" y="6" width="12" height="12" rx="2" />
+                                    </svg>
+                                    ■ Parar Todo o Robô
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>

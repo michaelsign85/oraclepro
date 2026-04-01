@@ -79,8 +79,8 @@ class AdaptiveConfig:
     macd_slow: int
     macd_signal: int
     regime_lookback: int
-    macro_trend_filter: bool
-    macro_timeframe: str
+    macro_trend_filter: bool = True
+    macro_timeframe: str = "H1"
 
 
 @dataclass(frozen=True)
@@ -189,6 +189,41 @@ class SimulationConfig:
 
 
 @dataclass(frozen=True)
+class AutomaticGoldConfig:
+    enabled: bool = False
+    tradingMode: str = "manual"
+    symbol: str = "XAUUSD"
+    riskProfile: str = "conservador"
+    autoSelectTimeframe: bool = True
+    autoSelectStrategy: bool = True
+    useNewsFilter: bool = True
+    useSentimentFilter: bool = True
+    useVolatilityFilter: bool = True
+    useSpreadFilter: bool = True
+    maxSpreadPoints: int = 35
+    riskPerTradePct: float = 0.25
+    dailyLossLimitPct: float = 2.0
+    weeklyLossLimitPct: float = 4.0
+    maxConsecutiveLosses: int = 3
+    maxPositionsPerSymbol: int = 1
+    maxTotalPositions: int = 1
+    cooldownMinutesBetweenTrades: int = 30
+    pauseOnHighImpactNewsMinutesBefore: int = 30
+    pauseOnHighImpactNewsMinutesAfter: int = 30
+    atrStopMultiplier: float = 1.5
+    atrTakeMultiplier: float = 2.5
+    trailingEnabled: bool = True
+    trailingAtrMultiplier: float = 1.0
+    minConfidenceScore: float = 0.60
+    allowTradingDuringRange: bool = False
+    lotSizingMode: str = "balance_risk_based"
+    fixedLot: float = 0.05
+    minLot: float = 0.01
+    maxLot: float = 1.0
+    allowedTimeframes: List[str] = field(default_factory=lambda: ["M15", "H1"])
+
+
+@dataclass(frozen=True)
 class Settings:
     mt5: MT5Config
     trading: TradingConfig
@@ -197,6 +232,7 @@ class Settings:
     orchestration: OrchestrationConfig
     resilience: ResilienceConfig
     simulation: SimulationConfig
+    automatic_gold: AutomaticGoldConfig
     symbol_strategies: Dict[str, SymbolStrategyConfig] = field(default_factory=dict)
 
     def get_symbol_strategy(self, symbol: str) -> Optional[SymbolStrategyConfig]:
@@ -303,11 +339,7 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         ai=AIConfig(
             lstm=LSTMConfig(**raw["ai"]["lstm"]),
             sentiment=SentimentConfig(**raw["ai"]["sentiment"]),
-            adaptive=AdaptiveConfig(
-                **raw["ai"]["adaptive"],
-                macro_trend_filter=raw["ai"]["adaptive"].get("macro_trend_filter", True),
-                macro_timeframe=raw["ai"]["adaptive"].get("macro_timeframe", "H1")
-            ),
+            adaptive=AdaptiveConfig(**raw["ai"]["adaptive"]),
             signal_thresholds=SignalThresholdsConfig(**st),
         ),
         risk=RiskConfig(
@@ -326,5 +358,6 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         ),
         resilience=ResilienceConfig(**raw["resilience"]),
         simulation=simulation,
+        automatic_gold=AutomaticGoldConfig(**raw.get("automatic_gold", {})),
         symbol_strategies=symbol_strategies,
     )

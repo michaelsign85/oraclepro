@@ -25,6 +25,7 @@ from modules.ai_brain import AIBrain, Signal
 from modules.execution import OrderExecutor
 from modules.risk_manager import RiskManager
 from modules.orchestrator import Orchestrator
+from modules.automatic_gold import AutomaticGoldEngine
 from modules.resilience import (
     setup_logging,
     ConnectionGuardian,
@@ -53,6 +54,9 @@ class TradingEngine:
         self.orchestrator = Orchestrator(settings)
         self.guardian = ConnectionGuardian(settings)
         self.heartbeat = HeartbeatMonitor(settings)
+
+        # ── Motor Restrito (Sidecar) ───────────────────
+        self.auto_gold_engine = AutomaticGoldEngine(settings, self.collector, self.risk)
 
         # Controle anti-overtrading
         self._last_trade_time: dict[str, float] = {}    # symbol → timestamp
@@ -199,6 +203,38 @@ class TradingEngine:
                 "confidence": signal.confidence,
                 "cycle": cycle,
             })
+
+            # ════════════════════════════════════════════════════════════════════
+            # ── BIFURCAÇÃO DE MODO: AUTOMATIC GOLD VS MANUAL/HYBRID ─────────────
+            # ════════════════════════════════════════════════════════════════════
+            if self._settings.automatic_gold.enabled and self._settings.automatic_gold.tradingMode == "automatic_gold" and symbol == self._settings.automatic_gold.symbol:
+                logger.info("[%s] Delegando decisão para AUTOMATIC GOLD Engine (Confidence: %.2f)", symbol, signal.confidence)
+                
+                decision = self.auto_gold_engine.generate_decision(ai_confidence=signal.confidence)
+                if not decision.allowed:
+                    logger.info("[%s] Auto Gold Bloqueado: %s", symbol, decision.blockReason)
+                    return
+                
+                logger.info("[%s] Auto Gold ALLOWED! Estratégia: %s | Direção: %s", symbol, decision.selectedStrategy, decision.direction)
+                
+                # Executa diretamente pela decisão rígida do Auto Gold
+                try:
+                    self.executor.open_position(
+                        direction=decision.direction,
+                        volume=decision.recommendedLot,
+                        sl=decision.stopLoss,
+                        tp=decision.takeProfit,
+                        comment=f"AutoGold_{decision.selectedStrategy}_{decision.direction}",
+                        symbol=symbol,
+                    )
+                    self._last_trade_time[symbol] = time.time()
+                except Exception as e:
+                    logger.error("[%s] Falha Crítica ao tentar executar via Auto Gold: %s", symbol, e)
+                return  # Interrompe o fluxo legadonormal
+
+            # ════════════════════════════════════════════════════════════════════
+            # ── FLUXO PADRÃO LEGADO (MANUAL) ────────────────────────────────────
+            # ════════════════════════════════════════════════════════════════════
 
             # Executar se sinal válido + filtro de qualidade
             if signal.direction in ("BUY", "SELL"):

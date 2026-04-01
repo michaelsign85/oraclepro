@@ -356,6 +356,15 @@ function populateForm(cfg) {
     setVal("res_log_max_bytes", cfg.resilience.log_max_bytes);
     setVal("res_log_backup_count", cfg.resilience.log_backup_count);
     setVal("res_log_file", cfg.resilience.log_file);
+
+    // Automatic Gold
+    if (cfg.automatic_gold) {
+        setChecked("ag_enabled", cfg.automatic_gold.enabled);
+        setVal("ag_riskProfile", cfg.automatic_gold.riskProfile);
+        if (typeof updateAutoGoldDisplay === 'function') {
+            updateAutoGoldDisplay(cfg.automatic_gold.riskProfile);
+        }
+    }
 }
 
 function collectForm() {
@@ -457,6 +466,12 @@ function collectForm() {
         },
         simulation: {
             real_conditions_mode: getChecked("simulation_real_conditions_mode"),
+        },
+        automatic_gold: {
+            ...(currentSettings.automatic_gold || {}),
+            enabled: getChecked("ag_enabled"),
+            tradingMode: getChecked("ag_enabled") ? "automatic_gold" : "manual",
+            riskProfile: getVal("ag_riskProfile") || "conservador",
         },
     };
 }
@@ -664,12 +679,16 @@ async function checkStatus() {
         const btnStop = document.getElementById("btnStop");
         const btnStartTrade = document.getElementById("btnStartTrade");
         const btnStartTrain = document.getElementById("btnStartTrain");
+        const btnStartAutoGold = document.getElementById("btnStartAutoGold");
+        const btnStopAutoGold = document.getElementById("btnStopAutoGold");
 
         if (status.bot_running) {
             dot.classList.add("online");
             btnStop.disabled = false;
             btnStartTrade.disabled = true;
             btnStartTrain.disabled = true;
+            if(btnStopAutoGold) btnStopAutoGold.disabled = false;
+            if(btnStartAutoGold) btnStartAutoGold.disabled = true;
 
             if (status.mode === "train") {
                 // Modo treino ativo
@@ -679,6 +698,7 @@ async function checkStatus() {
                 statStatus.style.color = "#f59e0b";
                 btnStartTrade.textContent = "⏳ Aguarde o treino...";
                 btnStartTrain.textContent = "🧠 Treinando...";
+                if(btnStartAutoGold) btnStartAutoGold.innerHTML = "⏳ Aguarde o treino...";
             } else {
                 // Modo trade ativo
                 text.textContent = "Bot Ativo";
@@ -687,6 +707,7 @@ async function checkStatus() {
                 statStatus.style.color = "";
                 btnStartTrade.textContent = "▶ Iniciar Trading";
                 btnStartTrain.textContent = "🧠 Treinar Modelo";
+                if(btnStartAutoGold) btnStartAutoGold.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polygon points="5,3 19,12 5,21" /></svg> Modo Gold Rodando`;
             }
         } else {
             dot.classList.remove("online");
@@ -699,6 +720,11 @@ async function checkStatus() {
             btnStartTrade.textContent = "▶ Iniciar Trading";
             btnStartTrain.disabled = false;
             btnStartTrain.textContent = "🧠 Treinar Modelo";
+            if(btnStopAutoGold) btnStopAutoGold.disabled = true;
+            if(btnStartAutoGold) {
+                btnStartAutoGold.disabled = false;
+                btnStartAutoGold.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polygon points="5,3 19,12 5,21" /></svg> ▶ Iniciar Bot Seguro`;
+            }
         }
 
         updateBotStatusPanel(status);
