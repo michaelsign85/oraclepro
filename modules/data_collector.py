@@ -166,11 +166,26 @@ class DataCollector:
 class DataPipeline:
     """Limpeza, enriquecimento e normalização dos dados para a IA."""
 
+    # Defaults de segurança caso settings tenha valores zerados
+    _DEFAULTS = {
+        "atr_period": 14,
+        "rsi_period": 7,
+        "macd_fast": 8,
+        "macd_slow": 21,
+        "macd_signal": 5,
+        "regime_lookback": 50,
+    }
+
     def __init__(self, settings: Settings) -> None:
         self._cfg = settings.ai.adaptive
         self._features = list(settings.ai.lstm.features)
         self._seq_length = settings.ai.lstm.sequence_length
         self._scaler_params: Optional[dict] = None  # min / max por feature
+
+    def _safe(self, attr: str) -> int:
+        """Retorna o valor do config ou o default se for 0/None."""
+        val = getattr(self._cfg, attr, 0)
+        return val if val and val >= 1 else self._DEFAULTS.get(attr, 14)
 
     # ── Limpeza ──────────────────────────────────────────────────────────────
 
@@ -195,20 +210,20 @@ class DataPipeline:
         high_close = (df["high"] - df["close"].shift(1)).abs()
         low_close = (df["low"] - df["close"].shift(1)).abs()
         true_range = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
-        df["atr"] = true_range.rolling(window=self._cfg.atr_period).mean()
+        df["atr"] = true_range.rolling(window=self._safe("atr_period")).mean()
 
         # RSI (Relative Strength Index)
         delta = df["close"].diff()
-        gain = delta.where(delta > 0, 0.0).rolling(window=self._cfg.rsi_period).mean()
-        loss = (-delta.where(delta < 0, 0.0)).rolling(window=self._cfg.rsi_period).mean()
+        gain = delta.where(delta > 0, 0.0).rolling(window=self._safe("rsi_period")).mean()
+        loss = (-delta.where(delta < 0, 0.0)).rolling(window=self._safe("rsi_period")).mean()
         rs = gain / loss.replace(0, np.finfo(float).eps)
         df["rsi"] = 100 - (100 / (1 + rs))
 
         # MACD + Histograma
-        ema_fast = df["close"].ewm(span=self._cfg.macd_fast, adjust=False).mean()
-        ema_slow = df["close"].ewm(span=self._cfg.macd_slow, adjust=False).mean()
+        ema_fast = df["close"].ewm(span=self._safe("macd_fast"), adjust=False).mean()
+        ema_slow = df["close"].ewm(span=self._safe("macd_slow"), adjust=False).mean()
         df["macd"] = ema_fast - ema_slow
-        df["macd_signal"] = df["macd"].ewm(span=self._cfg.macd_signal, adjust=False).mean()
+        df["macd_signal"] = df["macd"].ewm(span=self._safe("macd_signal"), adjust=False).mean()
         df["macd_hist"] = df["macd"] - df["macd_signal"]
 
         # Bollinger Bands — período alinhado ao scalping (20 velas)
