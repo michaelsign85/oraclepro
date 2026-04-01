@@ -530,8 +530,9 @@ class AdaptiveEngine:
         else:
             base["atr_sl_mult"] *= 0.9
             base["atr_tp_mult"] *= 0.75
-            base["trailing_enabled"] = False
-            logger.debug("Parâmetros adaptados para LATERALIZAÇÃO (SL=%.1f× TP=%.1f×)",
+            base["trailing_enabled"] = True
+            base["trailing_activation"] *= 1.5  # ativação mais larga em RANGING
+            logger.debug("Parâmetros adaptados para LATERALIZAÇÃO (SL=%.1f× TP=%.1f× trailing=wider)",
                          base["atr_sl_mult"], base["atr_tp_mult"])
 
         return base

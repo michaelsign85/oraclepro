@@ -524,8 +524,14 @@ class TradingEngine:
             return
 
         import MetaTrader5 as mt5
+        now_ts = time.time()
         for pos in positions:
             try:
+                # ── Cooldown: ignorar posições abertas há menos de 10 min ────
+                open_time_ts = pos.time
+                if (now_ts - open_time_ts) < 600:  # 2 candles M5
+                    continue
+
                 df = self.collector.fetch_ohlcv(symbol=pos.symbol, bars=60)
                 if df.empty:
                     continue
@@ -545,17 +551,27 @@ class TradingEngine:
                 reason = ""
 
                 # ── Camada 1: Early Exit Original (reversão forte) ───────
+                # Para reversão de tendência: só fecha se posição em lucro OU
+                # se perda > $3 com reversão muito forte (>= 0.60) para cortar perdas
                 if pos.type == mt5.ORDER_TYPE_BUY:
                     if tech_direction == "SELL" and tech_strength >= 0.45:
-                        reversal = True
-                        reason = f"Tendência rev (Força: {tech_strength:.2f})"
+                        if pos.profit > 0:
+                            reversal = True
+                            reason = f"Tendência rev (Força: {tech_strength:.2f})"
+                        elif pos.profit < -3.0 and tech_strength >= 0.60:
+                            reversal = True
+                            reason = f"Corte de perda — reversão forte (Força: {tech_strength:.2f}, Lucro: ${pos.profit:.2f})"
                     elif current_high >= bb_upper and pos.profit > 0:
                         reversal = True
                         reason = f"Bollinger Superior tocada ({current_high:.5f} >= {bb_upper:.5f})"
                 elif pos.type == mt5.ORDER_TYPE_SELL:
                     if tech_direction == "BUY" and tech_strength >= 0.45:
-                        reversal = True
-                        reason = f"Tendência rev (Força: {tech_strength:.2f})"
+                        if pos.profit > 0:
+                            reversal = True
+                            reason = f"Tendência rev (Força: {tech_strength:.2f})"
+                        elif pos.profit < -3.0 and tech_strength >= 0.60:
+                            reversal = True
+                            reason = f"Corte de perda — reversão forte (Força: {tech_strength:.2f}, Lucro: ${pos.profit:.2f})"
                     elif current_low <= bb_lower and pos.profit > 0:
                         reversal = True
                         reason = f"Bollinger Inferior tocada ({current_low:.5f} <= {bb_lower:.5f})"
