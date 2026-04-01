@@ -1,8 +1,14 @@
 # Dependências
 node_modules/
+web/node_modules/
+web/.next/
 __pycache__/
 *.pyc
+
+# Secrets / Env
 .env
+.env.local
+web/.env.local
 
 # Configuração com credenciais (NUNCA commitar)
 config/settings.json
@@ -11,11 +17,17 @@ config/settings.json
 models/*.keras
 models/*.h5
 
-# Logs
+# Logs (tudo exceto scripts .py)
 logs/*.log
+logs/*.txt
 
 # Backups de config
 config/settings.json.bak.*
+
+# Temp files
+tmp_*
+temp_*
+get_account_info.py
 
 # OS
 Thumbs.db

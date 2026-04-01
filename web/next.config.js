@@ -1,0 +1,15 @@
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+    // Rewrite /api/* to the VPS backend
+    async rewrites() {
+        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
+        return [
+            {
+                source: '/api/backend/:path*',
+                destination: `${apiUrl}/api/:path*`,
+            },
+        ];
+    },
+};
+
+module.exports = nextConfig;
