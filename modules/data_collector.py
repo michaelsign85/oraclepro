@@ -42,6 +42,15 @@ class DataCollector:
         self._cfg = settings
         self._connected = False
 
+    def resolve_symbol(self, logical_symbol: str) -> str:
+        """
+        Traduz o nome lógico do símbolo para o nome real no broker.
+        Usa settings.resolve_broker_symbol() — mapeamento definido em settings.json > mt5 > symbol_map.
+        A lógica interna (sinais, logs, risk) sempre usa o nome lógico.
+        Só as chamadas MT5 (fetch, ordens) usam o nome do broker.
+        """
+        return self._cfg.resolve_broker_symbol(logical_symbol)
+
     # ── Conexão ──────────────────────────────────────────────────────────────
 
     def connect(self) -> bool:
@@ -89,22 +98,24 @@ class DataCollector:
         date_from: Optional[datetime] = None,
     ) -> pd.DataFrame:
         """
-        Retorna DataFrame com colunas:
-        time, open, high, low, close, volume, tick_volume
+        Retorna DataFrame com colunas: time, open, high, low, close, volume.
+        Traduz automaticamente o nome lógico para o nome do broker antes da requisição.
         """
-        symbol = symbol or self._cfg.trading.symbol
+        logical = symbol or self._cfg.trading.symbol
+        broker_symbol = self.resolve_symbol(logical)   # ex: XAUUSD → XAUUSD-STD
+
         tf_key = timeframe or self._cfg.trading.timeframe
         tf = _TF_MAP.get(tf_key)
         if tf is None:
             raise ValueError(f"Timeframe inválido: {tf_key}")
 
         if date_from is None:
-            rates = mt5.copy_rates_from_pos(symbol, tf, 0, bars)
+            rates = mt5.copy_rates_from_pos(broker_symbol, tf, 0, bars)
         else:
-            rates = mt5.copy_rates_from(symbol, tf, date_from, bars)
+            rates = mt5.copy_rates_from(broker_symbol, tf, date_from, bars)
 
         if rates is None or len(rates) == 0:
-            logger.warning("Nenhum dado retornado para %s %s", symbol, tf_key)
+            logger.warning("Nenhum dado retornado para %s %s", logical, tf_key)
             return pd.DataFrame()
 
         df = pd.DataFrame(rates)
@@ -112,7 +123,9 @@ class DataCollector:
         df.set_index("time", inplace=True)
         df.rename(columns={"real_volume": "volume"}, inplace=True, errors="ignore")
 
-        logger.debug("Coletados %d candles de %s (%s)", len(df), symbol, tf_key)
+        if broker_symbol != logical:
+            logger.debug("[%s] Dados buscados como '%s' (mapeamento broker)", logical, broker_symbol)
+        logger.debug("Coletados %d candles de %s (%s)", len(df), logical, tf_key)
         return df
 
     # ── Ticks em Tempo Real ──────────────────────────────────────────────────
@@ -140,10 +153,11 @@ class DataCollector:
     # ── Informações do Símbolo ───────────────────────────────────────────────
 
     def symbol_info(self, symbol: Optional[str] = None) -> Optional[mt5.SymbolInfo]:
-        symbol = symbol or self._cfg.trading.symbol
-        info = mt5.symbol_info(symbol)
+        logical = symbol or self._cfg.trading.symbol
+        broker_symbol = self.resolve_symbol(logical)
+        info = mt5.symbol_info(broker_symbol)
         if info is None:
-            logger.warning("Símbolo %s não encontrado.", symbol)
+            logger.warning("Símbolo %s não encontrado (broker: %s).", logical, broker_symbol)
         return info
 
 
@@ -173,7 +187,7 @@ class DataPipeline:
     # ── Indicadores Técnicos ─────────────────────────────────────────────────
 
     def add_indicators(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Adiciona ATR, RSI e MACD ao DataFrame."""
+        """Adiciona indicadores técnicos completos ao DataFrame para o CNN-LSTM."""
         df = df.copy()
 
         # ATR (Average True Range)
@@ -190,19 +204,41 @@ class DataPipeline:
         rs = gain / loss.replace(0, np.finfo(float).eps)
         df["rsi"] = 100 - (100 / (1 + rs))
 
-        # MACD
+        # MACD + Histograma
         ema_fast = df["close"].ewm(span=self._cfg.macd_fast, adjust=False).mean()
         ema_slow = df["close"].ewm(span=self._cfg.macd_slow, adjust=False).mean()
         df["macd"] = ema_fast - ema_slow
         df["macd_signal"] = df["macd"].ewm(span=self._cfg.macd_signal, adjust=False).mean()
         df["macd_hist"] = df["macd"] - df["macd_signal"]
 
-        # Bollinger Bands — período alinhado ao scalping M1 (10 velas)
-        bb_period = getattr(self._cfg, "bb_period", 10)
+        # Bollinger Bands — período alinhado ao scalping (20 velas)
+        bb_period = getattr(self._cfg, "bb_period", 20)
         df["bb_mid"]   = df["close"].rolling(window=bb_period).mean()
         df["bb_std"]   = df["close"].rolling(window=bb_period).std()
         df["bb_upper"] = df["bb_mid"] + (df["bb_std"] * 2.0)
         df["bb_lower"] = df["bb_mid"] - (df["bb_std"] * 2.0)
+
+        # BB Position [0.0–1.0]: posição relativa do preço dentro das Bandas
+        # 0.0 = na banda inferior, 1.0 = na banda superior, 0.5 = no meio
+        bb_range = df["bb_upper"] - df["bb_lower"]
+        df["bb_position"] = np.where(
+            bb_range > 0,
+            (df["close"] - df["bb_lower"]) / bb_range,
+            0.5,
+        )
+        df["bb_position"] = df["bb_position"].clip(0.0, 1.0)
+
+        # Stochastic %K (14 períodos, suavizado 3)
+        stoch_period = 14
+        hi_max = df["high"].rolling(stoch_period).max()
+        lo_min = df["low"].rolling(stoch_period).min()
+        stoch_denom = (hi_max - lo_min).replace(0, np.nan)
+        df["stoch_k"] = ((df["close"] - lo_min) / stoch_denom * 100).rolling(3).mean()
+        df["stoch_k"] = df["stoch_k"].fillna(50.0)
+
+        # Momentum: variação percentual em 10 períodos
+        mom_period = 10
+        df["momentum"] = df["close"].pct_change(periods=mom_period) * 100
 
         df.dropna(inplace=True)
         return df

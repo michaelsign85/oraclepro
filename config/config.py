@@ -9,7 +9,7 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 _BASE_DIR = Path(__file__).resolve().parent.parent
 _DEFAULT_CONFIG = _BASE_DIR / "config" / "settings.json"
@@ -24,6 +24,12 @@ class MT5Config:
     server: str
     path: str
     timeout_ms: int
+    symbol_map: Dict[str, str] = field(default_factory=dict)
+    """
+    Mapeamento de símbolo lógico → nome real no broker atual.
+    Ex: {"XAUUSD": "XAUUSD-STD"}
+    Permite trocar de broker sem alterar a lógica do sistema.
+    """
 
 
 @dataclass(frozen=True)
@@ -73,6 +79,8 @@ class AdaptiveConfig:
     macd_slow: int
     macd_signal: int
     regime_lookback: int
+    macro_trend_filter: bool
+    macro_timeframe: str
 
 
 @dataclass(frozen=True)
@@ -81,6 +89,29 @@ class SignalThresholdsConfig:
     min_confidence: float
     ranging_confidence: float
     min_rr: float
+
+
+@dataclass(frozen=True)
+class SymbolStrategyConfig:
+    """Parâmetros de estratégia específicos por símbolo/categoria."""
+    category: str                   # "forex" | "metals" | "crypto"
+    lstm_model: str                 # caminho para modelo LSTM dedicado
+    rsi_oversold: float             # RSI zona fortemente oversold
+    rsi_overbought: float           # RSI zona fortemente overbought
+    rsi_mild_oversold: float        # RSI zona levemente oversold
+    rsi_mild_overbought: float      # RSI zona levemente overbought
+    bb_block_buy_pct: float         # % BB onde BUY é bloqueado (banda superior)
+    bb_block_sell_pct: float        # % BB onde SELL é bloqueado (banda inferior)
+    ema_spans: List[int]            # períodos das 3 EMAs [rápida, média, lenta]
+    bb_period: int                  # período Bollinger Bands
+    stoch_period: int               # período Stochastic
+    momentum_period: int            # período Momentum
+    signal_net_threshold: float     # limiar mínimo de votos líquidos para sinal
+    min_confidence: float           # confiança mínima para executar
+    ranging_confidence: float       # confiança mínima em mercado lateral
+    atr_sl_multiplier: float        # multiplicador ATR para Stop Loss
+    atr_tp_multiplier: float        # multiplicador ATR para Take Profit
+    trend_threshold: float          # limiar de força de tendência
 
 
 @dataclass(frozen=True)
@@ -166,6 +197,25 @@ class Settings:
     orchestration: OrchestrationConfig
     resilience: ResilienceConfig
     simulation: SimulationConfig
+    symbol_strategies: Dict[str, SymbolStrategyConfig] = field(default_factory=dict)
+
+    def get_symbol_strategy(self, symbol: str) -> Optional[SymbolStrategyConfig]:
+        """Retorna a estratégia configurada para o símbolo, ou None se não definida."""
+        return self.symbol_strategies.get(symbol.upper())
+
+    def resolve_broker_symbol(self, logical_symbol: str) -> str:
+        """
+        Traduz nome lógico do símbolo para o nome real no broker atual.
+        Se não houver mapeamento, retorna o nome original.
+
+        Exemplos:
+          VTMarkets: XAUUSD  → XAUUSD-STD
+          Tickmill:  XAUUSD  → XAUUSD  (sem mapeamento = retorna igual)
+          Deriv:     XAUUSD  → XAUUSD  (sem mapeamento = retorna igual)
+        
+        Para trocar de broker: apenas atualize symbol_map em settings.json.
+        """
+        return self.mt5.symbol_map.get(logical_symbol, logical_symbol)
 
 
 # ─────────────────────────── Loader ──────────────────────────────────────────
@@ -233,13 +283,31 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         training=sim_train,
     )
 
+    # ── Symbol Strategies (per-symbol overrides) ────────────────────────────
+    symbol_strategies: Dict[str, SymbolStrategyConfig] = {}
+    raw_sym_strats = raw.get("symbol_strategies", {})
+    for sym, cfg in raw_sym_strats.items():
+        try:
+            symbol_strategies[sym.upper()] = SymbolStrategyConfig(**cfg)
+        except TypeError as e:
+            import warnings
+            warnings.warn(f"Configuração inválida para símbolo '{sym}': {e}")
+
+    # Extrair symbol_map antes de passar ao MT5Config (evita TypeError)
+    mt5_raw = dict(raw["mt5"])
+    symbol_map: Dict[str, str] = mt5_raw.pop("symbol_map", {})
+
     return Settings(
-        mt5=MT5Config(**raw["mt5"]),
+        mt5=MT5Config(**mt5_raw, symbol_map=symbol_map),
         trading=TradingConfig(**raw["trading"]),
         ai=AIConfig(
             lstm=LSTMConfig(**raw["ai"]["lstm"]),
             sentiment=SentimentConfig(**raw["ai"]["sentiment"]),
-            adaptive=AdaptiveConfig(**raw["ai"]["adaptive"]),
+            adaptive=AdaptiveConfig(
+                **raw["ai"]["adaptive"],
+                macro_trend_filter=raw["ai"]["adaptive"].get("macro_trend_filter", True),
+                macro_timeframe=raw["ai"]["adaptive"].get("macro_timeframe", "H1")
+            ),
             signal_thresholds=SignalThresholdsConfig(**st),
         ),
         risk=RiskConfig(
@@ -258,4 +326,5 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         ),
         resilience=ResilienceConfig(**raw["resilience"]),
         simulation=simulation,
+        symbol_strategies=symbol_strategies,
     )

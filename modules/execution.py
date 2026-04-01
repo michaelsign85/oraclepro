@@ -42,13 +42,15 @@ class OrderExecutor:
 
     def __init__(self, settings: Settings) -> None:
         self._cfg = settings.trading
+        self._settings = settings          # para resolve_broker_symbol()
         self._magic = settings.trading.magic_number
 
     # ── Helpers ──────────────────────────────────────────────────────────────
 
     def _get_filling_mode(self, symbol: str) -> int:
         """Detecta automaticamente o filling mode suportado pelo símbolo."""
-        info = mt5.symbol_info(symbol)
+        broker_sym = self._settings.resolve_broker_symbol(symbol)
+        info = mt5.symbol_info(broker_sym)
         if info is None:
             logger.warning("symbol_info indisponível para %s — usando RETURN", symbol)
             return mt5.ORDER_FILLING_RETURN
@@ -65,10 +67,11 @@ class OrderExecutor:
         return mt5.ORDER_FILLING_RETURN
 
     def _get_tick(self, symbol: Optional[str] = None) -> Optional[mt5.Tick]:
-        symbol = symbol or self._cfg.symbol
-        tick = mt5.symbol_info_tick(symbol)
+        logical = symbol or self._cfg.symbol
+        broker_sym = self._settings.resolve_broker_symbol(logical)
+        tick = mt5.symbol_info_tick(broker_sym)
         if tick is None:
-            logger.error("Tick indisponível para %s", symbol)
+            logger.error("Tick indisponível para %s", logical)
         return tick
 
     def _count_open_positions(self, symbol: Optional[str] = None) -> int:
@@ -112,10 +115,9 @@ class OrderExecutor:
             logger.info("Fora do horário permitido de negociação.")
             return False
 
-        # ── Verificar se o mercado do símbolo está aberto ─────────────────────
-        # trade_mode: 0=DISABLED, 1=LONGONLY, 2=SHORTONLY, 4=FULL
-        # Se for 0 (DISABLED), o mercado está fechado — não tenta enviar ordem
-        sym_info = mt5.symbol_info(symbol)
+        # Verificar se o mercado do símbolo está aberto
+        broker_sym = self._settings.resolve_broker_symbol(symbol)
+        sym_info = mt5.symbol_info(broker_sym)
         if sym_info is not None and sym_info.trade_mode == 0:
             logger.info("[%s] Mercado fechado (trade_mode=DISABLED). Pulando.", symbol)
             return False
@@ -164,9 +166,11 @@ class OrderExecutor:
         else:
             raise ValueError(f"Direção inválida: {direction}")
 
+        # Usa o nome do broker para a ordem (mapeamento transparente)
+        broker_sym = self._settings.resolve_broker_symbol(symbol)
         request = {
             "action": mt5.TRADE_ACTION_DEAL,
-            "symbol": symbol,
+            "symbol": broker_sym,
             "volume": volume,
             "type": order_type,
             "price": price,
@@ -185,7 +189,8 @@ class OrderExecutor:
         if check is not None and check.retcode not in (0, mt5.TRADE_RETCODE_DONE):
             # Retcode 10016 = Invalid stops — tentar corrigir com margem extra
             if check.retcode == 10016:
-                info = mt5.symbol_info(symbol)
+                broker_sym = self._settings.resolve_broker_symbol(symbol)
+                info = mt5.symbol_info(broker_sym)
                 if info is not None:
                     extra_margin = max(info.trade_stops_level * 3, 10) * info.point
                     if direction.upper() == "BUY":

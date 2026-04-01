@@ -260,6 +260,10 @@ function populateForm(cfg) {
     setVal("mt5_timeout_ms", cfg.mt5.timeout_ms);
 
     // Trading — multi-símbolos
+    if (cfg.simulation !== undefined) {
+        setChecked("simulation_real_conditions_mode", cfg.simulation.real_conditions_mode);
+    }
+    
     const symSelect = document.getElementById("trading_symbols");
     const symbols = cfg.trading.symbols || [cfg.trading.symbol || "XAUUSD"];
     // Adiciona símbolos personalizados que não estão no select
@@ -451,6 +455,9 @@ function collectForm() {
             log_max_bytes: getNum("res_log_max_bytes"),
             log_backup_count: getNum("res_log_backup_count"),
         },
+        simulation: {
+            real_conditions_mode: getChecked("simulation_real_conditions_mode"),
+        },
     };
 }
 
@@ -488,6 +495,7 @@ function updateQuickConfig(cfg) {
         { label: "Timeframe", value: cfg.trading.timeframe, ok: true },
         { label: "Risco/Trade", value: cfg.risk.max_risk_per_trade_pct + "%", ok: cfg.risk.max_risk_per_trade_pct <= 3 },
         { label: "Perda Diária", value: cfg.risk.max_daily_loss_pct + "%", ok: cfg.risk.max_daily_loss_pct <= 5 },
+        { label: "Simulação Penalidade", value: cfg.simulation?.real_conditions_mode ? "SIM (Conta Demo)" : "NÃO (Conta Real)", ok: !cfg.simulation?.real_conditions_mode },
         { label: "Sentimento IA", value: cfg.ai.sentiment.enabled ? "Ativo" : "Desativado", ok: true },
         { label: "Trailing Stop", value: cfg.risk.trailing_stop.enabled ? "Ativo" : "Desativado", ok: true },
     ];

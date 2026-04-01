@@ -187,6 +187,7 @@ class TradingEngine:
                 df=df_enriched,
                 X_latest=X_latest,
                 headlines=None,
+                symbol=symbol,
             )
 
             self.orchestrator.on_signal({
@@ -257,22 +258,22 @@ class TradingEngine:
             if len(df_m1) < 30:
                 return "ALLOW"
 
-            # ── 0. Mapear timeframe de confirmação ───────────────────────
+            # ── 0. Configurações Macro ───────────────────────
+            if not self._settings.ai.adaptive.macro_trend_filter:
+                return "ALLOW"
+
+            macro_tf_str = self._settings.ai.adaptive.macro_timeframe  # Ex: "H1"
+            
             tf_map = {
-                "M1":  mt5_mod.TIMEFRAME_M5,
-                "M5":  mt5_mod.TIMEFRAME_M15,
-                "M15": mt5_mod.TIMEFRAME_H1,
-                "H1":  mt5_mod.TIMEFRAME_H4,
-                "H4":  mt5_mod.TIMEFRAME_D1,
-                "D1":  mt5_mod.TIMEFRAME_W1,
+                "M1":  mt5_mod.TIMEFRAME_M1,
+                "M5":  mt5_mod.TIMEFRAME_M5,
+                "M15": mt5_mod.TIMEFRAME_M15,
+                "H1":  mt5_mod.TIMEFRAME_H1,
+                "H4":  mt5_mod.TIMEFRAME_H4,
+                "D1":  mt5_mod.TIMEFRAME_D1,
             }
-            current_tf = self._settings.trading.timeframe
-            htf = tf_map.get(current_tf, mt5_mod.TIMEFRAME_M15)
-            htf_label = {
-                mt5_mod.TIMEFRAME_M5: "M5", mt5_mod.TIMEFRAME_M15: "M15",
-                mt5_mod.TIMEFRAME_H1: "H1", mt5_mod.TIMEFRAME_H4: "H4",
-                mt5_mod.TIMEFRAME_D1: "D1", mt5_mod.TIMEFRAME_W1: "W1",
-            }.get(htf, "HTF")
+            htf = tf_map.get(macro_tf_str, mt5_mod.TIMEFRAME_H1)
+            htf_label = macro_tf_str
 
             # ── 1. Tendência no HTF de confirmação ───────────────────────
             htf_trend = "NEUTRAL"
@@ -287,8 +288,8 @@ class TradingEngine:
                     slope = ema20.iloc[-1] - ema20.iloc[-3]
                     ema_gap_pct = abs(ema20.iloc[-1] - ema50.iloc[-1]) / close_htf.iloc[-1]
 
-                    # Ajustado de 0.05% para 0.015% (modo agressivo M1 — mais entradas permitidas)
-                    min_gap = 0.00015
+                    # Gap ajustado para bloquear mais ruídos no M5. Requer confirmação em tendência consolidada de H1
+                    min_gap = 0.0003
                     if ema_gap_pct > min_gap and ema20.iloc[-1] > ema50.iloc[-1] and slope > 0:
                         htf_trend = "UP"
                     elif ema_gap_pct > min_gap and ema20.iloc[-1] < ema50.iloc[-1] and slope < 0:
@@ -366,8 +367,9 @@ class TradingEngine:
         import MetaTrader5 as mt5
 
         symbol = symbol or self._settings.trading.symbol
-        info = mt5.symbol_info(symbol)
-        tick = mt5.symbol_info_tick(symbol)
+        broker_sym = self._settings.resolve_broker_symbol(symbol)
+        info = mt5.symbol_info(broker_sym)
+        tick = mt5.symbol_info_tick(broker_sym)
         if tick is None or info is None:
             return
 
@@ -443,7 +445,8 @@ class TradingEngine:
         # Se modo demo-real ativo: logar penalidade de execução sintética
         if self._settings.simulation.real_conditions_mode:
             sim = self._settings.simulation
-            info = mt5.symbol_info(symbol)
+            broker_sym = self._settings.resolve_broker_symbol(symbol)
+            info = mt5.symbol_info(broker_sym)
             _, extra_cost = self.pipeline.apply_real_conditions(
                 price=price,
                 direction=signal.direction,
@@ -494,6 +497,8 @@ class TradingEngine:
                 tech_direction, tech_strength = self.brain._technical_signal(df_enriched)
 
                 current_close = df_enriched["close"].iloc[-1]
+                current_high = df_enriched["high"].iloc[-1]
+                current_low = df_enriched["low"].iloc[-1]
                 bb_upper = df_enriched["bb_upper"].iloc[-1]
                 bb_lower = df_enriched["bb_lower"].iloc[-1]
 
@@ -505,16 +510,16 @@ class TradingEngine:
                     if tech_direction == "SELL" and tech_strength >= 0.45:
                         reversal = True
                         reason = f"Tendência rev (Força: {tech_strength:.2f})"
-                    elif current_close >= bb_upper and pos.profit > 0:
+                    elif current_high >= bb_upper and pos.profit > 0:
                         reversal = True
-                        reason = f"Bollinger Superior tocada ({current_close:.2f} >= {bb_upper:.2f})"
+                        reason = f"Bollinger Superior tocada ({current_high:.2f} >= {bb_upper:.2f})"
                 elif pos.type == mt5.ORDER_TYPE_SELL:
                     if tech_direction == "BUY" and tech_strength >= 0.45:
                         reversal = True
                         reason = f"Tendência rev (Força: {tech_strength:.2f})"
-                    elif current_close <= bb_lower and pos.profit > 0:
+                    elif current_low <= bb_lower and pos.profit > 0:
                         reversal = True
-                        reason = f"Bollinger Inferior tocada ({current_close:.2f} <= {bb_lower:.2f})"
+                        reason = f"Bollinger Inferior tocada ({current_low:.2f} <= {bb_lower:.2f})"
 
                 if reversal:
                     logger.warning(
@@ -668,15 +673,15 @@ def train_model(settings: Settings) -> None:
     logger.info("Dataset final: X=%s | y=%s", X.shape, y.shape)
     logger.info("Taxa de labels UP: %.1f%% | DOWN: %.1f%%", float(y.mean()) * 100, (1 - float(y.mean())) * 100)
 
-    # Treina
+    # Treina modelo GLOBAL
     brain.lstm.build(input_shape=(X.shape[1], X.shape[2]))
     history = brain.lstm.train(X, y)
 
-    # Salva
+    # Salva modelo global
     brain.lstm.save()
     logger.info(
         "\n" + "=" * 60 + "\n"
-        "  TREINAMENTO CONCLUÍDO\n"
+        "  TREINAMENTO GLOBAL CONCLUÍDO\n"
         "  Acurácia final (val): %.4f\n"
         "  Símbolos: %s\n"
         "  Amostras: %d | Custo tx embutido: %.4f%%\n" +
@@ -685,6 +690,107 @@ def train_model(settings: Settings) -> None:
         ", ".join(train_symbols),
         len(X),
         transaction_cost_pct * 100,
+    )
+
+    # ── Treinamento por CATEGORIA (metals / forex / crypto) ──────────────────
+    # Cada categoria treina um LSTM especializado com dados específicos
+    CATEGORY_SYMBOLS = {
+        "metals":  [s for s in train_symbols if s in {"XAUUSD", "XAGUSD", "XAUEUR"}],
+        "forex":   [s for s in train_symbols if s in {
+            "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD",
+            "USDCHF", "NZDUSD", "EURGBP", "EURJPY", "GBPJPY",
+        }],
+        "crypto":  [s for s in train_symbols if s in {"BTCUSD", "ETHUSD", "LTCUSD"}],
+    }
+    CATEGORY_MODELS = {
+        "metals": "models/lstm_metals.keras",
+        "forex":  "models/lstm_forex.keras",
+        "crypto": "models/lstm_crypto.keras",
+    }
+
+    for category, cat_symbols in CATEGORY_SYMBOLS.items():
+        if not cat_symbols:
+            logger.info("Categoria '%s': nenhum símbolo disponível, pulando.", category)
+            continue
+
+        logger.info("\nTreinando modelo especializado: %s (%s) [Transfer Learning]",
+                    category, ", ".join(cat_symbols))
+
+        cat_X, cat_y = [], []
+        for sym in cat_symbols:
+            logger.info("  └─ Coletando %s ...", sym)
+            df_cat = collector.fetch_ohlcv(symbol=sym, bars=bars_per_symbol)
+            if df_cat.empty:
+                logger.warning("    Sem dados para %s — tentando com menos velas...", sym)
+                df_cat = collector.fetch_ohlcv(symbol=sym, bars=3000)
+            if df_cat.empty:
+                continue
+            try:
+                X_sym, y_sym = pipeline.run(df_cat, transaction_cost_pct=transaction_cost_pct)
+                cat_X.append(X_sym)
+                cat_y.append(y_sym)
+                logger.info("  %s: %d amostras", sym, len(X_sym))
+            except Exception as exc:
+                logger.error("  Erro em %s: %s", sym, exc)
+
+        if not cat_X:
+            logger.warning("Categoria '%s': sem dados suficientes. Copiando modelo global.", category)
+            # Fallback: copia o modelo global como base para a categoria
+            import shutil
+            global_path = settings.ai.lstm.model_path
+            cat_path = CATEGORY_MODELS[category]
+            if Path(global_path).exists():
+                Path(cat_path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(global_path, cat_path)
+                logger.info("  Modelo global copiado para %s", cat_path)
+            continue
+
+        X_cat = np.concatenate(cat_X, axis=0)
+        y_cat = np.concatenate(cat_y, axis=0)
+
+        # ── TRANSFER LEARNING: Fine-tune do modelo global ──────────────────
+        # Em vez de treinar do zero (~20min), carrega o modelo global e faz
+        # fine-tune apenas das camadas recorrentes/densas (~3-5min por categoria).
+        # A CNN já aprendeu padrões fundamentais — só precisamos especializar.
+        from modules.ai_brain import LSTMPredictor
+        cat_predictor = LSTMPredictor(settings)
+
+        global_model_path = settings.ai.lstm.model_path
+        if Path(global_model_path).exists():
+            logger.info(
+                "  [%s] Carregando modelo global para fine-tune (Transfer Learning)...",
+                category
+            )
+            cat_predictor.load(global_model_path)
+            cat_history = cat_predictor.fine_tune(
+                X_cat, y_cat,
+                freeze_cnn=True,    # Congela CNN, treina só recorrente+dense
+                epochs_ft=20,       # Máximo 20 épocas (EarlyStopping interrompe antes)
+                lr_ft=0.0002,       # LR menor para fine-tune
+            )
+        else:
+            # Se não há modelo global, treina do zero
+            logger.info("  [%s] Modelo global não encontrado — treinando do zero.", category)
+            cat_predictor.build(input_shape=(X_cat.shape[1], X_cat.shape[2]))
+            cat_history = cat_predictor.train(X_cat, y_cat)
+
+        cat_predictor.save_as(CATEGORY_MODELS[category])
+
+        best_acc = max(cat_history.get("val_accuracy", [0]))
+        logger.info(
+            "  [%s] Concluído — val_accuracy: %.4f | amostras: %d",
+            category, best_acc, len(X_cat),
+        )
+
+    logger.info(
+        "\n" + "=" * 60 + "\n"
+        "  TREINAMENTO MULTI-ESTRATÉGIA CONCLUÍDO\n"
+        "  Modelos salvos:\n"
+        "    - models/lstm_model.keras  (global)\n"
+        "    - models/lstm_metals.keras (ouro/prata)\n"
+        "    - models/lstm_forex.keras  (forex)\n"
+        "    - models/lstm_crypto.keras (cripto)\n" +
+        "=" * 60,
     )
 
     collector.disconnect()

@@ -40,6 +40,7 @@ class RiskManager:
     def __init__(self, settings: Settings, executor: OrderExecutor) -> None:
         self._cfg = settings.risk
         self._trading_cfg = settings.trading
+        self._settings = settings          # para resolve_broker_symbol()
         self._executor = executor
         self._daily_pnl: float = 0.0
         self._pnl_date: date = date.today()
@@ -73,8 +74,10 @@ class RiskManager:
         e para SELL usamos ASK (não BID).
         """
         import MetaTrader5 as mt5
-        info = mt5.symbol_info(symbol)
-        tick = mt5.symbol_info_tick(symbol)
+        # Usa nome do broker para consulta MT5; símbolo lógico vindo do bot
+        broker_sym = self._settings.resolve_broker_symbol(symbol)
+        info = mt5.symbol_info(broker_sym)
+        tick = mt5.symbol_info_tick(broker_sym)
         if info is None or tick is None:
             return sl, tp
 
@@ -141,7 +144,8 @@ class RiskManager:
         tp_distance = atr * tp_mult
 
         # Obter digits do símbolo para arredondamento correto
-        info = mt5.symbol_info(symbol)
+        broker_sym = self._settings.resolve_broker_symbol(symbol)
+        info = mt5.symbol_info(broker_sym)
         digits = info.digits if info else 5
 
         if direction.upper() == "BUY":
@@ -179,7 +183,8 @@ class RiskManager:
         import MetaTrader5 as mt5
         symbol = symbol or self._trading_cfg.symbol
 
-        info = mt5.symbol_info(symbol)
+        broker_sym = self._settings.resolve_broker_symbol(symbol)
+        info = mt5.symbol_info(broker_sym)
         digits = info.digits if info else 5
 
         lookback = min(50, len(df))
@@ -230,7 +235,8 @@ class RiskManager:
         import MetaTrader5 as mt5
 
         symbol = symbol or self._trading_cfg.symbol
-        symbol_info = mt5.symbol_info(symbol)
+        broker_sym = self._settings.resolve_broker_symbol(symbol)
+        symbol_info = mt5.symbol_info(broker_sym)
 
         def _clamp_volume(raw: float) -> float:
             """Aplica volume_min/max/step do símbolo."""
