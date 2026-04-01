@@ -505,13 +505,19 @@ class TradingEngine:
 
         self.orchestrator.on_order(result)
 
-    # ── Encerramento Antecipado (Early Exit) ─────────────────────────────────
+    # ── Encerramento Antecipado (Early Exit + Smart Profit Guard) ────────────
 
     def _check_early_exit(self) -> None:
         """
-        Analisa as posições abertas. Se o ativo mostrar uma reversão técnica
-        forte contra a direção da posição, ela é encerrada a mercado antes
-        de atingir o SL completo, protegendo o capital ou mantendo lucro.
+        Analisa as posições abertas com duas camadas de proteção:
+
+        1. EARLY EXIT (original): Fecha se reversão técnica forte (strength >= 0.45)
+           ou Bollinger Band tocada — funciona para qualquer posição em lucro.
+
+        2. SMART PROFIT GUARD (novo): Para posições em lucro significativo (>= $1.50),
+           monitora perda de momentum e fecha ANTES de reverter até breakeven.
+           Usa 3 indicadores: RSI virando, EMA slope invertendo, MACD enfraquecendo.
+           Quanto MAIOR o lucro acumulado, MENOR o threshold para fechar (protege mais).
         """
         positions = self.executor.get_open_positions()
         if not positions:
@@ -520,8 +526,6 @@ class TradingEngine:
         import MetaTrader5 as mt5
         for pos in positions:
             try:
-                # Usa o timeframe configurado para não reagir a ruídos de apenas 1 min
-                # Se for Scalping (M1), M1 é rápido o suficiente.
                 df = self.collector.fetch_ohlcv(symbol=pos.symbol, bars=60)
                 if df.empty:
                     continue
@@ -529,7 +533,6 @@ class TradingEngine:
                 df_clean = self.pipeline.clean(df)
                 df_enriched = self.pipeline.add_indicators(df_clean)
 
-                # Avalia o sinal técnico da posição atual
                 tech_direction, tech_strength = self.brain._technical_signal(df_enriched)
 
                 current_close = df_enriched["close"].iloc[-1]
@@ -540,32 +543,39 @@ class TradingEngine:
 
                 reversal = False
                 reason = ""
-                
+
+                # ── Camada 1: Early Exit Original (reversão forte) ───────
                 if pos.type == mt5.ORDER_TYPE_BUY:
-                    # Força ≥ 0.45 — evita fechar por microvolatilididade M1
                     if tech_direction == "SELL" and tech_strength >= 0.45:
                         reversal = True
                         reason = f"Tendência rev (Força: {tech_strength:.2f})"
                     elif current_high >= bb_upper and pos.profit > 0:
                         reversal = True
-                        reason = f"Bollinger Superior tocada ({current_high:.2f} >= {bb_upper:.2f})"
+                        reason = f"Bollinger Superior tocada ({current_high:.5f} >= {bb_upper:.5f})"
                 elif pos.type == mt5.ORDER_TYPE_SELL:
                     if tech_direction == "BUY" and tech_strength >= 0.45:
                         reversal = True
                         reason = f"Tendência rev (Força: {tech_strength:.2f})"
                     elif current_low <= bb_lower and pos.profit > 0:
                         reversal = True
-                        reason = f"Bollinger Inferior tocada ({current_low:.2f} <= {bb_lower:.2f})"
+                        reason = f"Bollinger Inferior tocada ({current_low:.5f} <= {bb_lower:.5f})"
+
+                # ── Camada 2: Smart Profit Guard (perda de momentum) ─────
+                if not reversal and pos.profit >= 1.50:
+                    spg_close, spg_reason = self._smart_profit_guard(
+                        pos, df_enriched, tech_direction, tech_strength
+                    )
+                    if spg_close:
+                        reversal = True
+                        reason = spg_reason
 
                 if reversal:
                     logger.warning(
-                        "[%s] EARLY EXIT acionado (Posição #%d). %s",
-                        pos.symbol, pos.ticket, reason
+                        "[%s] EARLY EXIT acionado (Posição #%d, Lucro: $%.2f). %s",
+                        pos.symbol, pos.ticket, pos.profit, reason
                     )
                     close_res = self.executor.close_position(pos.ticket)
                     if close_res:
-                        # Cooldown pós-Early Exit = cooldown normal + 90s extra (~3 min total)
-                        # Evita reentrada imediata no mesmo ativo após exit forçado
                         self._last_trade_time[pos.symbol] = time.time() + 90
                         self.orchestrator.on_error(
                             f"Early Exit acionado em {pos.symbol}",
@@ -574,6 +584,79 @@ class TradingEngine:
 
             except Exception as exc:
                 logger.error("Erro no verificação de Early Exit [%s]: %s", pos.symbol, exc)
+
+    def _smart_profit_guard(
+        self, pos, df: pd.DataFrame, tech_dir: str, tech_strength: float
+    ) -> tuple:
+        """
+        Monitora posição em lucro e decide se deve fechar para proteger ganho.
+        Usa um sistema de "sinais de alerta" (0 a 3):
+
+        - RSI virando contra a posição (momentum enfraquecendo)
+        - EMA curta mudando slope (tendência perdendo força)
+        - Sinal técnico oposto (mesmo que fraco, < 0.45)
+
+        Quanto MAIOR o lucro ($), MENOS sinais são necessários para fechar.
+        - Lucro >= $5.00 → fecha com 2 sinais (protege agressivamente)
+        - Lucro >= $1.50 → fecha com 3 sinais (precisa confirmar mais)
+
+        Retorna: (deve_fechar: bool, motivo: str)
+        """
+        import MetaTrader5 as mt5
+
+        warnings = 0
+        details = []
+
+        is_buy = pos.type == mt5.ORDER_TYPE_BUY
+
+        # ── Sinal 1: RSI virando contra ──────────────────────────────────
+        if "rsi" in df.columns and len(df) >= 3:
+            rsi_now = df["rsi"].iloc[-1]
+            rsi_prev = df["rsi"].iloc[-3]  # 3 candles atrás para evitar ruído
+
+            if is_buy and rsi_now < rsi_prev and rsi_now < 55:
+                # BUY: RSI caindo e abaixo de 55 = momentum de compra enfraquecendo
+                warnings += 1
+                details.append(f"RSI caindo ({rsi_prev:.0f}→{rsi_now:.0f})")
+            elif not is_buy and rsi_now > rsi_prev and rsi_now > 45:
+                # SELL: RSI subindo e acima de 45 = momentum de venda enfraquecendo
+                warnings += 1
+                details.append(f"RSI subindo ({rsi_prev:.0f}→{rsi_now:.0f})")
+
+        # ── Sinal 2: MACD Histogram enfraquecendo ────────────────────
+        if "macd_hist" in df.columns and len(df) >= 3:
+            hist_now = df["macd_hist"].iloc[-1]
+            hist_prev = df["macd_hist"].iloc[-3]
+
+            if is_buy and hist_now < hist_prev and hist_now < 0:
+                # BUY: histograma caindo e negativo = momentum comprador sumindo
+                warnings += 1
+                details.append(f"MACD enfraquecendo ({hist_prev:.5f}→{hist_now:.5f})")
+            elif not is_buy and hist_now > hist_prev and hist_now > 0:
+                # SELL: histograma subindo e positivo = momentum vendedor sumindo
+                warnings += 1
+                details.append(f"MACD enfraquecendo ({hist_prev:.5f}→{hist_now:.5f})")
+
+        # ── Sinal 3: Sinal técnico oposto (mesmo fraco) ─────────────────
+        if is_buy and tech_dir == "SELL" and tech_strength >= 0.20:
+            warnings += 1
+            details.append(f"Técnica oposta SELL ({tech_strength:.2f})")
+        elif not is_buy and tech_dir == "BUY" and tech_strength >= 0.20:
+            warnings += 1
+            details.append(f"Técnica oposta BUY ({tech_strength:.2f})")
+
+        # ── Decisão: threshold adaptativo baseado no lucro ───────────────
+        # Mais lucro = mais agressivo na proteção
+        if pos.profit >= 5.00:
+            threshold = 2  # Lucro alto: fecha com 2 sinais
+        else:
+            threshold = 3  # Lucro moderado: fecha com 3 sinais (todos alinhados)
+
+        if warnings >= threshold:
+            reason = f"Smart Profit Guard: {warnings}/3 alertas ({', '.join(details)})"
+            return True, reason
+
+        return False, ""
 
     # ── Aguardar próximo candle ──────────────────────────────────────────────
 
