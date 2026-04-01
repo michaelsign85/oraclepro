@@ -9,6 +9,7 @@ export default function SettingsPage() {
     const [settings, setSettings] = useState<Record<string, any> | null>(null);
     const [saving, setSaving] = useState(false);
     const [message, setMessage] = useState('');
+    const [loadError, setLoadError] = useState(false);
 
     useEffect(() => {
         fetchSettings();
@@ -18,9 +19,18 @@ export default function SettingsPage() {
         try {
             const res = await fetch(`${API_BASE}/settings`);
             if (res.ok) {
-                setSettings(await res.json());
+                const data = await res.json();
+                if (data && !data.error) {
+                    setSettings(data);
+                } else {
+                    setLoadError(true);
+                }
+            } else {
+                setLoadError(true);
             }
-        } catch { /* ignore */ }
+        } catch {
+            setLoadError(true);
+        }
     }
 
     async function saveSettings() {
@@ -43,8 +53,17 @@ export default function SettingsPage() {
 
     if (!settings) {
         return (
-            <div className="flex items-center justify-center py-20">
-                <Loader2 className="h-6 w-6 animate-spin text-brand-400" />
+            <div className="flex flex-col items-center justify-center py-20 gap-4">
+                {loadError ? (
+                    <>
+                        <p className="text-red-400">Não foi possível conectar à API do VPS.</p>
+                        <button onClick={() => { setLoadError(false); fetchSettings(); }} className="btn-primary px-4 py-2 rounded bg-brand-500 text-white">
+                            Tentar novamente
+                        </button>
+                    </>
+                ) : (
+                    <Loader2 className="h-6 w-6 animate-spin text-brand-400" />
+                )}
             </div>
         );
     }
