@@ -692,7 +692,7 @@ class TradingEngine:
         logger.debug("Aguardando %.0fs até o próximo candle (risk check a cada 10s).", wait)
 
         # Em vez de dormir o tempo todo, checa trailing/breakeven periodicamente
-        check_interval = 20  # segundos (M5: verifica trailing/breakeven a cada 20s)
+        check_interval = 10  # segundos — proteção rápida contra V-reversals
         elapsed = 0.0
         while elapsed < wait:
             sleep_time = min(check_interval, wait - elapsed)
