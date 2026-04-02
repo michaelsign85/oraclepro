@@ -95,8 +95,8 @@
             "stoch_period": 8,
             "momentum_period": 8,
             "signal_net_threshold": 0.08,
-            "min_confidence": 0.3,
-            "ranging_confidence": 0.35,
+            "min_confidence": 0.35,
+            "ranging_confidence": 0.42,
             "atr_sl_multiplier": 1.8,
             "atr_tp_multiplier": 2.5,
             "trend_threshold": 0.15
@@ -119,8 +119,8 @@
             "stoch_period": 8,
             "momentum_period": 8,
             "signal_net_threshold": 0.08,
-            "min_confidence": 0.3,
-            "ranging_confidence": 0.35,
+            "min_confidence": 0.35,
+            "ranging_confidence": 0.42,
             "atr_sl_multiplier": 1.8,
             "atr_tp_multiplier": 3.0,
             "trend_threshold": 0.15
@@ -143,8 +143,8 @@
             "stoch_period": 8,
             "momentum_period": 8,
             "signal_net_threshold": 0.08,
-            "min_confidence": 0.3,
-            "ranging_confidence": 0.35,
+            "min_confidence": 0.35,
+            "ranging_confidence": 0.42,
             "atr_sl_multiplier": 1.5,
             "atr_tp_multiplier": 2.8,
             "trend_threshold": 0.15

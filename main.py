@@ -61,7 +61,7 @@ class TradingEngine:
         # Controle anti-overtrading
         self._last_trade_time: dict[str, float] = {}    # symbol → timestamp
         self._last_direction: dict[str, str] = {}       # symbol → "BUY"/"SELL"
-        self._cooldown_seconds = 300  # 5 min cooldown — 1 candle M5 (evita dupla entrada no mesmo candle)
+        self._cooldown_seconds = 900  # 15 min cooldown — 3 candles M5 (alinhado com AutoGold)
 
     # ── Inicialização ────────────────────────────────────────────────────────
 
