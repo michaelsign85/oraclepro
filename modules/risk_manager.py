@@ -337,7 +337,7 @@ class RiskManager:
                 profit_dist = current - pos.price_open
 
                 dollar_profit = getattr(pos, 'profit', 0.0)
-                if profit_dist < activation_dist and dollar_profit < 2.0:
+                if profit_dist < activation_dist:
                     continue
 
                 # Breakeven = preço de entrada (sem adicionar spread)
@@ -363,7 +363,7 @@ class RiskManager:
                 profit_dist = pos.price_open - current
 
                 dollar_profit = getattr(pos, 'profit', 0.0)
-                if profit_dist < activation_dist and dollar_profit < 2.0:
+                if profit_dist < activation_dist:
                     continue
 
                 be_sl = round(pos.price_open, digits)

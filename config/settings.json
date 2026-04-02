@@ -6,21 +6,16 @@
         "path": "C:\\Program Files\\MetaTrader 5\\terminal64.exe",
         "timeout_ms": 10000,
         "symbol_map": {
-            "XAUUSD": "XAUUSD",
-            "XAUEUR": "XAUEUR"
+            "XAUUSD": "XAUUSD"
         }
     },
     "trading": {
         "symbols": [
             "XAUUSD",
-            "XAUEUR",
             "EURUSD",
             "GBPUSD",
             "USDJPY",
-            "AUDUSD",
-            "USDCAD",
-            "BTCUSD",
-            "ETHUSD"
+            "BTCUSD"
         ],
         "timeframe": "M5",
         "magic_number": 202603,
@@ -205,12 +200,12 @@
         "BTCUSD": {
             "category": "crypto",
             "lstm_model": "models/lstm_crypto.keras",
-            "rsi_oversold": 20,
-            "rsi_overbought": 80,
-            "rsi_mild_oversold": 32,
-            "rsi_mild_overbought": 68,
-            "bb_block_buy_pct": 0.82,
-            "bb_block_sell_pct": 0.18,
+            "rsi_oversold": 22,
+            "rsi_overbought": 78,
+            "rsi_mild_oversold": 35,
+            "rsi_mild_overbought": 65,
+            "bb_block_buy_pct": 0.85,
+            "bb_block_sell_pct": 0.15,
             "ema_spans": [
                 10,
                 25,
@@ -219,12 +214,12 @@
             "bb_period": 20,
             "stoch_period": 14,
             "momentum_period": 12,
-            "signal_net_threshold": 0.12,
-            "min_confidence": 0.35,
-            "ranging_confidence": 0.4,
-            "atr_sl_multiplier": 2.5,
-            "atr_tp_multiplier": 3.5,
-            "trend_threshold": 0.1
+            "signal_net_threshold": 0.15,
+            "min_confidence": 0.40,
+            "ranging_confidence": 0.48,
+            "atr_sl_multiplier": 2.8,
+            "atr_tp_multiplier": 4.5,
+            "trend_threshold": 0.12
         },
         "ETHUSD": {
             "category": "crypto",
@@ -308,11 +303,11 @@
         "atr_sl_multiplier": 1.8,
         "atr_tp_multiplier": 2.5,
         "breakeven_enabled": true,
-        "breakeven_activation_pct": 0.6,
+        "breakeven_activation_pct": 1.0,
         "trailing_stop": {
             "enabled": true,
-            "activation_pct": 0.8,
-            "step_pct": 0.2
+            "activation_pct": 1.5,
+            "step_pct": 0.4
         },
         "fibonacci_levels": [
             0.236,
@@ -370,34 +365,35 @@
         "enabled": true,
         "tradingMode": "automatic_gold",
         "symbol": "XAUUSD",
-        "riskProfile": "agressivo",
+        "riskProfile": "moderado",
         "autoSelectTimeframe": true,
         "autoSelectStrategy": true,
         "useNewsFilter": true,
         "useSentimentFilter": true,
         "useVolatilityFilter": true,
         "useSpreadFilter": true,
-        "maxSpreadPoints": 35,
-        "riskPerTradePct": 0.25,
-        "dailyLossLimitPct": 2,
-        "weeklyLossLimitPct": 4,
-        "maxConsecutiveLosses": 3,
-        "maxPositionsPerSymbol": 1,
-        "maxTotalPositions": 1,
-        "cooldownMinutesBetweenTrades": 30,
-        "pauseOnHighImpactNewsMinutesBefore": 30,
-        "pauseOnHighImpactNewsMinutesAfter": 30,
-        "atrStopMultiplier": 1.5,
-        "atrTakeMultiplier": 2.5,
+        "maxSpreadPoints": 45,
+        "riskPerTradePct": 0.5,
+        "dailyLossLimitPct": 3,
+        "weeklyLossLimitPct": 5,
+        "maxConsecutiveLosses": 4,
+        "maxPositionsPerSymbol": 2,
+        "maxTotalPositions": 2,
+        "cooldownMinutesBetweenTrades": 15,
+        "pauseOnHighImpactNewsMinutesBefore": 15,
+        "pauseOnHighImpactNewsMinutesAfter": 15,
+        "atrStopMultiplier": 2.0,
+        "atrTakeMultiplier": 3.0,
         "trailingEnabled": true,
-        "trailingAtrMultiplier": 1,
-        "minConfidenceScore": 0.6,
-        "allowTradingDuringRange": false,
+        "trailingAtrMultiplier": 1.2,
+        "minConfidenceScore": 0.40,
+        "allowTradingDuringRange": true,
         "lotSizingMode": "balance_risk_based",
         "fixedLot": 0.05,
         "minLot": 0.01,
         "maxLot": 1,
         "allowedTimeframes": [
+            "M5",
             "M15",
             "H1"
         ]

@@ -808,9 +808,11 @@
                     </svg>
                     Controle do Bot
                 </button>
-                <button class="nav-item" data-page="autogold" onclick="showPage('autogold')" style="color: var(--warning);">
+                <button class="nav-item" data-page="autogold" onclick="showPage('autogold')"
+                    style="color: var(--warning);">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                        <polygon
+                            points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
                     </svg>
                     Automatic Gold
                 </button>
@@ -1024,18 +1026,24 @@
                         <!-- TAB: Trading -->
                         <div class="tab-content" id="tab-trading">
                             <div class="section-title">Parâmetros de Negociação</div>
-                            
+
                             <!-- Simulação / Conta Demo -->
                             <div class="form-row" style="margin-bottom: 20px;">
-                                <div class="form-group" style="padding: 16px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: var(--radius); grid-column: 1 / -1;">
+                                <div class="form-group"
+                                    style="padding: 16px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: var(--radius); grid-column: 1 / -1;">
                                     <label class="form-toggle">
-                                        <input type="checkbox" class="toggle-input" id="simulation_real_conditions_mode">
+                                        <input type="checkbox" class="toggle-input"
+                                            id="simulation_real_conditions_mode">
                                         <div class="toggle-switch"></div>
-                                        <span style="color: var(--warning); font-weight: 600; font-size: 14px;">Simular Penalidades Reais (Apenas para Conta Demo)</span>
+                                        <span style="color: var(--warning); font-weight: 600; font-size: 14px;">Simular
+                                            Penalidades Reais (Apenas para Conta Demo)</span>
                                     </label>
-                                    <div class="form-hint" style="margin-top: 8px; font-size: 12px; color: var(--text-primary);">
-                                        <strong>IMPORTANTE:</strong> Desative esta opção se você estiver operando em uma <strong>CONTA REAL</strong>. 
-                                        Esta chave serve para simular artificialmente descontos de spread cobrados por corretoras ao usar contas de demonstração.
+                                    <div class="form-hint"
+                                        style="margin-top: 8px; font-size: 12px; color: var(--text-primary);">
+                                        <strong>IMPORTANTE:</strong> Desative esta opção se você estiver operando em uma
+                                        <strong>CONTA REAL</strong>.
+                                        Esta chave serve para simular artificialmente descontos de spread cobrados por
+                                        corretoras ao usar contas de demonstração.
                                     </div>
                                 </div>
                             </div>
@@ -1044,8 +1052,7 @@
                                 <select class="form-select" id="trading_symbols" multiple
                                     style="min-height: 160px; padding: 8px;">
                                     <optgroup label="🥇 Ouro">
-                                        <option value="XAUUSD">XAUUSD — Ouro / USD</option>
-                                        <option value="XAUEUR">XAUEUR — Ouro / EUR</option>
+                                        <option value="XAUUSD" selected>XAUUSD — Ouro / USD ⭐</option>
                                     </optgroup>
                                     <optgroup label="🛢️ Petróleo">
                                         <option value="US Oil">US Oil — Petróleo WTI</option>
@@ -1054,10 +1061,10 @@
                                     <optgroup label="🪙 Metais">
                                         <option value="XAGUSD">XAGUSD — Prata / USD</option>
                                     </optgroup>
-                                    <optgroup label="💱 Forex">
-                                        <option value="EURUSD">EURUSD — Euro / USD</option>
-                                        <option value="GBPUSD">GBPUSD — Libra / USD</option>
-                                        <option value="USDJPY">USDJPY — USD / Iene</option>
+                                    <optgroup label="💱 Forex (Recomendados)">
+                                        <option value="EURUSD" selected>EURUSD — Euro / USD ⭐</option>
+                                        <option value="GBPUSD" selected>GBPUSD — Libra / USD ⭐</option>
+                                        <option value="USDJPY" selected>USDJPY — USD / Iene ⭐</option>
                                         <option value="AUDUSD">AUDUSD — Aussie / USD</option>
                                         <option value="USDCAD">USDCAD — USD / CAD</option>
                                         <option value="USDCHF">USDCHF — USD / Franco</option>
@@ -1072,11 +1079,12 @@
                                         <option value="JP225">JP225 — Nikkei 225</option>
                                     </optgroup>
                                     <optgroup label="₿ Cripto">
-                                        <option value="BTCUSD">BTCUSD — Bitcoin / USD</option>
+                                        <option value="BTCUSD" selected>BTCUSD — Bitcoin / USD ⭐</option>
                                         <option value="ETHUSD">ETHUSD — Ethereum / USD</option>
                                     </optgroup>
                                 </select>
-                                <div class="form-hint">Segure Ctrl para selecionar múltiplos símbolos. O bot analisará
+                                <div class="form-hint">⭐ = Recomendados. Segure Ctrl para selecionar múltiplos símbolos.
+                                    O bot analisará
                                     todos simultaneamente.</div>
                             </div>
                             <div class="form-row-3">
@@ -1656,22 +1664,32 @@
                     <div class="card-header">
                         <h2>Automatic Gold Engine</h2>
                         <div>
-                            <span class="badge" style="background:#f59e0b; color:#fff; padding:4px 8px; border-radius:4px;">XAUUSD Exclusivo</span>
+                            <span class="badge"
+                                style="background:#f59e0b; color:#fff; padding:4px 8px; border-radius:4px;">XAUUSD
+                                Exclusivo</span>
                         </div>
                     </div>
                     <div class="card-body">
-                        <p style="color: var(--text-secondary); margin-bottom: 24px;">Modo de operação automatizado avançado e blindado para Ouro. Utiliza limites de risco fixos determinísticos, gestão de lote dinâmico e proteção contínua de capital.</p>
-                        
+                        <p style="color: var(--text-secondary); margin-bottom: 24px;">Modo de operação automatizado
+                            avançado e blindado para Ouro. Utiliza limites de risco fixos determinísticos, gestão de
+                            lote dinâmico e proteção contínua de capital.</p>
+
                         <div class="form-row">
-                            <div class="form-group" style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.2); padding: 16px; border-radius: var(--radius);">
-                                <label style="display:flex; align-items:center; gap:10px; font-weight: 600; cursor: pointer; color: var(--text-primary);">
-                                    <input type="checkbox" id="ag_enabled" onchange="toggleAutoGoldState()"> 
+                            <div class="form-group"
+                                style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.2); padding: 16px; border-radius: var(--radius);">
+                                <label
+                                    style="display:flex; align-items:center; gap:10px; font-weight: 600; cursor: pointer; color: var(--text-primary);">
+                                    <input type="checkbox" id="ag_enabled" onchange="toggleAutoGoldState()">
                                     <span style="font-size: 16px;">Ativar Modo "Automatic Gold"</span>
                                 </label>
-                                <p style="font-size: 12px; margin-top: 8px; color: var(--text-secondary);">Quando ativado, o bot ignora o robô manual legado para XAUUSD e delega tudo ao Motor de Risco Dinâmico.</p>
-                                <button class="btn btn-primary btn-sm" style="margin-top:10px; background:var(--warning); color:#fff; border:none;" onclick="saveSettings()">Salvar Modo Escolhido</button>
+                                <p style="font-size: 12px; margin-top: 8px; color: var(--text-secondary);">Quando
+                                    ativado, o bot ignora o robô manual legado para XAUUSD e delega tudo ao Motor de
+                                    Risco Dinâmico.</p>
+                                <button class="btn btn-primary btn-sm"
+                                    style="margin-top:10px; background:var(--warning); color:#fff; border:none;"
+                                    onclick="saveSettings()">Salvar Modo Escolhido</button>
                             </div>
-                            
+
                             <div class="form-group">
                                 <label class="form-label">Perfil de Risco (Preset)</label>
                                 <select class="form-select" id="ag_riskProfile" onchange="applyAutoGoldPreset()">
@@ -1693,21 +1711,28 @@
                             </div>
                             <div class="stat-card">
                                 <div class="stat-label">Sinais Ativos/Bloqueios</div>
-                                <div class="stat-value text-warning" style="font-size:14px;">Spread Filter & News Filter <br/> SEMPRE Ligados</div>
+                                <div class="stat-value text-warning" style="font-size:14px;">Spread Filter & News Filter
+                                    <br /> SEMPRE Ligados</div>
                             </div>
-                            <div class="stat-card" style="grid-column: span 3; display:flex; gap:16px; align-items:center; background: rgba(16, 185, 129, 0.05); border: 1px solid rgba(16, 185, 129, 0.2);">
+                            <div class="stat-card"
+                                style="grid-column: span 3; display:flex; gap:16px; align-items:center; background: rgba(16, 185, 129, 0.05); border: 1px solid rgba(16, 185, 129, 0.2);">
                                 <div style="flex:1;">
                                     <div class="stat-label">Painel de Proteção e Execução Mestre</div>
-                                    <div class="stat-value" style="font-size:14px; margin-top:4px; color: var(--text-secondary);">O botão de início é equivalente ao da aba de Controle. Após salvar o modo, você pode Iniciar ou Parar o robô diretamente por aqui.</div>
+                                    <div class="stat-value"
+                                        style="font-size:14px; margin-top:4px; color: var(--text-secondary);">O botão de
+                                        início é equivalente ao da aba de Controle. Após salvar o modo, você pode
+                                        Iniciar ou Parar o robô diretamente por aqui.</div>
                                 </div>
                                 <button class="btn btn-success" onclick="startBot('trade')" id="btnStartAutoGold">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        width="16" height="16">
                                         <polygon points="5,3 19,12 5,21" />
                                     </svg>
                                     ▶ Iniciar Bot Seguro
                                 </button>
                                 <button class="btn btn-danger" onclick="stopBot()" id="btnStopAutoGold" disabled>
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        width="16" height="16">
                                         <rect x="6" y="6" width="12" height="12" rx="2" />
                                     </svg>
                                     ■ Parar Todo o Robô
