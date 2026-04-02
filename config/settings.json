@@ -121,8 +121,8 @@
             "signal_net_threshold": 0.08,
             "min_confidence": 0.3,
             "ranging_confidence": 0.35,
-            "atr_sl_multiplier": 2,
-            "atr_tp_multiplier": 2.8,
+            "atr_sl_multiplier": 1.8,
+            "atr_tp_multiplier": 3.0,
             "trend_threshold": 0.15
         },
         "USDJPY": {
@@ -145,8 +145,8 @@
             "signal_net_threshold": 0.08,
             "min_confidence": 0.3,
             "ranging_confidence": 0.35,
-            "atr_sl_multiplier": 1.8,
-            "atr_tp_multiplier": 2.5,
+            "atr_sl_multiplier": 1.5,
+            "atr_tp_multiplier": 2.8,
             "trend_threshold": 0.15
         },
         "AUDUSD": {

@@ -275,6 +275,15 @@ class AutomaticGoldEngine:
                 return ("AI_CONFIRMED", "SELL",
                         f"IA diz SELL em RANGE, RSI={rsi:.0f}, BB={bb_pos:.2f}")
 
+            # RANGE sem IA: usar MACD + EMA crossover como fallback técnico
+            if ai_direction is None:
+                if ema8 > ema21 and macd_hist > 0 and macd_hist > macd_hist_prev and rsi < 60:
+                    return ("RANGE_BOUNCE", "BUY",
+                            f"RANGE técnico: EMA8>EMA21, MACD crescendo, RSI={rsi:.0f}")
+                if ema8 < ema21 and macd_hist < 0 and macd_hist < macd_hist_prev and rsi > 40:
+                    return ("RANGE_BOUNCE", "SELL",
+                            f"RANGE técnico: EMA8<EMA21, MACD caindo, RSI={rsi:.0f}")
+
         # ── HIGH_VOLATILITY — operar SÓ se tendência é clara ─────────
         if regime == "HIGH_VOLATILITY":
             if ema8 > ema21 > ema55 and ai_direction == "BUY":

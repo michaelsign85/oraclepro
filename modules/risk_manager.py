@@ -465,6 +465,9 @@ class RiskManager:
 
                 # Só move se ACIMA do SL atual e acima da entrada
                 if new_sl > pos.sl and new_sl > pos.price_open:
+                    # Evitar "No changes" — só envia se diferença > point
+                    if round(new_sl, digits) == round(pos.sl, digits):
+                        continue
                     locked_profit = new_sl - pos.price_open
                     self._executor.modify_position(pos.ticket, sl=new_sl, tp=pos.tp)
                     logger.info(
@@ -506,6 +509,9 @@ class RiskManager:
 
                 # Só move se ABAIXO do SL atual e abaixo da entrada
                 if (new_sl < pos.sl or pos.sl == 0) and new_sl < pos.price_open:
+                    # Evitar "No changes" — só envia se diferença > point
+                    if round(new_sl, digits) == round(pos.sl, digits):
+                        continue
                     locked_profit = pos.price_open - new_sl
                     self._executor.modify_position(pos.ticket, sl=new_sl, tp=pos.tp)
                     logger.info(
