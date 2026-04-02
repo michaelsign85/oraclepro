@@ -76,6 +76,20 @@ class DataCollector:
             account_info.server,
             account_info.balance,
         )
+
+        # ── Verificação de AutoTrading ────────────────────────────────
+        terminal_info = mt5.terminal_info()
+        if terminal_info is not None and not terminal_info.trade_allowed:
+            logger.warning(
+                "⚠️  AUTOTRADING DESATIVADO no MT5! O bot NÃO conseguirá abrir ordens. "
+                "Ative o botão AutoTrading (Ctrl+E) no terminal MT5."
+            )
+        if not account_info.trade_allowed:
+            logger.warning(
+                "⚠️  TRADE NÃO PERMITIDO na conta %s! Verifique as permissões da conta.",
+                account_info.login,
+            )
+
         self._connected = True
         return True
 
