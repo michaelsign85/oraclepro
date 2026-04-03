@@ -368,7 +368,9 @@ class AutomaticSyntheticsConfig:
         "Volatility 75 Index", "Volatility 100 Index",
     ])
     active_symbols: List[str] = field(default_factory=lambda: [
-        "Boom 1000 Index", "Crash 1000 Index", "Volatility 75 Index",
+        "Boom 300 Index", "Boom 500 Index", "Boom 1000 Index",
+        "Crash 300 Index", "Crash 500 Index", "Crash 1000 Index",
+        "Volatility 75 Index", "Volatility 100 Index",
     ])
     timeframe: str = "M5"
     maxSpreadPoints: int = 100

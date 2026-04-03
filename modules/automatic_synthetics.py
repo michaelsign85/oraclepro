@@ -1906,11 +1906,13 @@ class AutomaticSyntheticsEngine:
                                     blockReason=f"Dados insuficientes ({len(df)} barras)")
 
         # ── Multi-Timeframe: M15 + H1 confirmam tendência (Boom/Crash) ──
+        # Nota: HTF check feito ANTES do evaluate, então só bloqueia Anti-Spike.
+        # SpikeCatcher intencionalmente vai CONTRA a tendência, então HTF não aplica.
+        htf_blocked = False
         if category in ("boom", "crash"):
             htf_block = self._check_higher_timeframe_trend(symbol, category)
             if htf_block:
-                return SyntheticDecision(allowed=False, symbol=symbol, category=category,
-                                        blockReason=htf_block)
+                htf_blocked = True  # guardar para checar depois do evaluate
 
         # Selecionar estratégia baseada no tipo de símbolo
         if category in ("boom", "crash"):
@@ -1924,6 +1926,11 @@ class AutomaticSyntheticsEngine:
         # Boost de confiança se IA concorda
         if ai_direction and direction and ai_direction == direction:
             confidence = min(confidence + 0.15, 1.0)
+
+        # HTF contra-tendência: só bloqueia Anti-Spike, SpikeCatcher vai CONTRA de propósito
+        if htf_blocked and strategy not in ("SPIKE_CATCH",):
+            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                    blockReason=htf_block)
 
         logger.info(
             "[Synthetics] %s | Cat=%s | Strat=%s | Dir=%s | Conf=%.2f | %s",
@@ -1985,7 +1992,12 @@ class AutomaticSyntheticsEngine:
             spike_risk_for_lot = _compute_spike_risk(candles_since, expected_map.get(idx_num, 80))
 
         # v4: Spread vs ATR check (com ATR agora disponível)
-        if self._check_spread(symbol, atr):
+        # SpikeCatcher tolera spread mais alto (target $3 compensa, volatilidade pré-spike é normal)
+        if strategy == "SPIKE_CATCH":
+            spread_ok = True  # SpikeCatcher ignora spread/ATR (já validou absolutamente)
+        else:
+            spread_ok = not self._check_spread(symbol, atr)
+        if not spread_ok:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason="Spread vs ATR excedeu limites")
 
