@@ -47,6 +47,18 @@ class RiskManager:
 
     # ── Helpers ──────────────────────────────────────────────────────────────
 
+    def _get_symbol_trail_params(self, symbol: str) -> tuple:
+        """Retorna (breakeven_mult, trailing_activation_mult, trail_step_mult) para o símbolo.
+        Usa overrides do symbol_strategy se disponíveis, senão global."""
+        strat = self._settings.get_symbol_strategy(symbol)
+        be = (strat.breakeven_activation_pct if strat and strat.breakeven_activation_pct is not None
+              else self._cfg.breakeven_activation_pct)
+        ta = (strat.trailing_activation_pct if strat and strat.trailing_activation_pct is not None
+              else self._cfg.trailing_stop.activation_pct)
+        ts = (strat.trailing_step_pct if strat and strat.trailing_step_pct is not None
+              else self._cfg.trailing_stop.step_pct)
+        return be, ta, ts
+
     def _get_mt5_timeframe(self):
         """Retorna o timeframe MT5 correspondente à configuração ativa."""
         import MetaTrader5 as mt5
@@ -304,12 +316,12 @@ class RiskManager:
         if not self._cfg.breakeven_enabled:
             return
 
-        activation_mult = self._cfg.breakeven_activation_pct
-
         import MetaTrader5 as mt5
         positions = self._executor.get_open_positions()
 
         for pos in positions:
+            activation_mult, _, _ = self._get_symbol_trail_params(pos.symbol)
+
             info = mt5.symbol_info(pos.symbol)
             tick = mt5.symbol_info_tick(pos.symbol)
             if tick is None or info is None:
@@ -403,17 +415,19 @@ class RiskManager:
         if not enabled:
             return
 
-        activation_mult = (
-            adapted_params.get("trailing_activation", self._cfg.trailing_stop.activation_pct)
-            if adapted_params else self._cfg.trailing_stop.activation_pct
-        )
-        trail_atr_mult = self._cfg.trailing_stop.step_pct
-
         import MetaTrader5 as mt5
         positions = self._executor.get_open_positions()
         tf = self._get_mt5_timeframe()
 
         for pos in positions:
+            # Per-symbol overrides (ou global)
+            _, activation_mult_sym, trail_atr_mult_sym = self._get_symbol_trail_params(pos.symbol)
+            activation_mult = (
+                adapted_params.get("trailing_activation", activation_mult_sym)
+                if adapted_params else activation_mult_sym
+            )
+            trail_atr_mult = trail_atr_mult_sym
+
             info = mt5.symbol_info(pos.symbol)
             tick = mt5.symbol_info_tick(pos.symbol)
             if tick is None or info is None:

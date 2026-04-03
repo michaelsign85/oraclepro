@@ -423,7 +423,7 @@ class TradingEngine:
         adapted = dict(signal.metadata) if signal.metadata else {}
         if symbol.upper() in CRYPTO_SYMBOLS:
             adapted["atr_sl_mult"] = max(adapted.get("atr_sl_mult", 1.2), 2.8)
-            adapted["atr_tp_mult"] = max(adapted.get("atr_tp_mult", 1.6), 4.5)
+            adapted["atr_tp_mult"] = max(adapted.get("atr_tp_mult", 1.6), 3.5)
             logger.debug("[%s] Crypto: usando SL/TP mult ampliado (SL=%.1f× TP=%.1f×)",
                          symbol, adapted["atr_sl_mult"], adapted["atr_tp_mult"])
 

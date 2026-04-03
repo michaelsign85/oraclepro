@@ -112,6 +112,10 @@ class SymbolStrategyConfig:
     atr_sl_multiplier: float        # multiplicador ATR para Stop Loss
     atr_tp_multiplier: float        # multiplicador ATR para Take Profit
     trend_threshold: float          # limiar de força de tendência
+    # ── Per-symbol trailing/breakeven overrides (opcional) ────────────────
+    breakeven_activation_pct: Optional[float] = None   # override do global
+    trailing_activation_pct: Optional[float] = None    # override do global
+    trailing_step_pct: Optional[float] = None          # override do global
 
 
 @dataclass(frozen=True)
@@ -324,7 +328,10 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
     raw_sym_strats = raw.get("symbol_strategies", {})
     for sym, cfg in raw_sym_strats.items():
         try:
-            symbol_strategies[sym.upper()] = SymbolStrategyConfig(**cfg)
+            # Filtrar campos extras que não existem no dataclass
+            valid_fields = {f.name for f in SymbolStrategyConfig.__dataclass_fields__.values()}
+            filtered_cfg = {k: v for k, v in cfg.items() if k in valid_fields}
+            symbol_strategies[sym.upper()] = SymbolStrategyConfig(**filtered_cfg)
         except TypeError as e:
             import warnings
             warnings.warn(f"Configuração inválida para símbolo '{sym}': {e}")
