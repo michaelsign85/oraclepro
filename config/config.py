@@ -311,7 +311,7 @@ class BoomCrashStrategyConfig:
     spike_risk_expected_300: int = 5          # 300 = ~1 spike por vela M5
     spike_risk_expected_500: int = 10         # 500 = ~8-10 velas entre spikes
     spike_risk_expected_1000: int = 20        # 1000 = ~17-20 velas entre spikes
-    spike_risk_max: float = 1.5              # SpikeRisk > 1.5 → bloqueia
+    spike_risk_max: float = 0.8              # SpikeRisk > 0.8 → bloqueia (conservador: bloqueia ANTES do esperado)
     # Exaustão de movimento
     exhaust_lookback: int = 5                 # Soma corpo últimas N velas
     exhaust_atr_mult: float = 5.0             # Soma > N × ATR → esticado

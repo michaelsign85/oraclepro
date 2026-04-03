@@ -407,11 +407,11 @@ def _get_adaptive_risk_percent(base_pct: float, regime: str,
     elif regime == "LOW_ACTIVITY":
         pct *= 0.3               # 30% do risco em mercado morto
 
-    # Spike risk adjustment
-    if spike_risk > 1.0:
+    # Spike risk adjustment (ordem: maior primeiro!)
+    if spike_risk > 1.3:
+        pct *= 0.5               # 50% se muito acima do intervalo esperado
+    elif spike_risk > 1.0:
         pct *= 0.7               # 70% se acima do intervalo esperado
-    elif spike_risk > 1.3:
-        pct *= 0.5               # 50% se muito acima
 
     # Consecutive losses
     if consecutive_losses >= 3:
@@ -885,6 +885,54 @@ class _DriftRidingEngine:
             return ("NO_TRADE", None,
                     f"DR_spike_recente({candles_since}<{min_spike_dist}v)", 0.0)
 
+        # ── FILTROS IGUAIS AO ANTI-SPIKE (v4: DriftRiding era permissivo demais) ──
+
+        # RSI danger zones (mesmo limites Anti-Spike)
+        if rsi > self.strat.rsi_danger_high:
+            return ("NO_TRADE", None,
+                    f"DR_RSI={rsi:.0f}>={self.strat.rsi_danger_high:.0f}⚠️spike", 0.0)
+        if rsi < self.strat.rsi_danger_low:
+            return ("NO_TRADE", None,
+                    f"DR_RSI={rsi:.0f}<={self.strat.rsi_danger_low:.0f}⚠️spike", 0.0)
+
+        # Velas consecutivas contra-drift (spike iminente)
+        price = df["close"].iloc[-1]
+        consec_count, consec_dir = 0, ""
+        closes = df["close"].values
+        if len(closes) >= 2:
+            d = "up" if closes[-1] > closes[-2] else "down"
+            count = 1
+            for i in range(len(closes) - 2, 0, -1):
+                dd = "up" if closes[i] > closes[i - 1] else "down"
+                if dd == d:
+                    count += 1
+                else:
+                    break
+            consec_count, consec_dir = count, d
+        max_consec = self.strat.max_consecutive_same_dir
+        if stype == "boom" and consec_dir == "up" and consec_count >= max_consec:
+            return ("NO_TRADE", None,
+                    f"DR_{consec_count}velas_UP⚠️spike_boom", 0.0)
+        if stype == "crash" and consec_dir == "down" and consec_count >= max_consec:
+            return ("NO_TRADE", None,
+                    f"DR_{consec_count}velas_DOWN⚠️spike_crash", 0.0)
+
+        # EMA distance (preço muito longe = anômalo)
+        ema50_val = df["close"].ewm(span=50, adjust=False).mean().iloc[-1]
+        ema_distance = abs(price - ema50_val) / atr if atr > 0 else 0
+        if ema_distance > self.strat.max_ema_distance_atr:
+            return ("NO_TRADE", None,
+                    f"DR_dist_EMA={ema_distance:.1f}ATR⚠️esticado", 0.0)
+
+        # Spike risk model (CRÍTICO: bloqueia quando spike está overdue)
+        expected_map = {300: self.strat.spike_risk_expected_300,
+                        500: self.strat.spike_risk_expected_500,
+                        1000: self.strat.spike_risk_expected_1000}
+        spike_risk = _compute_spike_risk(candles_since, expected_map.get(idx_number, 80))
+        if spike_risk > self.strat.spike_risk_max:
+            return ("NO_TRADE", None,
+                    f"DR_SpikeRisk={spike_risk:.2f}>{self.strat.spike_risk_max}⚠️", 0.0)
+
         # ── Regime + Exaustão (v4) ──
         regime = _detect_market_regime(
             df, self.strat.adx_period, self.strat.atr_period,
@@ -892,6 +940,8 @@ class _DriftRidingEngine:
         )
         if regime == "LOW_ACTIVITY":
             return ("NO_TRADE", None, f"DR_regime={regime}", 0.0)
+        if regime == "SIDEWAYS":
+            return ("NO_TRADE", None, f"DR_regime={regime}(ADX baixo)", 0.0)
 
         if _is_move_exhausted(df, atr, self.strat.exhaust_lookback, self.strat.exhaust_atr_mult):
             return ("NO_TRADE", None, "DR_movimento_exausto", 0.0)
@@ -1482,6 +1532,19 @@ class AutomaticSyntheticsEngine:
                            symbol, sym_min, hard_max, balance)
             return 0.0
 
+        # --- Camada 5: Cap por $ máximo de perda (MICRO-SCALP) ---
+        # Para Boom/Crash: garante que se o SL do broker for atingido,
+        # a perda NUNCA excede scalp_max_loss_usd ($1.50)
+        if category in ("boom", "crash") and sl_dist > 0:
+            max_loss_usd = self.boom_crash.strat.scalp_max_loss_usd
+            if info.trade_tick_size > 0 and info.trade_tick_value > 0:
+                loss_per_lot = (sl_dist / info.trade_tick_size) * info.trade_tick_value
+                if loss_per_lot > 0:
+                    max_lot_for_loss = max_loss_usd / loss_per_lot
+                    lot_size = min(lot_size, max_lot_for_loss)
+                    logger.info("[Synthetics] %s CAP SCALP: max_lot=%.4f (SL=%.2f, $/lot=%.2f, max$=%.2f)",
+                                symbol, max_lot_for_loss, sl_dist, loss_per_lot, max_loss_usd)
+
         # Primeiro aplica limites, depois floor para volume_step (garante alinhamento)
         lot_size = min(lot_size, hard_max, sym_max)
         lot_size = max(lot_size, sym_min)
@@ -1490,8 +1553,18 @@ class AutomaticSyntheticsEngine:
         # Fix floating point (ex: 0.7700000000000001 → 0.77)
         decimals = max(0, len(str(sym_step).rstrip('0').split('.')[-1])) if '.' in str(sym_step) else 0
         lot_size = round(lot_size, max(decimals, 2))
-        # Se floor empurrou abaixo do mínimo, usa mínimo
+
+        # Se lot floor ficou abaixo do mínimo, verifica se max_loss permite
         if lot_size < sym_min:
+            # Se sym_min causaria perda > 2x scalp_max_loss, BLOQUEIA
+            if category in ("boom", "crash") and sl_dist > 0:
+                scalp_max = self.boom_crash.strat.scalp_max_loss_usd
+                if info.trade_tick_size > 0 and info.trade_tick_value > 0:
+                    loss_at_min = sym_min * (sl_dist / info.trade_tick_size) * info.trade_tick_value
+                    if loss_at_min > scalp_max * 2:
+                        logger.warning("[Synthetics] %s BLOQUEADO: sym_min (%.2f) causaria $%.2f de perda > $%.2f max",
+                                       symbol, sym_min, loss_at_min, scalp_max * 2)
+                        return 0.0
             lot_size = sym_min
 
         logger.info("[Synthetics] %s lote calculado: %.2f (hard_max=%.2f, sym_min=%.2f, sym_step=%.4f, sym_max=%.2f, risk=$%.2f, balance=$%.2f)",
