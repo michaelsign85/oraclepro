@@ -130,6 +130,33 @@ def _compute_base_indicators(df: pd.DataFrame, ema_spans: list, rsi_period: int 
     return result
 
 
+def _compute_stochastic(df: pd.DataFrame, k_period: int = 5,
+                        d_period: int = 3) -> Tuple[float, float]:
+    """
+    Stochastic Oscillator (K, D) — módulo-level para reuso em múltiplos engines.
+    %K = (Close - Low_N) / (High_N - Low_N) × 100 (smoothed)
+    %D = SMA(K, d_period)
+    """
+    if len(df) < k_period + d_period:
+        return (50.0, 50.0)
+
+    close = df["close"]
+    high = df["high"]
+    low = df["low"]
+
+    lowest = low.rolling(k_period).min()
+    highest = high.rolling(k_period).max()
+    range_hl = highest - lowest
+    k_raw = ((close - lowest) / range_hl.replace(0, np.nan)) * 100
+    # Smooth K (slow stochastic)
+    k_smooth = k_raw.rolling(d_period).mean()
+    d_line = k_smooth.rolling(d_period).mean()
+
+    k_val = k_smooth.iloc[-1] if not pd.isna(k_smooth.iloc[-1]) else 50.0
+    d_val = d_line.iloc[-1] if not pd.isna(d_line.iloc[-1]) else 50.0
+    return (k_val, d_val)
+
+
 # ═══════════════════════════ Boom & Crash Strategy ═══════════════════════════
 
 class _AntiSpikeEngine:
@@ -283,6 +310,10 @@ class _AntiSpikeEngine:
         candles_since_spike = self._detect_last_spike(df, atr, stype)
         min_candles = self._get_min_candles_after_spike(symbol)
 
+        # ── Stochastic Oscillator (5, 3, 3) — timing pós-spike ──
+        # Melhor que RSI para timing em drift: detecta momentum turning points
+        stoch_k, stoch_d = _compute_stochastic(df, 5, 3)
+
         # ── Consecutive candles ──
         consec_count, consec_dir = self._count_consecutive_candles(df)
 
@@ -348,6 +379,15 @@ class _AntiSpikeEngine:
             if atr > 0:
                 passes.append("ATR>0")
 
+            # C5: Stochastic confirma momentum SELL (pós-spike, drift retomando)
+            # %K < 80 e %K < %D = momentum caindo = drift DOWN ativo
+            if stoch_k < 80 and stoch_k < stoch_d:
+                passes.append(f"Stoch={stoch_k:.0f}<D={stoch_d:.0f}✓")
+            elif stoch_k < 50:
+                passes.append(f"Stoch={stoch_k:.0f}<50(drift↓)")
+            else:
+                fails.append(f"Stoch={stoch_k:.0f}>D={stoch_d:.0f}(spike_up?)")
+
         elif stype == "crash":
             direction = "BUY"
 
@@ -374,13 +414,21 @@ class _AntiSpikeEngine:
                 passes.append("ATR>0")
 
             # C5: MOMENTUM UP — últimas 3 velas com fechamento subindo
-            # Crash BUY historicamente tem 11% WR, precisa confirmação extra
             if len(df) >= 4:
                 last3 = df["close"].iloc[-3:].values
                 if last3[0] < last3[1] < last3[2]:
                     passes.append("Mom3v↑")
                 else:
                     fails.append("Mom3v_sem_subida")
+
+            # C6: Stochastic confirma momentum BUY (pós-spike, drift retomando)
+            # %K > 20 e %K > %D = momentum subindo = drift UP ativo
+            if stoch_k > 20 and stoch_k > stoch_d:
+                passes.append(f"Stoch={stoch_k:.0f}>D={stoch_d:.0f}✓")
+            elif stoch_k > 50:
+                passes.append(f"Stoch={stoch_k:.0f}>50(drift↑)")
+            else:
+                fails.append(f"Stoch={stoch_k:.0f}<D={stoch_d:.0f}(spike_down?)")
 
         else:
             return ("NO_TRADE", None, f"Tipo desconhecido: {stype}", 0.0)
@@ -389,7 +437,7 @@ class _AntiSpikeEngine:
         total_conditions = len(passes) + len(fails)
         confidence = len(passes) / total_conditions if total_conditions > 0 else 0
 
-        info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR"
+        info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
 
         if fails:
             reason = f"FAIL({stype}→{direction}): {', '.join(fails)} | OK: {', '.join(passes)} | {info_str}"
@@ -482,6 +530,9 @@ class _DriftRidingEngine:
         if atr <= 0 or pd.isna(atr):
             return ("NO_TRADE", None, "ATR inválido", 0.0)
 
+        # Stochastic (5,3,3) — reusa função módulo-level
+        stoch_k, stoch_d = _compute_stochastic(df, 5, 3)
+
         spike_found, candles_since = self._detect_recent_spike(df, atr, stype)
 
         # ── BLOQUEIO por spike recente (mesma regra Anti-Spike: 15-25 por índice) ──
@@ -537,6 +588,13 @@ class _DriftRidingEngine:
             if rsi < 8:
                 confidence -= 0.15
                 reasons.append("RSI<8⚠️spike")
+            # Stochastic: %K < %D = momentum caindo = drift DOWN ativo
+            if stoch_k < 80 and stoch_k < stoch_d:
+                confidence += 0.15
+                reasons.append(f"Stoch={stoch_k:.0f}<D={stoch_d:.0f}✓")
+            elif stoch_k > 80:
+                confidence -= 0.10
+                reasons.append(f"Stoch={stoch_k:.0f}>80⚠️")
 
         elif stype == "crash":
             direction = "BUY"
@@ -575,6 +633,13 @@ class _DriftRidingEngine:
             if rsi > 92:
                 confidence -= 0.15
                 reasons.append("RSI>92⚠️spike")
+            # Stochastic: %K > %D = momentum subindo = drift UP ativo
+            if stoch_k > 20 and stoch_k > stoch_d:
+                confidence += 0.15
+                reasons.append(f"Stoch={stoch_k:.0f}>D={stoch_d:.0f}✓")
+            elif stoch_k < 20:
+                confidence -= 0.10
+                reasons.append(f"Stoch={stoch_k:.0f}<20⚠️")
             # Momentum extra: últimas 3 velas subindo (Crash BUY precisa confirmação)
             if len(df) >= 4:
                 last3 = df["close"].iloc[-3:].values
@@ -585,7 +650,7 @@ class _DriftRidingEngine:
             return ("NO_TRADE", None, f"Tipo desconhecido: {stype}", 0.0)
 
         reason_str = ", ".join(reasons) if reasons else "sem sinais"
-        full_reason = f"DRIFT_RIDE({stype.upper()}→{direction}): {reason_str}"
+        full_reason = f"DRIFT_RIDE({stype.upper()}→{direction}): {reason_str} | Stoch={stoch_k:.0f}/{stoch_d:.0f}"
 
         if confidence >= self._MIN_CONFIDENCE:
             return ("DRIFT_RIDE", direction, full_reason, confidence)
@@ -671,6 +736,9 @@ class VolatilityEngine:
         """
         Avalia um símbolo Volatility.
         Retorna: (strategy_name, direction, reason, confidence)
+
+        v3.1: RSI extremo bloqueia mean-reversion (momentum > reversão).
+              Favorece trend-following quando Vol está em tendência forte.
         """
         if len(df) < 60:
             return ("NO_TRADE", None, "Dados insuficientes para Volatility", 0.0)
@@ -693,27 +761,32 @@ class VolatilityEngine:
         mr_buy_score = 0.0
         mr_sell_score = 0.0
 
-        # RSI extremos
-        if rsi < self.strat.rsi_oversold:
-            mr_buy_score += 0.50
-        elif rsi < 35:
-            mr_buy_score += 0.25
+        # BLOQUEIO: RSI EXTREMO = momentum forte, NÃO é reversão
+        # Vol indices com RSI < 15 ou > 85 = tendência violenta, mean reversion é suicídio
+        rsi_extreme = rsi < 15 or rsi > 85
 
-        if rsi > self.strat.rsi_overbought:
-            mr_sell_score += 0.50
-        elif rsi > 65:
-            mr_sell_score += 0.25
+        if not rsi_extreme:
+            # RSI moderadamente oversold/overbought
+            if rsi < self.strat.rsi_oversold:
+                mr_buy_score += 0.50
+            elif rsi < 35:
+                mr_buy_score += 0.25
 
-        # Bollinger Bands
-        if bb_pos < 0.10:
-            mr_buy_score += 0.50
-        elif bb_pos < 0.25:
-            mr_buy_score += 0.25
+            if rsi > self.strat.rsi_overbought:
+                mr_sell_score += 0.50
+            elif rsi > 65:
+                mr_sell_score += 0.25
 
-        if bb_pos > 0.90:
-            mr_sell_score += 0.50
-        elif bb_pos > 0.75:
-            mr_sell_score += 0.25
+            # Bollinger Bands
+            if bb_pos < 0.10:
+                mr_buy_score += 0.50
+            elif bb_pos < 0.25:
+                mr_buy_score += 0.25
+
+            if bb_pos > 0.90:
+                mr_sell_score += 0.50
+            elif bb_pos > 0.75:
+                mr_sell_score += 0.25
 
         # ── Score Momentum ──────────────────────────────────────────────
         mom_buy_score = 0.0
@@ -761,6 +834,16 @@ class VolatilityEngine:
         else:
             regime = "RANGE"
 
+        # ── FILTRO DE CONFLIITO: Mean-Reversion CONTRA tendência forte ──
+        # Se EMAs mostram tendência forte mas MR quer ir contra → bloqueia MR
+        # Ex: TREND_DOWN mas MR diz BUY = catching falling knife
+        if regime == "TREND_DOWN" and mr_buy_score > 0 and mom_sell_score > mom_buy_score:
+            mr_buy_score = 0.0  # anula mean-reversion contra tendência
+            buy_score = mom_buy_score * mom_weight  # recalcular
+        if regime == "TREND_UP" and mr_sell_score > 0 and mom_buy_score > mom_sell_score:
+            mr_sell_score = 0.0
+            sell_score = mom_sell_score * mom_weight
+
         # Determinar estratégia dominante
         if buy_score >= 0.35 and buy_score > sell_score + 0.05:
             if mr_buy_score > mom_buy_score:
@@ -771,6 +854,8 @@ class VolatilityEngine:
                 f"VOL {strategy}: MR={mr_buy_score:.2f}×{mr_weight}, "
                 f"MOM={mom_buy_score:.2f}×{mom_weight}, RSI={rsi:.0f}, BB={bb_pos:.2f}"
             )
+            if rsi_extreme:
+                reason += f" [RSI_extreme={rsi:.0f}→MR_blocked]"
             return (strategy, "BUY", reason, buy_score)
 
         if sell_score >= 0.35 and sell_score > buy_score + 0.05:
@@ -782,10 +867,15 @@ class VolatilityEngine:
                 f"VOL {strategy}: MR={mr_sell_score:.2f}×{mr_weight}, "
                 f"MOM={mom_sell_score:.2f}×{mom_weight}, RSI={rsi:.0f}, BB={bb_pos:.2f}"
             )
+            if rsi_extreme:
+                reason += f" [RSI_extreme={rsi:.0f}→MR_blocked]"
             return (strategy, "SELL", reason, sell_score)
 
+        extra = ""
+        if rsi_extreme:
+            extra = f" [RSI_extreme={rsi:.0f}→MR_blocked]"
         return ("NO_TRADE", None,
-                f"Vol sem confluência: BUY={buy_score:.2f} SELL={sell_score:.2f} RSI={rsi:.0f}", 0.0)
+                f"Vol sem confluência: BUY={buy_score:.2f} SELL={sell_score:.2f} RSI={rsi:.0f}{extra}", 0.0)
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float) -> Tuple[float, float]:
         """SL/TP para Volatility com trailing agressivo disponível."""
@@ -887,8 +977,8 @@ class AutomaticSyntheticsEngine:
             # Boom/Crash: 1.0 lote por $10K de saldo
             hard_max = max(0.20, (balance / 10000.0) * 1.0)
         elif category == "volatility":
-            # Volatility: 0.50 lote por $10K de saldo
-            hard_max = max(0.10, (balance / 10000.0) * 0.50)
+            # Volatility: 0.25 lote por $10K — Vol 75 com 0.38 causava -$66/trade
+            hard_max = max(0.10, (balance / 10000.0) * 0.25)
         else:
             hard_max = max(0.10, (balance / 10000.0) * 0.30)
 

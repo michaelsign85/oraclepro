@@ -300,10 +300,10 @@ class VolatilityStrategyConfig:
     rsi_overbought: float = 75.0
     bb_period: int = 20
     bb_std: int = 2
-    mean_reversion_weight: float = 0.6
-    momentum_weight: float = 0.4
-    atr_sl_multiplier: float = 1.5
-    atr_tp_multiplier: float = 2.5
+    mean_reversion_weight: float = 0.4        # reduzido: Vol trenda forte, MR é perigoso
+    momentum_weight: float = 0.6              # favorece trend-following
+    atr_sl_multiplier: float = 1.0            # apertado: 1.0× ATR (era 1.5)
+    atr_tp_multiplier: float = 2.0            # TP = ATR × 2.0 (era 2.5)
     trailing_aggressive: bool = True
 
 
