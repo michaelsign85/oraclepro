@@ -457,7 +457,11 @@
             "Volatility 75 Index",
             "Volatility 100 Index"
         ],
-        "active_symbols": ["Boom 1000 Index", "Crash 1000 Index", "Volatility 75 Index"],
+        "active_symbols": [
+            "Boom 1000 Index",
+            "Crash 1000 Index",
+            "Volatility 75 Index"
+        ],
         "timeframe": "M5",
         "maxSpreadPoints": 100,
         "riskPerTradePct": 0.5,
@@ -478,7 +482,11 @@
         "maxLot": 5.0,
         "boom_crash_strategy": {
             "spike_direction_only": true,
-            "ema_spans": [5, 13, 34],
+            "ema_spans": [
+                5,
+                13,
+                34
+            ],
             "rsi_period": 7,
             "rsi_entry_threshold": 40,
             "tick_volume_surge_multiplier": 1.5,
@@ -489,7 +497,11 @@
             "grid_spacing_atr": 0.5
         },
         "volatility_strategy": {
-            "ema_spans": [8, 21, 55],
+            "ema_spans": [
+                8,
+                21,
+                55
+            ],
             "rsi_period": 7,
             "rsi_oversold": 25,
             "rsi_overbought": 75,

@@ -401,14 +401,22 @@ class _AntiSpikeEngine:
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
                         df: pd.DataFrame = None) -> Tuple[float, float]:
-        """SL = ATR × 1.5 | TP = ATR × 2"""
-        sl_dist = atr * self.strat.atr_sl_multiplier
+        """
+        Boom/Crash: SEM SL fixo (spike é temporário, drift recupera).
+        SL=0 para o broker (sem stop loss).
+        TP = ATR × 2 como alvo.
+        Retorna também sl_dist_for_lot = ATR × 3 (apenas para cálculo de lote).
+        """
         tp_dist = atr * self.strat.atr_tp_multiplier
 
         if direction == "SELL":
-            return (price + sl_dist, price - tp_dist)
+            return (0.0, price - tp_dist)  # SL=0 = sem stop loss
         else:
-            return (price - sl_dist, price + tp_dist)
+            return (0.0, price + tp_dist)  # SL=0 = sem stop loss
+
+    def sl_dist_for_lot(self, atr: float) -> float:
+        """Distância fictícia de SL apenas para cálculo de lote (ATR × 3)."""
+        return atr * 3.0
 
 
 # ═══════════════════════════ Drift Riding (Fallback) ════════════════════════
@@ -929,6 +937,135 @@ class AutomaticSyntheticsEngine:
 
         return lot_size
 
+    # ── Multi-Timeframe ──────────────────────────────────────────────────────
+
+    def _check_higher_timeframe_trend(self, symbol: str, category: str) -> Optional[str]:
+        """
+        Verifica tendência em M15 e H1 para Boom/Crash.
+        Boom SELL precisa: M15 + H1 com tendência de BAIXA (ou neutra)
+        Crash BUY precisa: M15 + H1 com tendência de ALTA (ou neutra)
+
+        Retorna motivo de bloqueio ou None se OK.
+        """
+        try:
+            # M15: 50 barras (~12h)
+            df_m15 = self.dc.fetch_ohlcv(symbol, "M15", bars=60)
+            # H1: 50 barras (~2 dias)
+            df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=50)
+        except Exception as exc:
+            logger.debug("[MTF] %s falha ao buscar HTF: %s", symbol, exc)
+            return None  # Se falhar, não bloqueia (permite trade)
+
+        blocks = []
+
+        for tf_label, df_htf in [("M15", df_m15), ("H1", df_h1)]:
+            if df_htf.empty or len(df_htf) < 25:
+                continue
+            close = df_htf["close"]
+            ema20 = close.ewm(span=20, adjust=False).mean().iloc[-1]
+            ema50 = close.ewm(span=50, adjust=False).mean().iloc[-1]
+            price = close.iloc[-1]
+
+            if category == "boom":
+                # Boom SELL: precisa tendência DOWN ou neutra em HTF
+                # Se HTF mostra tendência UP clara = spike provável → bloqueia
+                if ema20 > ema50 and price > ema20:
+                    blocks.append(f"{tf_label}:UP(EMA20>50,P>EMA20)")
+            elif category == "crash":
+                # Crash BUY: precisa tendência UP ou neutra em HTF
+                # Se HTF mostra tendência DOWN clara = spike provável → bloqueia
+                if ema20 < ema50 and price < ema20:
+                    blocks.append(f"{tf_label}:DOWN(EMA20<50,P<EMA20)")
+
+        if blocks:
+            return f"HTF_CONTRA_TREND: {', '.join(blocks)}"
+        return None
+
+    # ── Spike Recovery Analysis ──────────────────────────────────────────────
+
+    def analyze_spike_recovery(self, symbol: str, pos_direction: str) -> Tuple[bool, str]:
+        """
+        Analisa se uma posição Boom/Crash em drawdown deve ser mantida.
+        Chamada pelo monitor quando detecta spike contra a posição.
+
+        Verifica:
+        1. Tendência M15/H1 ainda favorável (drift vai continuar)
+        2. RSI não em zona extrema de reversão
+        3. EMA5 vs EMA13 no M5 (drift micro ainda ativo)
+
+        Retorna (manter: bool, motivo: str)
+        """
+        category = _classify_synthetic(symbol)
+        keep_reasons = []
+        close_reasons = []
+
+        try:
+            df_m5 = self.dc.fetch_ohlcv(symbol, "M5", bars=100)
+            df_m15 = self.dc.fetch_ohlcv(symbol, "M15", bars=60)
+        except Exception:
+            return (True, "Dados indisponíveis — manter por segurança")
+
+        # 1. Tendência M15 favorável?
+        if not df_m15.empty and len(df_m15) >= 25:
+            close_m15 = df_m15["close"]
+            ema20_m15 = close_m15.ewm(span=20, adjust=False).mean().iloc[-1]
+            ema50_m15 = close_m15.ewm(span=50, adjust=False).mean().iloc[-1]
+
+            if category == "boom" and pos_direction == "SELL":
+                if ema20_m15 < ema50_m15:
+                    keep_reasons.append("M15:tendência_DOWN")
+                else:
+                    close_reasons.append("M15:tendência_UP⚠️")
+            elif category == "crash" and pos_direction == "BUY":
+                if ema20_m15 > ema50_m15:
+                    keep_reasons.append("M15:tendência_UP")
+                else:
+                    close_reasons.append("M15:tendência_DOWN⚠️")
+
+        # 2. RSI M5 não extremo (reversão confirmada)
+        if not df_m5.empty and len(df_m5) >= 20:
+            close_m5 = df_m5["close"]
+            delta = close_m5.diff()
+            gain = delta.where(delta > 0, 0.0).rolling(14).mean()
+            loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
+            rs = gain / loss.replace(0, np.nan)
+            rsi = 100 - (100 / (1 + rs))
+            rsi_val = rsi.iloc[-1] if not pd.isna(rsi.iloc[-1]) else 50.0
+
+            if category == "boom":
+                # Boom SELL: RSI alto = spike UP acabou de ocorrer → vai reverter DOWN
+                if rsi_val > 60:
+                    keep_reasons.append(f"RSI={rsi_val:.0f}>60(pós-spike,reverterá)")
+                elif rsi_val < 15:
+                    close_reasons.append(f"RSI={rsi_val:.0f}<15(drift esgotado)")
+                else:
+                    keep_reasons.append(f"RSI={rsi_val:.0f}ok")
+            elif category == "crash":
+                # Crash BUY: RSI baixo = spike DOWN acabou → vai reverter UP
+                if rsi_val < 40:
+                    keep_reasons.append(f"RSI={rsi_val:.0f}<40(pós-spike,reverterá)")
+                elif rsi_val > 85:
+                    close_reasons.append(f"RSI={rsi_val:.0f}>85(drift esgotado)")
+                else:
+                    keep_reasons.append(f"RSI={rsi_val:.0f}ok")
+
+            # 3. EMA5 vs EMA13 micro-drift
+            ema5 = close_m5.ewm(span=5, adjust=False).mean().iloc[-1]
+            ema13 = close_m5.ewm(span=13, adjust=False).mean().iloc[-1]
+            if category == "boom" and ema5 < ema13:
+                keep_reasons.append("EMA5<13(drift↓ativo)")
+            elif category == "crash" and ema5 > ema13:
+                keep_reasons.append("EMA5>13(drift↑ativo)")
+            elif category == "boom" and ema5 > ema13:
+                close_reasons.append("EMA5>13(drift↓quebrou)")
+            elif category == "crash" and ema5 < ema13:
+                close_reasons.append("EMA5<13(drift↑quebrou)")
+
+        # Decisão: manter se mais razões para keep ou empate (confiança no drift)
+        should_keep = len(keep_reasons) >= len(close_reasons)
+        all_reasons = f"KEEP:{','.join(keep_reasons or ['nenhum'])} | CLOSE:{','.join(close_reasons or ['nenhum'])}"
+        return (should_keep, all_reasons)
+
     # ── Decisão Principal ────────────────────────────────────────────────────
 
     def generate_decision(self, symbol: str,
@@ -969,6 +1106,13 @@ class AutomaticSyntheticsEngine:
         if df.empty or len(df) < 60:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason=f"Dados insuficientes ({len(df)} barras)")
+
+        # ── Multi-Timeframe: M15 + H1 confirmam tendência (Boom/Crash) ──
+        if category in ("boom", "crash"):
+            htf_block = self._check_higher_timeframe_trend(symbol, category)
+            if htf_block:
+                return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                        blockReason=htf_block)
 
         # Selecionar estratégia baseada no tipo de símbolo
         if category in ("boom", "crash"):
@@ -1023,10 +1167,11 @@ class AutomaticSyntheticsEngine:
 
         if category in ("boom", "crash"):
             sl, tp = self.boom_crash.calculate_sl_tp(direction, price, atr)
+            # Boom/Crash: sem SL fixo, usar distância fictícia para cálculo de lote
+            sl_dist = self.boom_crash.sl_dist_for_lot(atr)
         else:
             sl, tp = self.volatility.calculate_sl_tp(direction, price, atr)
-
-        sl_dist = abs(price - sl)
+            sl_dist = abs(price - sl)
 
         # Lote dinâmico
         lot = self._calculate_lot(symbol, sl_dist)

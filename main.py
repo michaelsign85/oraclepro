@@ -746,17 +746,18 @@ class TradingEngine:
         """
         Monitora TODAS as posições sintéticas (Boom/Crash + Volatility).
 
-        Boom/Crash (Anti-Spike Trend Continuation — M5):
-        - Proteção contra spike contrário (perda > 1 ATR)
+        Boom/Crash (SEM SL fixo — drift recupera spikes):
+        - Spike Recovery: IA analisa se drift está intacto (manter) ou quebrou (fechar)
+        - Catastrófico: perda > 5× ATR → saída forçada
         - Trailing baseado em pico de lucro
         - Breakeven após 2 velas M5 (10min) em lucro
         - Alvo: 5 velas M5 (25min) com lucro
-        - Máximo: 10 velas M5 (50min) forçar saída
-        - Move SL para proteger lucro
+        - Máximo: 15 velas M5 (75min) forçar saída
+        - Move SL para proteger lucro quando em positivo
 
         Volatility:
-        - Breakeven agressivo (após 0.3% de lucro em pontos)
-        - Trailing progressivo (move SL a cada 0.1% de ganho)
+        - Breakeven agressivo (após 0.1% de lucro em pontos)
+        - Trailing progressivo (3 faixas: 40%/60%/75%)
         """
         import MetaTrader5 as mt5
 
@@ -770,7 +771,6 @@ class TradingEngine:
         M5_SECS = 300           # 1 vela M5
         BE_TIME = M5_SECS * 2   # Breakeven após 2 velas (10min)
         TARGET_TIME = M5_SECS * 5   # Alvo: 5 velas (25min)
-        MAX_TIME = M5_SECS * 10     # Máximo: 10 velas (50min)
 
         for pos in positions:
             try:
@@ -813,17 +813,46 @@ class TradingEngine:
                 current_peak = max(prev_peak, current_pnl_pts)
                 setattr(self, peak_key, current_peak)
 
-                # ═══ BOOM/CRASH: Anti-Spike Trend Continuation (M5) ═══
+                # ═══ BOOM/CRASH: Anti-Spike Trend Continuation (SEM SL fixo) ═══
                 if is_boom_crash:
-                    # Regra 1: SPIKE EXIT — perda rápida > 1 ATR
+                    # Regra 1: SPIKE RECOVERY — perda > 1 ATR → analisa se drift recupera
+                    # Spikes são temporários; drift constante => maioria recupera
                     if current_pnl_pts < -atr_proxy:
-                        logger.warning(
-                            "[%s] SPIKE EXIT #%d: Perda %.2f pts > ATR (%.2f). Profit=$%.2f",
-                            pos.symbol, pos.ticket, abs(current_pnl_pts), atr_proxy, pos.profit
-                        )
-                        self.executor.close_position(pos.ticket)
-                        self._cleanup_peak(peak_key, pos.symbol)
-                        continue
+                        # Catastrófico: perda > 5× ATR → saída forçada (evento anormal)
+                        if current_pnl_pts < -atr_proxy * 5:
+                            logger.warning(
+                                "[%s] CATASTROPHIC EXIT #%d: Perda %.2f pts > 5×ATR (%.2f). Profit=$%.2f",
+                                pos.symbol, pos.ticket, abs(current_pnl_pts), atr_proxy * 5, pos.profit
+                            )
+                            self.executor.close_position(pos.ticket)
+                            self._cleanup_peak(peak_key, pos.symbol)
+                            continue
+
+                        # Spike normal: analisar se drift está intacto
+                        spike_key = f"_spike_analyzed_{pos.ticket}"
+                        last_analysis = getattr(self, spike_key, 0)
+                        # Re-analisa a cada 60s durante spike (não spam)
+                        if time.time() - last_analysis > 60:
+                            setattr(self, spike_key, time.time())
+                            pos_dir = "BUY" if is_buy else "SELL"
+                            should_keep, reason = self.auto_synth_engine.analyze_spike_recovery(
+                                pos.symbol, pos_dir
+                            )
+                            if should_keep:
+                                logger.info(
+                                    "[%s] SPIKE HOLD #%d: Perda=%.2f pts, MANTENDO — %s",
+                                    pos.symbol, pos.ticket, abs(current_pnl_pts), reason
+                                )
+                            else:
+                                logger.warning(
+                                    "[%s] SPIKE CLOSE #%d: Perda=%.2f pts, DRIFT QUEBRADO — %s. Profit=$%.2f",
+                                    pos.symbol, pos.ticket, abs(current_pnl_pts), reason, pos.profit
+                                )
+                                self.executor.close_position(pos.ticket)
+                                self._cleanup_peak(peak_key, pos.symbol)
+                                if hasattr(self, spike_key):
+                                    delattr(self, spike_key)
+                                continue
 
                     # Regra 2: TRAILING — lucro > 0.5 ATR e perde 40% do pico
                     if current_peak > atr_proxy * 0.5 and current_pnl_pts < current_peak * 0.6:
@@ -835,7 +864,7 @@ class TradingEngine:
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 3: BREAKEVEN — após 2 velas M5 (10min) em lucro, move SL para entrada
+                    # Regra 3: BREAKEVEN — após 2 velas M5 (10min) em lucro, seta SL de proteção
                     if age_seconds >= BE_TIME and current_pnl_pts > 0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts, min_dist, digits, is_buy)
 
@@ -849,8 +878,8 @@ class TradingEngine:
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 5: MAX TIME — 10+ velas M5 (50min) fecha independente
-                    if age_seconds >= MAX_TIME:
+                    # Regra 5: MAX TIME — 15+ velas M5 (75min) → fecha (ampliado para recovery)
+                    if age_seconds >= M5_SECS * 15:
                         logger.warning(
                             "[%s] TIME MAX #%d: %.0fs (%.0f velas M5), Profit=$%.2f — fechando.",
                             pos.symbol, pos.ticket, age_seconds, age_seconds / M5_SECS, pos.profit
@@ -859,7 +888,7 @@ class TradingEngine:
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 6: MOVER SL para proteger lucro Boom/Crash (qualquer momento)
+                    # Regra 6: MOVER SL para proteger lucro (quando em lucro)
                     if current_pnl_pts > atr_proxy * 0.5:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts, min_dist, digits, is_buy)
 
