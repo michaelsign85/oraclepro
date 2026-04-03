@@ -299,10 +299,17 @@ class BoomCrashStrategyConfig:
     adx_period: int = 14
     adx_sideways: float = 18.0               # ADX < 18 = SIDEWAYS
     adx_strong_trend: float = 30.0           # ADX >= 30 = STRONG TREND
-    # Spike risk model (intervalo esperado entre spikes)
-    spike_risk_expected_300: int = 50         # 300 = spikes mais frequentes
-    spike_risk_expected_500: int = 80         # 500 = intermediário
-    spike_risk_expected_1000: int = 120       # 1000 = spikes mais espaçados
+    # Spike detection multiplier por índice (mult × ATR para considerar spike)
+    # 300: spikes a cada ~1 vela M5, ATR já incorpora → mult menor
+    # 500: spikes a cada ~8 velas M5 → mult médio
+    # 1000: spikes a cada ~17 velas M5 → mult maior
+    spike_detect_mult_300: float = 1.5
+    spike_detect_mult_500: float = 2.0
+    spike_detect_mult_1000: float = 2.5
+    # Spike risk model (intervalo esperado entre spikes em velas M5)
+    spike_risk_expected_300: int = 5          # 300 = ~1 spike por vela M5
+    spike_risk_expected_500: int = 10         # 500 = ~8-10 velas entre spikes
+    spike_risk_expected_1000: int = 20        # 1000 = ~17-20 velas entre spikes
     spike_risk_max: float = 1.5              # SpikeRisk > 1.5 → bloqueia
     # Exaustão de movimento
     exhaust_lookback: int = 5                 # Soma corpo últimas N velas

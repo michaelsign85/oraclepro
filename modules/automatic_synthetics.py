@@ -206,7 +206,8 @@ def _detect_last_spike_enhanced(df: pd.DataFrame, atr: float,
 
 
 def _get_max_recent_spike_magnitude(df: pd.DataFrame, atr: float,
-                                    stype: str, lookback: int = 50) -> float:
+                                    stype: str, lookback: int = 50,
+                                    mult: float = 3.0) -> float:
     """
     Retorna a magnitude (em pontos) do maior spike recente.
     Usado para calcular hard SL = max(ATR×mult, spike×1.2).
@@ -215,7 +216,7 @@ def _get_max_recent_spike_magnitude(df: pd.DataFrame, atr: float,
     n = min(lookback, len(df))
     for i in range(len(df) - n, len(df)):
         candle = df.iloc[i]
-        if _is_spike_candle(candle, atr):
+        if _is_spike_candle(candle, atr, mult):
             mag = candle["high"] - candle["low"]
             if stype == "boom" and candle["close"] > candle["open"]:
                 max_mag = max(max_mag, mag)
@@ -490,12 +491,28 @@ class _AntiSpikeEngine:
             return self.strat.risk_pct_500
         return self.strat.risk_pct_1000
 
-    def _detect_last_spike(self, df: pd.DataFrame, atr: float, stype: str) -> int:
+    def _get_spike_detect_mult(self, symbol: str) -> float:
+        """Retorna multiplicador de detecção de spike por índice.
+        300: 1.5 (spikes frequentes, ATR já incorpora)
+        500: 2.0 (spikes médios)
+        1000: 2.5 (spikes grandes e espaçados)
+        """
+        idx = self._get_index_number(symbol)
+        if idx == 300:
+            return self.strat.spike_detect_mult_300
+        elif idx == 500:
+            return self.strat.spike_detect_mult_500
+        return self.strat.spike_detect_mult_1000
+
+    def _detect_last_spike(self, df: pd.DataFrame, atr: float, stype: str,
+                           symbol: str = "") -> int:
         """
         Conta velas desde o último spike (v4: detecção por corpo + wick + range).
+        Usa mult por índice para calibrar sensibilidade.
         Retorna candles_since_spike (999 se nenhum encontrado).
         """
-        return _detect_last_spike_enhanced(df, atr, stype, self.strat.spike_candle_atr_mult)
+        mult = self._get_spike_detect_mult(symbol) if symbol else self.strat.spike_candle_atr_mult
+        return _detect_last_spike_enhanced(df, atr, stype, mult)
 
     def _count_consecutive_candles(self, df: pd.DataFrame) -> Tuple[int, str]:
         """
@@ -588,7 +605,7 @@ class _AntiSpikeEngine:
             rsi_danger_low, rsi_danger_high = 30.0, 92.0  # <30 = pós-spike DOWN, >92 = extremo
 
         # ── Spike distance ──
-        candles_since_spike = self._detect_last_spike(df, atr, stype)
+        candles_since_spike = self._detect_last_spike(df, atr, stype, symbol)
         min_candles = self._get_min_candles_after_spike(symbol)
 
         # ── Stochastic Oscillator (5, 3, 3) — timing pós-spike ──
@@ -748,7 +765,7 @@ class _AntiSpikeEngine:
         return ("ANTI_SPIKE_TREND", direction, reason, confidence)
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
-                        df: pd.DataFrame = None) -> Tuple[float, float]:
+                        df: pd.DataFrame = None, symbol: str = "") -> Tuple[float, float]:
         """
         Boom/Crash: Hard SL REAL no broker (v4) + TP dinâmico por regime.
         Hard SL = max(ATR × 3.5, maior_spike_recente × 1.2).
@@ -771,7 +788,8 @@ class _AntiSpikeEngine:
         sl_spike = 0.0
         if df is not None:
             stype = "boom" if direction == "SELL" else "crash"
-            spike_mag = _get_max_recent_spike_magnitude(df, atr, stype, lookback=50)
+            spike_mult = self._get_spike_detect_mult(symbol) if symbol else self.strat.spike_candle_atr_mult
+            spike_mag = _get_max_recent_spike_magnitude(df, atr, stype, lookback=50, mult=spike_mult)
             if spike_mag > 0:
                 sl_spike = spike_mag * self.strat.hard_sl_spike_mult
 
@@ -812,9 +830,12 @@ class _DriftRidingEngine:
                 return n
         return 1000
 
-    def _detect_recent_spike(self, df: pd.DataFrame, atr: float, stype: str) -> Tuple[bool, int]:
+    def _detect_recent_spike(self, df: pd.DataFrame, atr: float, stype: str,
+                             symbol: str = "") -> Tuple[bool, int]:
         """Detecta spike recente usando detecção melhorada (v4: corpo+wick+range)."""
-        candles_since = _detect_last_spike_enhanced(df, atr, stype, self.strat.spike_candle_atr_mult)
+        # Usar mult por índice via _anti_spike helper
+        mult = self._anti_spike._get_spike_detect_mult(symbol) if symbol else self.strat.spike_candle_atr_mult
+        candles_since = _detect_last_spike_enhanced(df, atr, stype, mult)
         return (candles_since < 999, candles_since)
 
     def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
@@ -841,7 +862,7 @@ class _DriftRidingEngine:
         # Stochastic (5,3,3) — reusa função módulo-level
         stoch_k, stoch_d = _compute_stochastic(df, 5, 3)
 
-        spike_found, candles_since = self._detect_recent_spike(df, atr, stype)
+        spike_found, candles_since = self._detect_recent_spike(df, atr, stype, symbol)
 
         # ── BLOQUEIO por spike recente (mesma regra Anti-Spike: 15-25 por índice) ──
         idx_number = self._get_index_number(symbol)
@@ -1036,9 +1057,9 @@ class BoomCrashEngine:
         return ("NO_TRADE", None, combined, max(conf, conf2))
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
-                        df: pd.DataFrame = None) -> Tuple[float, float]:
+                        df: pd.DataFrame = None, symbol: str = "") -> Tuple[float, float]:
         """SL/TP delegado para Anti-Spike (mesmos parâmetros para ambas)."""
-        return self._anti_spike.calculate_sl_tp(direction, price, atr, df)
+        return self._anti_spike.calculate_sl_tp(direction, price, atr, df, symbol)
 
     def sl_dist_for_lot(self, atr: float) -> float:
         """Distância fictícia de SL para cálculo de lote (delegado)."""
@@ -1700,7 +1721,7 @@ class AutomaticSyntheticsEngine:
         price = tick.ask if direction == "BUY" else tick.bid
 
         if category in ("boom", "crash"):
-            sl, tp = self.boom_crash.calculate_sl_tp(direction, price, atr, df)
+            sl, tp = self.boom_crash.calculate_sl_tp(direction, price, atr, df, symbol)
             sl_dist = self.boom_crash.sl_dist_for_lot(atr)
         else:
             sl, tp = self.volatility.calculate_sl_tp(direction, price, atr, df)
@@ -1711,7 +1732,9 @@ class AutomaticSyntheticsEngine:
         spike_risk_for_lot = 0.0
         if category in ("boom", "crash"):
             stype = _classify_synthetic(symbol)
-            candles_since = _detect_last_spike_enhanced(df, atr, stype)
+            # Usar mult por índice para detecção de spike
+            spike_mult = self.boom_crash._anti_spike._get_spike_detect_mult(symbol)
+            candles_since = _detect_last_spike_enhanced(df, atr, stype, spike_mult)
             idx_num = self.boom_crash._anti_spike._get_index_number(symbol)
             expected_map = {300: self.boom_crash.strat.spike_risk_expected_300,
                             500: self.boom_crash.strat.spike_risk_expected_500,
