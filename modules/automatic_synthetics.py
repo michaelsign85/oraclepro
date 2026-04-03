@@ -13,6 +13,7 @@ assume os símbolos sintéticos sem interferir no fluxo principal.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
@@ -529,12 +530,20 @@ class AutomaticSyntheticsEngine:
             lot_size = min(lot_size, margin_lot)
 
         # --- Camada 4: Aplicar todos os limites ---
-        lot_size = round(lot_size / sym_step) * sym_step
+        # Primeiro aplica limites, depois floor para volume_step (garante alinhamento)
         lot_size = min(lot_size, hard_max, sym_max)
         lot_size = max(lot_size, sym_min)
+        # Floor para volume_step (CRÍTICO: broker rejeita se não for múltiplo exato)
+        lot_size = math.floor(lot_size / sym_step) * sym_step
+        # Fix floating point (ex: 0.7700000000000001 → 0.77)
+        decimals = max(0, len(str(sym_step).rstrip('0').split('.')[-1])) if '.' in str(sym_step) else 0
+        lot_size = round(lot_size, max(decimals, 2))
+        # Se floor empurrou abaixo do mínimo, usa mínimo
+        if lot_size < sym_min:
+            lot_size = sym_min
 
-        logger.info("[Synthetics] %s lote calculado: %.2f (hard_max=%.2f, sym_max=%.2f, risk=$%.2f, balance=$%.2f)",
-                    symbol, lot_size, hard_max, sym_max, risk_cash, balance)
+        logger.info("[Synthetics] %s lote calculado: %.2f (hard_max=%.2f, sym_min=%.2f, sym_step=%.4f, sym_max=%.2f, risk=$%.2f, balance=$%.2f)",
+                    symbol, lot_size, hard_max, sym_min, sym_step, sym_max, risk_cash, balance)
 
         return lot_size
 
