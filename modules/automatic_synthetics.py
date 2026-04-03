@@ -1302,12 +1302,16 @@ class AutomaticSyntheticsEngine:
             return True
         # v4: Spread relativo ao ATR (se ATR disponível)
         if atr > 0:
+            is_boom_crash = ("Boom" in symbol or "Crash" in symbol)
+            max_ratio = (self.synth_cfg.spread_atr_max_ratio_boom_crash
+                         if is_boom_crash
+                         else self.synth_cfg.spread_atr_max_ratio)
             acceptable, ratio = _is_spread_acceptable_atr(
-                spread_value, atr, self.synth_cfg.spread_atr_max_ratio
+                spread_value, atr, max_ratio
             )
             if not acceptable:
                 logger.warning("[Synthetics] %s spread/ATR alto: ratio=%.3f > %.2f",
-                               symbol, ratio, self.synth_cfg.spread_atr_max_ratio)
+                               symbol, ratio, max_ratio)
                 return True
         return False
 

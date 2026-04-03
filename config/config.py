@@ -306,7 +306,7 @@ class BoomCrashStrategyConfig:
     spike_risk_max: float = 1.5              # SpikeRisk > 1.5 → bloqueia
     # Exaustão de movimento
     exhaust_lookback: int = 5                 # Soma corpo últimas N velas
-    exhaust_atr_mult: float = 4.0             # Soma > N × ATR → esticado
+    exhaust_atr_mult: float = 5.0             # Soma > N × ATR → esticado
 
 
 @dataclass(frozen=True)
@@ -364,8 +364,9 @@ class AutomaticSyntheticsConfig:
     fixedLot: float = 0.2
     minLot: float = 0.2
     maxLot: float = 5.0
-    # Spread vs ATR filter
-    spread_atr_max_ratio: float = 0.15        # spread <= 15% do ATR
+    # Spread vs ATR filter (Boom/Crash tem spreads maiores, ratio separado)
+    spread_atr_max_ratio: float = 0.15              # Volatility: spread <= 15% ATR
+    spread_atr_max_ratio_boom_crash: float = 0.35   # Boom/Crash: spread <= 35% ATR
     # Equity protection
     equity_drawdown_pause_pct: float = 2.0    # pausa se equity cair >2% em 15min
     equity_drawdown_window_min: int = 15      # janela de tempo em minutos
