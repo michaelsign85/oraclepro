@@ -843,6 +843,9 @@ class TradingEngine:
                                     "[%s] SPIKE HOLD #%d: Perda=%.2f pts, MANTENDO — %s",
                                     pos.symbol, pos.ticket, abs(current_pnl_pts), reason
                                 )
+                                # Reset peak para evitar trailing falso após spike
+                                setattr(self, peak_key, 0.0)
+                                continue  # IA decidiu MANTER → pular trailing/regras
                             else:
                                 logger.warning(
                                     "[%s] SPIKE CLOSE #%d: Perda=%.2f pts, DRIFT QUEBRADO — %s. Profit=$%.2f",
@@ -853,6 +856,9 @@ class TradingEngine:
                                 if hasattr(self, spike_key):
                                     delattr(self, spike_key)
                                 continue
+                        else:
+                            # Dentro do cooldown de 60s — spike já analisado, pular trailing
+                            continue
 
                     # Regra 2: TRAILING — lucro > 0.5 ATR e perde 40% do pico
                     if current_peak > atr_proxy * 0.5 and current_pnl_pts < current_peak * 0.6:
@@ -888,8 +894,8 @@ class TradingEngine:
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 6: MOVER SL para proteger lucro (quando em lucro)
-                    if current_pnl_pts > atr_proxy * 0.5:
+                    # Regra 6: MOVER SL para proteger lucro (quando em lucro, se breakeven não já aplicou)
+                    elif current_pnl_pts > atr_proxy * 0.5:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts, min_dist, digits, is_buy)
 
                 # ═══ VOLATILITY: Trailing ULTRA-AGRESSIVO (5 faixas) ═══
