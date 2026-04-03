@@ -830,11 +830,19 @@ class _DriftRidingEngine:
                 return n
         return 1000
 
+    def _get_spike_detect_mult(self, symbol: str) -> float:
+        """Retorna multiplicador de detecção de spike por índice."""
+        idx = self._get_index_number(symbol)
+        if idx == 300:
+            return self.strat.spike_detect_mult_300
+        elif idx == 500:
+            return self.strat.spike_detect_mult_500
+        return self.strat.spike_detect_mult_1000
+
     def _detect_recent_spike(self, df: pd.DataFrame, atr: float, stype: str,
                              symbol: str = "") -> Tuple[bool, int]:
         """Detecta spike recente usando detecção melhorada (v4: corpo+wick+range)."""
-        # Usar mult por índice via _anti_spike helper
-        mult = self._anti_spike._get_spike_detect_mult(symbol) if symbol else self.strat.spike_candle_atr_mult
+        mult = self._get_spike_detect_mult(symbol) if symbol else self.strat.spike_candle_atr_mult
         candles_since = _detect_last_spike_enhanced(df, atr, stype, mult)
         return (candles_since < 999, candles_since)
 
