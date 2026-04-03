@@ -479,7 +479,7 @@ class _DriftRidingEngine:
 
     _EMA_SPANS = [5, 13, 34]
     _RSI_PERIOD = 7
-    _MIN_CONFIDENCE = 0.40
+    _MIN_CONFIDENCE = 0.50
 
     def __init__(self, settings: Settings) -> None:
         self.cfg = settings.automatic_synthetics
@@ -560,6 +560,10 @@ class _DriftRidingEngine:
             elif ema_fast < ema_mid:
                 confidence += 0.15
                 reasons.append("EMA5<EMA13")
+            # PENALIDADE: EMAs totalmente CONTRA (uptrend = perigoso para SELL Boom)
+            if ema_fast > ema_mid > ema_slow:
+                confidence -= 0.25
+                reasons.append("EMAs↑CONTRA⚠️")
             # RSI zona segura para SELL (15-55 = drift normal)
             if 15 < rsi < 55:
                 confidence += 0.20
@@ -605,6 +609,10 @@ class _DriftRidingEngine:
             elif ema_fast > ema_mid:
                 confidence += 0.15
                 reasons.append("EMA5>EMA13")
+            # PENALIDADE: EMAs totalmente CONTRA (downtrend = perigoso para BUY Crash)
+            if ema_fast < ema_mid < ema_slow:
+                confidence -= 0.25
+                reasons.append("EMAs↓CONTRA⚠️")
             # RSI zona segura para BUY (45-85 = drift normal)
             if 45 < rsi < 85:
                 confidence += 0.20
