@@ -264,7 +264,7 @@ function populateForm(cfg) {
     if (cfg.simulation !== undefined) {
         setChecked("simulation_real_conditions_mode", cfg.simulation.real_conditions_mode);
     }
-    
+
     const symSelect = document.getElementById("trading_symbols");
     const symbols = cfg.trading.symbols || [cfg.trading.symbol || "XAUUSD"];
     // Adiciona símbolos personalizados que não estão no select
@@ -725,10 +725,10 @@ async function checkStatus() {
             btnStop.disabled = false;
             btnStartTrade.disabled = true;
             btnStartTrain.disabled = true;
-            if(btnStopAutoGold) btnStopAutoGold.disabled = false;
-            if(btnStartAutoGold) btnStartAutoGold.disabled = true;
-            if(btnStopSynth) btnStopSynth.disabled = false;
-            if(btnStartSynth) btnStartSynth.disabled = true;
+            if (btnStopAutoGold) btnStopAutoGold.disabled = false;
+            if (btnStartAutoGold) btnStartAutoGold.disabled = true;
+            if (btnStopSynth) btnStopSynth.disabled = false;
+            if (btnStartSynth) btnStartSynth.disabled = true;
 
             if (status.mode === "train") {
                 // Modo treino ativo
@@ -738,7 +738,7 @@ async function checkStatus() {
                 statStatus.style.color = "#f59e0b";
                 btnStartTrade.textContent = "⏳ Aguarde o treino...";
                 btnStartTrain.textContent = "🧠 Treinando...";
-                if(btnStartAutoGold) btnStartAutoGold.innerHTML = "⏳ Aguarde o treino...";
+                if (btnStartAutoGold) btnStartAutoGold.innerHTML = "⏳ Aguarde o treino...";
             } else {
                 // Modo trade ativo
                 text.textContent = "Bot Ativo";
@@ -747,7 +747,7 @@ async function checkStatus() {
                 statStatus.style.color = "";
                 btnStartTrade.textContent = "▶ Iniciar Trading";
                 btnStartTrain.textContent = "🧠 Treinar Modelo";
-                if(btnStartAutoGold) btnStartAutoGold.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polygon points="5,3 19,12 5,21" /></svg> Modo Gold Rodando`;
+                if (btnStartAutoGold) btnStartAutoGold.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polygon points="5,3 19,12 5,21" /></svg> Modo Gold Rodando`;
             }
         } else {
             dot.classList.remove("online");
@@ -760,13 +760,13 @@ async function checkStatus() {
             btnStartTrade.textContent = "▶ Iniciar Trading";
             btnStartTrain.disabled = false;
             btnStartTrain.textContent = "🧠 Treinar Modelo";
-            if(btnStopAutoGold) btnStopAutoGold.disabled = true;
-            if(btnStartAutoGold) {
+            if (btnStopAutoGold) btnStopAutoGold.disabled = true;
+            if (btnStartAutoGold) {
                 btnStartAutoGold.disabled = false;
                 btnStartAutoGold.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polygon points="5,3 19,12 5,21" /></svg> ▶ Iniciar Bot Seguro`;
             }
-            if(btnStopSynth) btnStopSynth.disabled = true;
-            if(btnStartSynth) btnStartSynth.disabled = false;
+            if (btnStopSynth) btnStopSynth.disabled = true;
+            if (btnStartSynth) btnStartSynth.disabled = false;
         }
 
         updateBotStatusPanel(status);
@@ -1144,8 +1144,8 @@ function applySyntheticsPreset() {
     const profile = document.getElementById("synth_riskProfile").value;
     const presets = {
         conservador: { risk: "0.25%", daily: "2%", positions: "2" },
-        moderado:    { risk: "0.5%",  daily: "3%", positions: "3" },
-        agressivo:   { risk: "1.0%",  daily: "5%", positions: "5" },
+        moderado: { risk: "0.5%", daily: "3%", positions: "3" },
+        agressivo: { risk: "1.0%", daily: "5%", positions: "5" },
     };
     const p = presets[profile] || presets.moderado;
     document.getElementById("synth_disp_risk").textContent = p.risk;
@@ -1171,7 +1171,7 @@ function toggleDerivConfig(profile) {
 document.addEventListener("DOMContentLoaded", () => {
     const brokerSelect = document.getElementById("broker_active_profile");
     if (brokerSelect) {
-        brokerSelect.addEventListener("change", function() {
+        brokerSelect.addEventListener("change", function () {
             toggleDerivConfig(this.value);
         });
     }
@@ -1207,19 +1207,24 @@ async function switchBroker() {
 }
 
 async function testBrokerConnection() {
+    const profile = document.getElementById("broker_active_profile").value;
     const statusEl = document.getElementById("brokerStatus");
-    statusEl.textContent = "🔌 Testando conexão...";
+    statusEl.textContent = `🔌 Testando conexão com ${profile}...`;
     statusEl.style.color = "#f59e0b";
 
     try {
-        const resp = await fetch("/api/test-connection", { method: "POST" });
+        const resp = await fetch("/api/test-broker-connection", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ profile }),
+        });
         const data = await resp.json();
 
         if (data.success) {
-            statusEl.textContent = `✅ Conectado! Conta: ${data.account || "OK"} | Saldo: $${data.balance || "N/A"}`;
+            statusEl.textContent = `✅ ${profile.toUpperCase()} conectado! Conta: ${data.account || "OK"} | Saldo: $${data.balance || "N/A"} | Alavancagem: ${data.leverage || "N/A"}`;
             statusEl.style.color = "#10b981";
         } else {
-            statusEl.textContent = `❌ Falha: ${data.error || "Conexão recusada"}`;
+            statusEl.textContent = `❌ Falha ${profile}: ${data.error || "Conexão recusada"}`;
             statusEl.style.color = "#ef4444";
         }
     } catch (err) {

@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config.config import load_settings
 
 
-def test_connection() -> dict:
+def test_connection(broker_profile: str = None) -> dict:
     """Tenta conectar ao MT5 e retorna status detalhado."""
     result = {
         "success": False,
@@ -35,13 +35,33 @@ def test_connection() -> dict:
 
         settings = load_settings()
 
+        # Determinar credenciais: perfil de broker ou mt5 padrão
+        if broker_profile and hasattr(settings, "broker_profiles") and settings.broker_profiles:
+            profiles = settings.broker_profiles.profiles or {}
+            profile = profiles.get(broker_profile)
+            if not profile:
+                result["error"] = f"Perfil '{broker_profile}' não encontrado em broker_profiles."
+                return result
+            mt5_path = profile.path or settings.mt5.path
+            mt5_login = profile.account
+            mt5_password = profile.password
+            mt5_server = profile.server
+            mt5_timeout = profile.timeout_ms or settings.mt5.timeout_ms
+            result["profile"] = broker_profile
+        else:
+            mt5_path = settings.mt5.path
+            mt5_login = settings.mt5.account
+            mt5_password = settings.mt5.password
+            mt5_server = settings.mt5.server
+            mt5_timeout = settings.mt5.timeout_ms
+
         # Inicializar terminal
         init_ok = mt5.initialize(
-            path=settings.mt5.path,
-            login=settings.mt5.account,
-            password=settings.mt5.password,
-            server=settings.mt5.server,
-            timeout=settings.mt5.timeout_ms,
+            path=mt5_path,
+            login=mt5_login,
+            password=mt5_password,
+            server=mt5_server,
+            timeout=mt5_timeout,
         )
 
         if not init_ok:
@@ -90,5 +110,9 @@ def test_connection() -> dict:
 
 
 if __name__ == "__main__":
-    output = test_connection()
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--broker", type=str, default=None, help="Broker profile name")
+    args = parser.parse_args()
+    output = test_connection(broker_profile=args.broker)
     print(json.dumps(output, ensure_ascii=False))

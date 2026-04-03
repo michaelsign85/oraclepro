@@ -87,6 +87,45 @@ app.patch("/api/settings/:section", (req, res) => {
 
 // ═══════════════════════════ API: Test Connection ═══════════════════════════
 
+// POST /api/test-broker-connection — Testa conexão com um perfil de broker específico
+app.post("/api/test-broker-connection", (req, res) => {
+    const profile = req.body && req.body.profile ? req.body.profile : null;
+    if (!profile) {
+        return res.status(400).json({ success: false, error: "Informe o perfil do broker." });
+    }
+
+    const testScript = path.join(__dirname, "..", "test_connection.py");
+    const proc = spawn("python", [testScript, "--broker", profile], {
+        cwd: path.join(__dirname, ".."),
+        timeout: 30000,
+    });
+
+    let stdout = "";
+    let stderr = "";
+
+    proc.stdout.on("data", (data) => { stdout += data.toString(); });
+    proc.stderr.on("data", (data) => { stderr += data.toString(); });
+
+    proc.on("close", (code) => {
+        try {
+            const result = JSON.parse(stdout);
+            res.json(result);
+        } catch (e) {
+            res.status(500).json({
+                success: false,
+                error: stderr || stdout || "Falha ao executar teste de conexão.",
+            });
+        }
+    });
+
+    proc.on("error", (err) => {
+        res.status(500).json({
+            success: false,
+            error: "Não foi possível executar o Python: " + err.message,
+        });
+    });
+});
+
 // POST /api/test-connection — Testa conexão com o MT5 usando credenciais salvas
 app.post("/api/test-connection", (req, res) => {
     // Primeiro salva as configurações atuais (caso tenham sido editadas)
