@@ -989,7 +989,9 @@ class TradingEngine:
     # ── Aguardar próximo candle ──────────────────────────────────────────────
 
     def _wait_next_candle(self) -> None:
-        """Aguarda o próximo candle, mas checa trailing/breakeven a cada 10s."""
+        """Aguarda o próximo candle, mas checa trailing/breakeven a cada 10s.
+        Sintéticos Boom/Crash são RE-AVALIADOS a cada ~60s (spikes acontecem em M1).
+        """
         tf_map = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800,
                   "H1": 3600, "H4": 14400, "D1": 86400}
         interval = tf_map.get(self._settings.trading.timeframe, 300)
@@ -1003,7 +1005,8 @@ class TradingEngine:
         # Em vez de dormir o tempo todo, checa trailing/breakeven periodicamente
         # Se tiver posições sintéticas, checa a cada 3s (proteção ativa)
         has_synth = False
-        if self._settings.automatic_synthetics.enabled:
+        synth_enabled = self._settings.automatic_synthetics.enabled
+        if synth_enabled:
             import MetaTrader5 as mt5
             for p in (self.executor.get_open_positions() or []):
                 if any(sn in p.symbol for sn in ("Boom", "Crash", "Volatility")):
@@ -1011,10 +1014,13 @@ class TradingEngine:
                     break
         check_interval = 3 if has_synth else 10
         elapsed = 0.0
+        last_synth_eval = 0.0  # tempo desde última reavaliação de sintéticos
+        synth_eval_interval = 60  # reavaliar Boom/Crash a cada 60s
         while elapsed < wait:
             sleep_time = min(check_interval, wait - elapsed)
             time.sleep(sleep_time)
             elapsed += sleep_time
+            last_synth_eval += sleep_time
 
             # Verificar trailing/breakeven entre candles (exceto último ciclo)
             if elapsed < wait:
@@ -1023,8 +1029,14 @@ class TradingEngine:
                     self.risk.apply_trailing_stop()
                     self._check_early_exit()  # Consulta IA para ver reversões
                     # Monitor rápido de sintéticos (trailing + spike protection)
-                    if self._settings.automatic_synthetics.enabled:
+                    if synth_enabled:
                         self._monitor_synthetic_positions()
+
+                    # Reavaliar sintéticos a cada ~60s (spikes M1 não esperam M5)
+                    if synth_enabled and last_synth_eval >= synth_eval_interval:
+                        last_synth_eval = 0.0
+                        for synth_sym in self.auto_synth_engine.get_active_symbols():
+                            self._process_synthetic_symbol(synth_sym, 0)
                 except Exception as exc:
                     logger.debug("Risk/Exit check entre candles: %s", exc)
 
