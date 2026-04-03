@@ -467,6 +467,11 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
     raw_synth = raw.get("automatic_synthetics", {})
     raw_bc_strat = raw_synth.pop("boom_crash_strategy", {}) if isinstance(raw_synth.get("boom_crash_strategy"), dict) else {}
     raw_vol_strat = raw_synth.pop("volatility_strategy", {}) if isinstance(raw_synth.get("volatility_strategy"), dict) else {}
+    # Filtrar campos desconhecidos (settings.json pode ter campos antigos)
+    bc_fields = {f.name for f in BoomCrashStrategyConfig.__dataclass_fields__.values()}
+    raw_bc_strat = {k: v for k, v in raw_bc_strat.items() if k in bc_fields}
+    vol_fields = {f.name for f in VolatilityStrategyConfig.__dataclass_fields__.values()}
+    raw_vol_strat = {k: v for k, v in raw_vol_strat.items() if k in vol_fields}
     # Remover chaves de sub-estratégia do dict principal antes de construir
     synth_clean = {k: v for k, v in raw_synth.items() if k not in ("boom_crash_strategy", "volatility_strategy")}
     automatic_synthetics = AutomaticSyntheticsConfig(
