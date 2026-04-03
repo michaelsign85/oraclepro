@@ -322,6 +322,15 @@ class BoomCrashStrategyConfig:
     scalp_trail_trigger_usd: float = 0.60     # Iniciar trailing ao atingir $0.60
     scalp_trail_lock_pct: float = 0.40        # Travar 40% do pico de lucro ($)
     scalp_breakeven_usd: float = 0.15         # Mover SL para breakeven após $0.15 de lucro
+    # ── SpikeCatcher: ganhar COM os spikes (direção INVERTIDA) ──
+    spike_catch_enabled: bool = True           # Ativar SpikeCatcher
+    spike_catch_min_risk: float = 1.0          # SpikeRisk mínimo para ativar (spike overdue)
+    spike_catch_min_confidence: float = 0.50   # Confiança mínima do drift (drift esticado)
+    spike_catch_target_usd: float = 3.00       # Alvo: $3 (spike dá move grande)
+    spike_catch_max_loss_usd: float = 2.00     # Stop: $2 (drift contra por pouco)
+    spike_catch_max_seconds: int = 300         # Máximo 5 minutos (spike vem rápido ou não vem)
+    spike_catch_trail_trigger_usd: float = 1.50  # Trailing a partir de $1.50
+    spike_catch_trail_lock_pct: float = 0.50   # Travar 50% do pico
 
 
 @dataclass(frozen=True)

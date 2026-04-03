@@ -1067,20 +1067,177 @@ class _DriftRidingEngine:
         return ("NO_TRADE", None,
                 f"DriftConf insuf {stype}({direction}): {confidence:.2f}<{min_conf:.2f} — {reason_str}", confidence)
 
+    def evaluate_spike_catch(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
+        """
+        SPIKE CATCHER: Inverte a direção do DriftRiding quando spike está overdue.
+
+        Lógica: Se o drift está esticado (DriftRiding daria confiança alta)
+        E o spike está atrasado (spike_risk > threshold), então o spike está
+        prestes a acontecer → entrar CONTRA o drift para lucrar com o spike.
+
+        Boom (drift=DOWN, spike=UP): DriftRiding diria SELL → SpikeCatcher faz BUY
+        Crash (drift=UP, spike=DOWN): DriftRiding diria BUY → SpikeCatcher faz SELL
+        """
+        if not self.strat.spike_catch_enabled:
+            return ("NO_TRADE", None, "SpikeCatch desativado", 0.0)
+
+        stype = _classify_synthetic(symbol)
+        if stype not in ("boom", "crash"):
+            return ("NO_TRADE", None, f"Não é Boom/Crash: {symbol}", 0.0)
+        if len(df) < 60:
+            return ("NO_TRADE", None, "Dados insuficientes", 0.0)
+
+        ind = _compute_base_indicators(df, self._EMA_SPANS, self._RSI_PERIOD)
+        ema_fast = ind[f"ema{self._EMA_SPANS[0]}"]
+        ema_mid = ind[f"ema{self._EMA_SPANS[1]}"]
+        ema_slow = ind[f"ema{self._EMA_SPANS[2]}"]
+        rsi = ind["rsi"]
+        macd_hist = ind["macd_hist"]
+        bb_pos = ind["bb_position"]
+        atr = ind["atr"]
+
+        if atr <= 0 or pd.isna(atr):
+            return ("NO_TRADE", None, "ATR inválido", 0.0)
+
+        stoch_k, stoch_d = _compute_stochastic(df, 5, 3)
+        spike_found, candles_since = self._detect_recent_spike(df, atr, stype, symbol)
+
+        # ── REQUISITO 1: Spike deve estar OVERDUE ──
+        idx_number = self._get_index_number(symbol)
+        expected_map = {300: self.strat.spike_risk_expected_300,
+                        500: self.strat.spike_risk_expected_500,
+                        1000: self.strat.spike_risk_expected_1000}
+        spike_risk = _compute_spike_risk(candles_since, expected_map.get(idx_number, 80))
+
+        if spike_risk < self.strat.spike_catch_min_risk:
+            return ("NO_TRADE", None,
+                    f"SC_SpikeRisk={spike_risk:.2f}<{self.strat.spike_catch_min_risk}(baixo)", 0.0)
+
+        # ── REQUISITO 2: Regime deve ser ativo (não lateral/morto) ──
+        regime = _detect_market_regime(
+            df, self.strat.adx_period, self.strat.atr_period,
+            self.strat.adx_sideways, self.strat.adx_strong_trend
+        )
+        if regime in ("LOW_ACTIVITY", "SIDEWAYS"):
+            return ("NO_TRADE", None, f"SC_regime={regime}", 0.0)
+
+        # ── SCORING: Mede o quanto o drift está esticado ──
+        confidence = 0.0
+        reasons = []
+
+        if stype == "boom":
+            # Drift é DOWN → spike será UP → SpikeCatcher faz BUY
+            catch_direction = "BUY"
+
+            # EMAs descendentes = drift DOWN forte = spike UP iminente
+            if ema_fast < ema_mid < ema_slow:
+                confidence += 0.25
+                reasons.append("EMAs↓esticado")
+            elif ema_fast < ema_mid:
+                confidence += 0.15
+                reasons.append("EMA5<13")
+
+            # RSI baixo = drift forçou preço para baixo = rebote provável
+            if rsi < 20:
+                confidence += 0.25
+                reasons.append(f"RSI={rsi:.0f}extremo↓")
+            elif rsi < 35:
+                confidence += 0.15
+                reasons.append(f"RSI={rsi:.0f}baixo")
+            elif rsi > 55:
+                confidence -= 0.10
+                reasons.append(f"RSI={rsi:.0f}alto(drift fraco)")
+
+            # MACD negativo forte = momentum esgotando
+            if macd_hist < 0:
+                confidence += 0.10
+                reasons.append("MACD↓(esgotando)")
+
+            # BB na parte baixa = preço comprimido
+            if bb_pos < 0.30:
+                confidence += 0.10
+                reasons.append(f"BB={bb_pos:.2f}↓")
+
+            # Stochastic oversold = pronto para reverter
+            if stoch_k < 20:
+                confidence += 0.15
+                reasons.append(f"Stoch={stoch_k:.0f}oversold")
+
+        elif stype == "crash":
+            # Drift é UP → spike será DOWN → SpikeCatcher faz SELL
+            catch_direction = "SELL"
+
+            # EMAs ascendentes = drift UP forte = spike DOWN iminente
+            if ema_fast > ema_mid > ema_slow:
+                confidence += 0.25
+                reasons.append("EMAs↑esticado")
+            elif ema_fast > ema_mid:
+                confidence += 0.15
+                reasons.append("EMA5>13")
+
+            # RSI alto = drift forçou preço para cima = crash provável
+            if rsi > 80:
+                confidence += 0.25
+                reasons.append(f"RSI={rsi:.0f}extremo↑")
+            elif rsi > 65:
+                confidence += 0.15
+                reasons.append(f"RSI={rsi:.0f}alto")
+            elif rsi < 45:
+                confidence -= 0.10
+                reasons.append(f"RSI={rsi:.0f}baixo(drift fraco)")
+
+            # MACD positivo forte = momentum esgotando no topo
+            if macd_hist > 0:
+                confidence += 0.10
+                reasons.append("MACD↑(esgotando)")
+
+            # BB na parte alta = preço esticado
+            if bb_pos > 0.70:
+                confidence += 0.10
+                reasons.append(f"BB={bb_pos:.2f}↑")
+
+            # Stochastic overbought = pronto para cair
+            if stoch_k > 80:
+                confidence += 0.15
+                reasons.append(f"Stoch={stoch_k:.0f}overbought")
+
+        else:
+            return ("NO_TRADE", None, f"Tipo desconhecido: {stype}", 0.0)
+
+        # Bonus: spike_risk alto = mais certeza
+        if spike_risk > 1.5:
+            confidence += 0.10
+            reasons.append(f"SR={spike_risk:.1f}(alto)")
+
+        reason_str = ", ".join(reasons) if reasons else "sem sinais"
+        full_reason = f"SPIKE_CATCH({stype.upper()}→{catch_direction}): {reason_str} | SR={spike_risk:.2f}, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
+
+        min_conf = self.strat.spike_catch_min_confidence
+        if confidence >= min_conf:
+            return ("SPIKE_CATCH", catch_direction, full_reason, confidence)
+
+        return ("NO_TRADE", None,
+                f"SC_conf insuf {stype}({catch_direction}): {confidence:.2f}<{min_conf:.2f} — {reason_str}", confidence)
+
 
 # ═══════════════════════════ Coordenador Boom/Crash ═════════════════════════
 
 class BoomCrashEngine:
     """
-    Coordenador que tenta Anti-Spike (mais seguro) e cai para Drift Riding.
+    Coordenador Boom/Crash com DUAS estratégias complementares:
+
+    1. Anti-Spike (pós-spike): Entra COM o drift após spike recente.
+       Segura, conservadora, $1 target.
+    2. SpikeCatcher (pré-spike): Entra CONTRA o drift quando spike está overdue.
+       Mais agressiva, $3 target, lucra com o spike em si.
+
+    DriftRiding DESABILITADO como fallback: análise mostrou que 100% dos losses
+    vieram de DriftRiding entrando quando AntiSpike bloqueava (corretamente).
 
     Fluxo:
-    1. Anti-Spike analisa → se ALL conditions pass → usa Anti-Spike
-    2. Se Anti-Spike bloqueia → Drift Riding analisa → se confiança >= 0.40 → usa
-    3. Se ambos falham → NO_TRADE
-
-    Isso garante mais trades (Drift Riding mais permissivo) sem perder
-    a segurança do Anti-Spike quando as condições ideais existem.
+    1. Anti-Spike → condições pós-spike perfeitas → entra COM drift
+    2. SpikeCatcher → spike overdue + drift esticado → entra CONTRA drift
+    3. Ambas falham → NO_TRADE
     """
 
     def __init__(self, settings: Settings) -> None:
@@ -1094,25 +1251,26 @@ class BoomCrashEngine:
         return self._anti_spike._get_risk_pct(symbol)
 
     def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
-        """Tenta Anti-Spike primeiro, fallback para Drift Riding."""
-        # 1. Tentar Anti-Spike (estratégia primária, mais segura)
+        """AntiSpike (pós-spike) ou SpikeCatcher (pré-spike)."""
+        # 1. Tentar Anti-Spike (pós-spike, COM o drift)
         strat, direction, reason, conf = self._anti_spike.evaluate(symbol, df)
         if strat != "NO_TRADE":
             logger.info("[BoomCrash] %s → ANTI_SPIKE selecionada (conf=%.2f)", symbol, conf)
             return (strat, direction, reason, conf)
 
-        anti_spike_reason = reason  # guardar motivo do bloqueio
+        anti_spike_reason = reason
 
-        # 2. Fallback: Drift Riding (mais permissivo, scoring)
-        strat2, direction2, reason2, conf2 = self._drift_ride.evaluate(symbol, df)
-        if strat2 != "NO_TRADE":
-            logger.info("[BoomCrash] %s → DRIFT_RIDE selecionada (conf=%.2f) [Anti-Spike: %s]",
-                        symbol, conf2, anti_spike_reason[:80])
-            return (strat2, direction2, reason2, conf2)
+        # 2. Tentar SpikeCatcher (pré-spike, CONTRA o drift)
+        strat3, direction3, reason3, conf3 = self._drift_ride.evaluate_spike_catch(symbol, df)
+        if strat3 != "NO_TRADE":
+            logger.info("[BoomCrash] %s → SPIKE_CATCH selecionada (conf=%.2f) [AS: %s]",
+                        symbol, conf3, anti_spike_reason[:80])
+            return (strat3, direction3, reason3, conf3)
 
-        # 3. Ambas falharam
-        combined = f"AS:{anti_spike_reason[:60]} | DR:{reason2[:60]}"
-        return ("NO_TRADE", None, combined, max(conf, conf2))
+        # 3. Ambas falharam → NO_TRADE
+        sc_info = reason3[:60]
+        combined = f"AS:{anti_spike_reason[:60]} | SC:{sc_info}"
+        return ("NO_TRADE", None, combined, max(conf, conf3))
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
                         df: pd.DataFrame = None, symbol: str = "") -> Tuple[float, float]:
@@ -1459,7 +1617,8 @@ class AutomaticSyntheticsEngine:
 
     def _calculate_lot(self, symbol: str, sl_dist: float,
                        regime: str = "NORMAL_TREND",
-                       spike_risk: float = 0.0) -> float:
+                       spike_risk: float = 0.0,
+                       strategy: str = "") -> float:
         """
         Calcula lote seguro para sintéticos com múltiplas camadas de proteção.
 
@@ -1532,11 +1691,14 @@ class AutomaticSyntheticsEngine:
                            symbol, sym_min, hard_max, balance)
             return 0.0
 
-        # --- Camada 5: Cap por $ máximo de perda (MICRO-SCALP) ---
+        # --- Camada 5: Cap por $ máximo de perda (MICRO-SCALP / SPIKE_CATCH) ---
         # Para Boom/Crash: garante que se o SL do broker for atingido,
-        # a perda NUNCA excede scalp_max_loss_usd ($1.50)
+        # a perda NUNCA excede o max_loss da estratégia
         if category in ("boom", "crash") and sl_dist > 0:
-            max_loss_usd = self.boom_crash.strat.scalp_max_loss_usd
+            if strategy == "SPIKE_CATCH":
+                max_loss_usd = self.boom_crash.strat.spike_catch_max_loss_usd
+            else:
+                max_loss_usd = self.boom_crash.strat.scalp_max_loss_usd
             if info.trade_tick_size > 0 and info.trade_tick_value > 0:
                 loss_per_lot = (sl_dist / info.trade_tick_size) * info.trade_tick_value
                 if loss_per_lot > 0:
@@ -1828,7 +1990,7 @@ class AutomaticSyntheticsEngine:
                                     blockReason="Spread vs ATR excedeu limites")
 
         # Lote dinâmico (v4: regime + spike risk)
-        lot = self._calculate_lot(symbol, sl_dist, regime_for_lot, spike_risk_for_lot)
+        lot = self._calculate_lot(symbol, sl_dist, regime_for_lot, spike_risk_for_lot, strategy)
         if lot <= 0:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason="Lote zero — volume mínimo excede limite de risco")

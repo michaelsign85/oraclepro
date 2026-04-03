@@ -746,13 +746,13 @@ class TradingEngine:
         """
         Monitora TODAS as posições sintéticas (Boom/Crash + Volatility).
 
-        Boom/Crash — MICRO-SCALP $1:
-        - Target: $1 de lucro → fechar imediatamente
-        - Stop: $1.50 de perda → fechar imediatamente
-        - Max tempo: 8 minutos → fechar qualquer resultado
-        - Trailing: ao atingir $0.60+, travar 40% do pico
-        - Breakeven: ao atingir $0.15, proteger
-        - Hard SL no broker como safety net final
+        Boom/Crash — DUAS estratégias:
+        1. MICRO-SCALP (Anti-Spike, pós-spike, COM drift):
+           - Target: $1 | Stop: $1.50 | Max: 8 min
+        2. SPIKE_CATCH (pré-spike, CONTRA drift):
+           - Target: $3 | Stop: $2 | Max: 5 min
+        - Trailing e breakeven adaptativos por estratégia
+        - Detecta estratégia via pos.comment
 
         Volatility:
         - Breakeven agressivo (após 0.1% de lucro em pontos)
@@ -811,54 +811,71 @@ class TradingEngine:
                     current_peak = max(prev_peak, current_pnl_pts)  # peak em pts
                     setattr(self, peak_key, current_peak)
 
-                # ═══ BOOM/CRASH: MICRO-SCALP $1 ═══
+                # ═══ BOOM/CRASH: MICRO-SCALP $1 ou SPIKE_CATCH $3 ═══
                 if is_boom_crash:
                     profit_usd = pos.profit  # PnL em dólares (direto do MT5)
+                    is_spike_catch = "SPIKE_CATCH" in (pos.comment or "")
 
-                    # Regra 1: TARGET — atingiu $1 → fechar IMEDIATAMENTE
-                    if profit_usd >= scalp_cfg.scalp_target_usd:
+                    # Parâmetros variam por estratégia
+                    if is_spike_catch:
+                        target_usd = scalp_cfg.spike_catch_target_usd      # $3
+                        max_loss_usd = scalp_cfg.spike_catch_max_loss_usd  # $2
+                        max_seconds = scalp_cfg.spike_catch_max_seconds    # 5 min
+                        trail_trigger = scalp_cfg.spike_catch_trail_trigger_usd  # $1.50
+                        trail_lock = scalp_cfg.spike_catch_trail_lock_pct  # 50%
+                        tag = "SPIKE_CATCH"
+                    else:
+                        target_usd = scalp_cfg.scalp_target_usd            # $1
+                        max_loss_usd = scalp_cfg.scalp_max_loss_usd        # $1.50
+                        max_seconds = scalp_cfg.scalp_max_seconds           # 8 min
+                        trail_trigger = scalp_cfg.scalp_trail_trigger_usd   # $0.60
+                        trail_lock = scalp_cfg.scalp_trail_lock_pct         # 40%
+                        tag = "SCALP"
+
+                    # Regra 1: TARGET
+                    if profit_usd >= target_usd:
                         logger.info(
-                            "[%s] SCALP TARGET #%d: $%.2f >= $%.2f target (%ds). LUCRO!",
-                            pos.symbol, pos.ticket, profit_usd,
-                            scalp_cfg.scalp_target_usd, int(age_seconds)
+                            "[%s] %s TARGET #%d: $%.2f >= $%.2f target (%ds). LUCRO!",
+                            pos.symbol, tag, pos.ticket, profit_usd,
+                            target_usd, int(age_seconds)
                         )
                         self.executor.close_position(pos.ticket)
                         self.auto_synth_engine.record_trade_result(pos.symbol, "win")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 2: STOP LOSS — perdeu $1.50 → fechar IMEDIATAMENTE
-                    if profit_usd <= -scalp_cfg.scalp_max_loss_usd:
+                    # Regra 2: STOP LOSS
+                    if profit_usd <= -max_loss_usd:
                         logger.warning(
-                            "[%s] SCALP STOP #%d: $%.2f <= -$%.2f max_loss (%ds). CORTE.",
-                            pos.symbol, pos.ticket, profit_usd,
-                            scalp_cfg.scalp_max_loss_usd, int(age_seconds)
+                            "[%s] %s STOP #%d: $%.2f <= -$%.2f max_loss (%ds). CORTE.",
+                            pos.symbol, tag, pos.ticket, profit_usd,
+                            max_loss_usd, int(age_seconds)
                         )
                         self.executor.close_position(pos.ticket)
                         self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 3: MAX TIME — 8 min → fechar com qualquer resultado
-                    if age_seconds >= scalp_cfg.scalp_max_seconds:
+                    # Regra 3: MAX TIME
+                    if age_seconds >= max_seconds:
                         result = "win" if profit_usd > 0 else "loss"
                         logger.info(
-                            "[%s] SCALP TIMEOUT #%d: %ds >= %ds. Profit=$%.2f — %s.",
-                            pos.symbol, pos.ticket, int(age_seconds),
-                            scalp_cfg.scalp_max_seconds, profit_usd, result.upper()
+                            "[%s] %s TIMEOUT #%d: %ds >= %ds. Profit=$%.2f — %s.",
+                            pos.symbol, tag, pos.ticket, int(age_seconds),
+                            max_seconds, profit_usd, result.upper()
                         )
                         self.executor.close_position(pos.ticket)
                         self.auto_synth_engine.record_trade_result(pos.symbol, result)
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 4: TRAILING — se lucro atingiu $0.60+ e depois caiu
-                    if current_peak >= scalp_cfg.scalp_trail_trigger_usd:
-                        lock_value = current_peak * scalp_cfg.scalp_trail_lock_pct
+                    # Regra 4: TRAILING
+                    if current_peak >= trail_trigger:
+                        lock_value = current_peak * trail_lock
                         if profit_usd < lock_value:
                             logger.info(
-                                "[%s] SCALP TRAIL #%d: Peak=$%.2f, Atual=$%.2f < Lock=$%.2f (%ds)",
-                                pos.symbol, pos.ticket, current_peak, profit_usd,
+                                "[%s] %s TRAIL #%d: Peak=$%.2f, Atual=$%.2f < Lock=$%.2f (%ds)",
+                                pos.symbol, tag, pos.ticket, current_peak, profit_usd,
                                 lock_value, int(age_seconds)
                             )
                             self.executor.close_position(pos.ticket)
