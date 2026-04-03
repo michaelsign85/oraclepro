@@ -429,6 +429,13 @@ class _DriftRidingEngine:
         self.cfg = settings.automatic_synthetics
         self.strat = self.cfg.boom_crash_strategy
 
+    def _get_index_number(self, symbol: str) -> int:
+        """Extrai o número do índice (300, 500, 1000)."""
+        for n in (300, 500, 1000):
+            if str(n) in symbol:
+                return n
+        return 1000
+
     def _detect_recent_spike(self, df: pd.DataFrame, atr: float, stype: str) -> Tuple[bool, int]:
         """Detecta spike recente e conta velas desde ele."""
         lookback = min(30, len(df))
@@ -468,6 +475,19 @@ class _DriftRidingEngine:
             return ("NO_TRADE", None, "ATR inválido", 0.0)
 
         spike_found, candles_since = self._detect_recent_spike(df, atr, stype)
+
+        # ── BLOQUEIO por spike recente (mesma regra Anti-Spike: 15-25 por índice) ──
+        idx_number = self._get_index_number(symbol)
+        if idx_number == 300:
+            min_spike_dist = self.strat.min_candles_after_spike_300
+        elif idx_number == 500:
+            min_spike_dist = self.strat.min_candles_after_spike_500
+        else:
+            min_spike_dist = self.strat.min_candles_after_spike_1000
+
+        if spike_found and candles_since < min_spike_dist:
+            return ("NO_TRADE", None,
+                    f"DR_spike_recente({candles_since}<{min_spike_dist}v)", 0.0)
 
         confidence = 0.0
         reasons = []
