@@ -105,15 +105,19 @@ class OrderExecutor:
         start_mins = start_h * 60 + start_m
         end_mins = end_h * 60 + end_m
 
-        if end_mins <= start_mins:
-            # Horário cruza meia-noite (ex: 07:00 → 00:00 ou 22:00 → 06:00)
-            in_range = now_mins >= start_mins or now_mins <= end_mins
-        else:
-            in_range = start_mins <= now_mins <= end_mins
+        # Sintéticos (Boom, Crash, Volatility) operam 24/7 — pular filtro de horário
+        is_synth = any(sn in symbol for sn in ("Boom", "Crash", "Volatility"))
 
-        if not in_range:
-            logger.info("Fora do horário permitido de negociação.")
-            return False
+        if not is_synth:
+            if end_mins <= start_mins:
+                # Horário cruza meia-noite (ex: 07:00 → 00:00 ou 22:00 → 06:00)
+                in_range = now_mins >= start_mins or now_mins <= end_mins
+            else:
+                in_range = start_mins <= now_mins <= end_mins
+
+            if not in_range:
+                logger.info("Fora do horário permitido de negociação.")
+                return False
 
         # Verificar se o mercado do símbolo está aberto
         broker_sym = self._settings.resolve_broker_symbol(symbol)

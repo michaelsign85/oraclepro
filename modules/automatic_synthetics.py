@@ -645,6 +645,10 @@ class BoomCrashEngine:
         """SL/TP delegado para Anti-Spike (mesmos parâmetros para ambas)."""
         return self._anti_spike.calculate_sl_tp(direction, price, atr, df)
 
+    def sl_dist_for_lot(self, atr: float) -> float:
+        """Distância fictícia de SL para cálculo de lote (delegado)."""
+        return self._anti_spike.sl_dist_for_lot(atr)
+
 
 # ═══════════════════════════ Volatility Index Strategy ══════════════════════
 
@@ -942,21 +946,19 @@ class AutomaticSyntheticsEngine:
     def _check_higher_timeframe_trend(self, symbol: str, category: str) -> Optional[str]:
         """
         Verifica tendência em M15 e H1 para Boom/Crash.
-        Boom SELL precisa: M15 + H1 com tendência de BAIXA (ou neutra)
-        Crash BUY precisa: M15 + H1 com tendência de ALTA (ou neutra)
+        Só bloqueia se AMBOS M15 E H1 mostram contra-tendência clara.
+        Um TF neutro/favorável = permite trade.
 
         Retorna motivo de bloqueio ou None se OK.
         """
         try:
-            # M15: 50 barras (~12h)
             df_m15 = self.dc.fetch_ohlcv(symbol, "M15", bars=60)
-            # H1: 50 barras (~2 dias)
             df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=50)
         except Exception as exc:
             logger.debug("[MTF] %s falha ao buscar HTF: %s", symbol, exc)
-            return None  # Se falhar, não bloqueia (permite trade)
+            return None
 
-        blocks = []
+        contra_tfs = []
 
         for tf_label, df_htf in [("M15", df_m15), ("H1", df_h1)]:
             if df_htf.empty or len(df_htf) < 25:
@@ -967,18 +969,15 @@ class AutomaticSyntheticsEngine:
             price = close.iloc[-1]
 
             if category == "boom":
-                # Boom SELL: precisa tendência DOWN ou neutra em HTF
-                # Se HTF mostra tendência UP clara = spike provável → bloqueia
                 if ema20 > ema50 and price > ema20:
-                    blocks.append(f"{tf_label}:UP(EMA20>50,P>EMA20)")
+                    contra_tfs.append(f"{tf_label}:UP(EMA20>50,P>EMA20)")
             elif category == "crash":
-                # Crash BUY: precisa tendência UP ou neutra em HTF
-                # Se HTF mostra tendência DOWN clara = spike provável → bloqueia
                 if ema20 < ema50 and price < ema20:
-                    blocks.append(f"{tf_label}:DOWN(EMA20<50,P<EMA20)")
+                    contra_tfs.append(f"{tf_label}:DOWN(EMA20<50,P<EMA20)")
 
-        if blocks:
-            return f"HTF_CONTRA_TREND: {', '.join(blocks)}"
+        # Só bloqueia se AMBOS M15 e H1 mostraram contra-tendência
+        if len(contra_tfs) >= 2:
+            return f"HTF_CONTRA_TREND: {', '.join(contra_tfs)}"
         return None
 
     # ── Spike Recovery Analysis ──────────────────────────────────────────────
