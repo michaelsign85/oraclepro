@@ -746,9 +746,11 @@ class TradingEngine:
         """
         Monitora TODAS as posições sintéticas (Boom/Crash + Volatility).
 
-        Boom/Crash (SEM SL fixo — drift recupera spikes):
+        Boom/Crash (SL hard como safety net + soft IA monitoring):
+        - Hard SL no broker: max(ATR×3.5, spike×1.2) — safety net real
         - Spike Recovery: IA analisa se drift está intacto (manter) ou quebrou (fechar)
-        - Catastrófico: perda > 5× ATR → saída forçada
+        - Catastrófico: perda > 5× ATR → saída forçada (antes do hard SL)
+        - Drawdown slope: fecha se PnL cai muito rápido (ATR/min)
         - Trailing baseado em pico de lucro
         - Breakeven após 2 velas M5 (10min) em lucro
         - Alvo: 5 velas M5 (25min) com lucro
@@ -757,7 +759,7 @@ class TradingEngine:
 
         Volatility:
         - Breakeven agressivo (após 0.1% de lucro em pontos)
-        - Trailing progressivo (3 faixas: 40%/60%/75%)
+        - Trailing progressivo (5 faixas: 25%/40%/55%/70%/80%)
         """
         import MetaTrader5 as mt5
 
@@ -813,6 +815,34 @@ class TradingEngine:
                 current_peak = max(prev_peak, current_pnl_pts)
                 setattr(self, peak_key, current_peak)
 
+                # v4: Drawdown slope monitoring — fecha se PnL cai muito rápido
+                slope_key = f"_synth_slope_{pos.ticket}"
+                prev_snapshot = getattr(self, slope_key, None)
+                now_ts = time.time()
+                if prev_snapshot is not None:
+                    prev_pnl, prev_ts = prev_snapshot
+                    elapsed_min = (now_ts - prev_ts) / 60.0
+                    if elapsed_min >= 0.5:  # mínimo 30s entre medições
+                        pnl_drop = prev_pnl - current_pnl_pts  # positivo = piora
+                        slope_atr_per_min = pnl_drop / (atr_proxy * elapsed_min) if atr_proxy > 0 else 0
+                        max_slope = self._settings.automatic_synthetics.drawdown_slope_atr_per_min
+                        if slope_atr_per_min > max_slope and current_pnl_pts < 0 and age_seconds > 60:
+                            logger.warning(
+                                "[%s] DRAWDOWN SLOPE #%d: PnL caindo %.2f ATR/min (max=%.1f). "
+                                "PnL=%.2f pts, Profit=$%.2f — fechando.",
+                                pos.symbol, pos.ticket, slope_atr_per_min, max_slope,
+                                current_pnl_pts, pos.profit
+                            )
+                            self.executor.close_position(pos.ticket)
+                            self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
+                            self._cleanup_peak(peak_key, pos.symbol)
+                            if hasattr(self, slope_key):
+                                delattr(self, slope_key)
+                            continue
+                        setattr(self, slope_key, (current_pnl_pts, now_ts))
+                else:
+                    setattr(self, slope_key, (current_pnl_pts, now_ts))
+
                 # ═══ BOOM/CRASH: Anti-Spike Trend Continuation (SEM SL fixo) ═══
                 if is_boom_crash:
                     # Regra 1: SPIKE RECOVERY — perda > 1 ATR → analisa se drift recupera
@@ -825,6 +855,7 @@ class TradingEngine:
                                 pos.symbol, pos.ticket, abs(current_pnl_pts), atr_proxy * 5, pos.profit
                             )
                             self.executor.close_position(pos.ticket)
+                            self.auto_synth_engine.record_trade_result(pos.symbol, "catastrophic")
                             self._cleanup_peak(peak_key, pos.symbol)
                             continue
 
@@ -852,6 +883,7 @@ class TradingEngine:
                                     pos.symbol, pos.ticket, abs(current_pnl_pts), reason, pos.profit
                                 )
                                 self.executor.close_position(pos.ticket)
+                                self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
                                 self._cleanup_peak(peak_key, pos.symbol)
                                 if hasattr(self, spike_key):
                                     delattr(self, spike_key)
@@ -867,6 +899,7 @@ class TradingEngine:
                             pos.symbol, pos.ticket, current_peak, current_pnl_pts, pos.profit
                         )
                         self.executor.close_position(pos.ticket)
+                        self.auto_synth_engine.record_trade_result(pos.symbol, "win" if pos.profit > 0 else "loss")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
@@ -881,6 +914,7 @@ class TradingEngine:
                             pos.symbol, pos.ticket, age_seconds, age_seconds / M5_SECS, pos.profit
                         )
                         self.executor.close_position(pos.ticket)
+                        self.auto_synth_engine.record_trade_result(pos.symbol, "win")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
@@ -891,6 +925,7 @@ class TradingEngine:
                             pos.symbol, pos.ticket, age_seconds, age_seconds / M5_SECS, pos.profit
                         )
                         self.executor.close_position(pos.ticket)
+                        self.auto_synth_engine.record_trade_result(pos.symbol, "win" if pos.profit > 0 else "loss")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
@@ -939,6 +974,7 @@ class TradingEngine:
                             (current_pnl_pts / current_peak * 100) if current_peak > 0 else 0, pos.profit
                         )
                         self.executor.close_position(pos.ticket)
+                        self.auto_synth_engine.record_trade_result(pos.symbol, "win" if pos.profit > 0 else "loss")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
@@ -986,9 +1022,13 @@ class TradingEngine:
                     )
 
     def _cleanup_peak(self, peak_key: str, symbol: str) -> None:
-        """Limpa tracking de pico e registra trade time."""
+        """Limpa tracking de pico, slope e registra trade time."""
         if hasattr(self, peak_key):
             delattr(self, peak_key)
+        # Limpar slope tracking correspondente
+        slope_key = peak_key.replace("_synth_peak_", "_synth_slope_")
+        if hasattr(self, slope_key):
+            delattr(self, slope_key)
         self._last_trade_time[symbol] = time.time()
 
     # ── Aguardar próximo candle ──────────────────────────────────────────────

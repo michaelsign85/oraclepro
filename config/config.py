@@ -285,10 +285,28 @@ class BoomCrashStrategyConfig:
     max_candles: int = 10                     # Máximo: 10 velas forçar saída
     # Breakeven rápido
     breakeven_after_candles: int = 2          # Mover SL para BE após 2 velas em lucro
-    # Risk per index type
-    risk_pct_300: float = 0.3                 # 300 = mais conservador
-    risk_pct_500: float = 0.5                 # 500 = equilíbrio
-    risk_pct_1000: float = 1.0                # 1000 = mais agressivo
+    # Risk per index type (conservador: risco menor por trade)
+    risk_pct_300: float = 0.25                # 300 = mais conservador (era 0.3)
+    risk_pct_500: float = 0.40                # 500 = equilíbrio (era 0.5)
+    risk_pct_1000: float = 0.70               # 1000 = mais agressivo (era 1.0)
+    # Hard SL real no broker (safety net — IA soft management continua)
+    hard_sl_atr_mult: float = 3.5             # Hard SL = max(ATR×3.5, spike×1.2)
+    hard_sl_spike_mult: float = 1.2           # Hard SL >= maior_spike_recente × 1.2
+    # ATR atividade mínima
+    atr_activity_lookback: int = 50           # Janela para ATR médio de referência
+    atr_activity_factor: float = 0.6          # ATR atual >= ATR_ref × 0.6
+    # ADX regime detector
+    adx_period: int = 14
+    adx_sideways: float = 18.0               # ADX < 18 = SIDEWAYS
+    adx_strong_trend: float = 30.0           # ADX >= 30 = STRONG TREND
+    # Spike risk model (intervalo esperado entre spikes)
+    spike_risk_expected_300: int = 50         # 300 = spikes mais frequentes
+    spike_risk_expected_500: int = 80         # 500 = intermediário
+    spike_risk_expected_1000: int = 120       # 1000 = spikes mais espaçados
+    spike_risk_max: float = 1.5              # SpikeRisk > 1.5 → bloqueia
+    # Exaustão de movimento
+    exhaust_lookback: int = 5                 # Soma corpo últimas N velas
+    exhaust_atr_mult: float = 4.0             # Soma > N × ATR → esticado
 
 
 @dataclass(frozen=True)
@@ -305,6 +323,10 @@ class VolatilityStrategyConfig:
     atr_sl_multiplier: float = 1.0            # apertado: 1.0× ATR (era 1.5)
     atr_tp_multiplier: float = 2.0            # TP = ATR × 2.0 (era 2.5)
     trailing_aggressive: bool = True
+    # ADX regime detector (reutiliza mesmos thresholds)
+    adx_period: int = 14
+    adx_sideways: float = 18.0
+    adx_strong_trend: float = 30.0
 
 
 @dataclass(frozen=True)
@@ -342,6 +364,13 @@ class AutomaticSyntheticsConfig:
     fixedLot: float = 0.2
     minLot: float = 0.2
     maxLot: float = 5.0
+    # Spread vs ATR filter
+    spread_atr_max_ratio: float = 0.15        # spread <= 15% do ATR
+    # Equity protection
+    equity_drawdown_pause_pct: float = 2.0    # pausa se equity cair >2% em 15min
+    equity_drawdown_window_min: int = 15      # janela de tempo em minutos
+    # Drawdown slope (velocidade de piora)
+    drawdown_slope_atr_per_min: float = 0.5   # pts/min em ATR → fechar antecipado
     boom_crash_strategy: BoomCrashStrategyConfig = field(default_factory=BoomCrashStrategyConfig)
     volatility_strategy: VolatilityStrategyConfig = field(default_factory=VolatilityStrategyConfig)
 

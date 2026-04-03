@@ -1,9 +1,14 @@
 RODE ESTES COMANDOS NA VPS (um por vez):
 
-1) Remove-Item "C:\oraclepro\.git\MERGE_MSG.swp" -Force -ErrorAction SilentlyContinue
+1) git -C C:\oraclepro stash
 
-2) git -C C:\oraclepro merge --abort
+2) git -C C:\oraclepro pull
 
-3) git -C C:\oraclepro pull
+3) git -C C:\oraclepro stash pop
 
-4) Depois inicie o bot pelo botao "Iniciar Trading" no dashboard
+4) SE der conflito no settings.json, rode:
+   git -C C:\oraclepro checkout --theirs config/settings.json
+   git -C C:\oraclepro add config/settings.json
+   git -C C:\oraclepro stash drop
+
+5) Depois inicie o bot pelo botao "Iniciar Trading" no dashboard

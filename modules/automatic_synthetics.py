@@ -157,6 +157,286 @@ def _compute_stochastic(df: pd.DataFrame, k_period: int = 5,
     return (k_val, d_val)
 
 
+    k_val = k_smooth.iloc[-1] if not pd.isna(k_smooth.iloc[-1]) else 50.0
+    d_val = d_line.iloc[-1] if not pd.isna(d_line.iloc[-1]) else 50.0
+    return (k_val, d_val)
+
+
+# ═══════════════════════ Helpers Avançados (v4) ═════════════════════════════
+
+def _is_spike_candle(candle, atr: float, mult: float = 3.0) -> bool:
+    """
+    Detecção de spike melhorada: considera corpo, range e wicks.
+    Spike se QUALQUER condição:
+      - (High-Low) > mult × ATR
+      - upper wick > 2 × ATR
+      - lower wick > 2 × ATR
+      - body > mult × ATR
+    """
+    if atr <= 0:
+        return False
+    body = abs(candle["close"] - candle["open"])
+    full_range = candle["high"] - candle["low"]
+    upper_wick = candle["high"] - max(candle["close"], candle["open"])
+    lower_wick = min(candle["close"], candle["open"]) - candle["low"]
+
+    return (full_range > mult * atr
+            or upper_wick > 2.0 * atr
+            or lower_wick > 2.0 * atr
+            or body > mult * atr)
+
+
+def _detect_last_spike_enhanced(df: pd.DataFrame, atr: float,
+                                stype: str, mult: float = 3.0) -> int:
+    """
+    Conta velas desde último spike usando detecção melhorada (corpo + wick + range).
+    Retorna candles_since_spike (999 se nenhum).
+    """
+    lookback = min(50, len(df))
+    for i in range(len(df) - 1, max(len(df) - lookback - 1, -1), -1):
+        candle = df.iloc[i]
+        if _is_spike_candle(candle, atr, mult):
+            is_up = candle["close"] > candle["open"] or (candle["high"] - candle["open"]) > 2.0 * atr
+            is_down = candle["close"] < candle["open"] or (candle["open"] - candle["low"]) > 2.0 * atr
+            if stype == "boom" and is_up:
+                return len(df) - 1 - i
+            elif stype == "crash" and is_down:
+                return len(df) - 1 - i
+    return 999
+
+
+def _get_max_recent_spike_magnitude(df: pd.DataFrame, atr: float,
+                                    stype: str, lookback: int = 50) -> float:
+    """
+    Retorna a magnitude (em pontos) do maior spike recente.
+    Usado para calcular hard SL = max(ATR×mult, spike×1.2).
+    """
+    max_mag = 0.0
+    n = min(lookback, len(df))
+    for i in range(len(df) - n, len(df)):
+        candle = df.iloc[i]
+        if _is_spike_candle(candle, atr):
+            mag = candle["high"] - candle["low"]
+            if stype == "boom" and candle["close"] > candle["open"]:
+                max_mag = max(max_mag, mag)
+            elif stype == "crash" and candle["close"] < candle["open"]:
+                max_mag = max(max_mag, mag)
+    return max_mag
+
+
+def _is_market_active(df: pd.DataFrame, atr_period: int = 14,
+                      lookback: int = 50, factor: float = 0.6) -> Tuple[bool, float]:
+    """
+    Verifica atividade real de mercado: ATR atual >= ATR_ref × factor.
+    Retorna (is_active, ratio).
+    """
+    close = df["close"]
+    high = df["high"]
+    low = df["low"]
+    tr = pd.concat([
+        high - low,
+        (high - close.shift()).abs(),
+        (low - close.shift()).abs()
+    ], axis=1).max(axis=1)
+    atr_series = tr.rolling(atr_period).mean()
+    atr_current = atr_series.iloc[-1]
+    if pd.isna(atr_current) or atr_current <= 0:
+        return (False, 0.0)
+
+    lookback_actual = min(lookback, len(atr_series))
+    atr_ref = atr_series.iloc[-lookback_actual:].mean()
+    if pd.isna(atr_ref) or atr_ref <= 0:
+        return (True, 1.0)
+
+    ratio = atr_current / atr_ref
+    return (ratio >= factor, ratio)
+
+
+def _compute_adx(df: pd.DataFrame, period: int = 14) -> float:
+    """
+    Calcula ADX (Average Directional Index).
+    Retorna valor ADX atual (0-100).
+    """
+    if len(df) < period * 2 + 1:
+        return 25.0  # fallback neutro
+
+    high = df["high"].values
+    low = df["low"].values
+    close = df["close"].values
+
+    plus_dm = np.zeros(len(df))
+    minus_dm = np.zeros(len(df))
+    tr = np.zeros(len(df))
+
+    for i in range(1, len(df)):
+        h_diff = high[i] - high[i - 1]
+        l_diff = low[i - 1] - low[i]
+        plus_dm[i] = h_diff if (h_diff > l_diff and h_diff > 0) else 0.0
+        minus_dm[i] = l_diff if (l_diff > h_diff and l_diff > 0) else 0.0
+        tr[i] = max(high[i] - low[i],
+                     abs(high[i] - close[i - 1]),
+                     abs(low[i] - close[i - 1]))
+
+    # Smoothed with Wilder's method
+    atr_smooth = np.zeros(len(df))
+    plus_smooth = np.zeros(len(df))
+    minus_smooth = np.zeros(len(df))
+
+    atr_smooth[period] = np.sum(tr[1:period + 1])
+    plus_smooth[period] = np.sum(plus_dm[1:period + 1])
+    minus_smooth[period] = np.sum(minus_dm[1:period + 1])
+
+    for i in range(period + 1, len(df)):
+        atr_smooth[i] = atr_smooth[i - 1] - (atr_smooth[i - 1] / period) + tr[i]
+        plus_smooth[i] = plus_smooth[i - 1] - (plus_smooth[i - 1] / period) + plus_dm[i]
+        minus_smooth[i] = minus_smooth[i - 1] - (minus_smooth[i - 1] / period) + minus_dm[i]
+
+    # DI+ DI- DX
+    dx_values = []
+    for i in range(period, len(df)):
+        if atr_smooth[i] == 0:
+            continue
+        plus_di = 100.0 * plus_smooth[i] / atr_smooth[i]
+        minus_di = 100.0 * minus_smooth[i] / atr_smooth[i]
+        di_sum = plus_di + minus_di
+        if di_sum == 0:
+            continue
+        dx_values.append(abs(plus_di - minus_di) / di_sum * 100.0)
+
+    if len(dx_values) < period:
+        return 25.0
+
+    # ADX = SMA of DX
+    adx = np.mean(dx_values[-period:])
+    return float(adx)
+
+
+def _detect_market_regime(df: pd.DataFrame, adx_period: int = 14,
+                          atr_period: int = 14,
+                          adx_sideways: float = 18.0,
+                          adx_strong: float = 30.0) -> str:
+    """
+    Detecta regime de mercado usando ADX + ATR relativo.
+    Retorna: 'STRONG_TREND' | 'NORMAL_TREND' | 'SIDEWAYS' | 'LOW_ACTIVITY'
+    """
+    active, atr_ratio = _is_market_active(df, atr_period, lookback=50, factor=0.6)
+    if not active and atr_ratio < 0.4:
+        return "LOW_ACTIVITY"
+
+    adx = _compute_adx(df, adx_period)
+
+    if adx >= adx_strong:
+        return "STRONG_TREND"
+    elif adx >= adx_sideways:
+        return "NORMAL_TREND"
+    else:
+        return "SIDEWAYS"
+
+
+def _is_move_exhausted(df: pd.DataFrame, atr: float,
+                       lookback: int = 5, mult: float = 4.0) -> bool:
+    """
+    Detecta exaustão de movimento: soma dos corpos das últimas N velas > mult × ATR.
+    Mercado esticado = entrada arriscada.
+    """
+    if len(df) < lookback or atr <= 0:
+        return False
+    body_sum = sum(abs(df.iloc[-i]["close"] - df.iloc[-i]["open"]) for i in range(1, lookback + 1))
+    return body_sum > mult * atr
+
+
+def _compute_spike_risk(candles_since_spike: int, expected_interval: int) -> float:
+    """
+    Modelo de risco de spike: quanto mais tempo sem spike, maior probabilidade.
+    spike_risk = candles_since / expected_interval
+    > 1.0 = acima do intervalo esperado (alto risco)
+    """
+    if expected_interval <= 0:
+        return 0.0
+    return candles_since_spike / expected_interval
+
+
+def _get_dynamic_tp_multiplier(regime: str, base_mult: float) -> float:
+    """TP adaptativo por regime de mercado."""
+    if regime == "STRONG_TREND":
+        return base_mult * 1.25   # Trend forte: TP mais ambicioso
+    elif regime == "SIDEWAYS":
+        return base_mult * 0.6    # Lateral: TP conservador
+    elif regime == "LOW_ACTIVITY":
+        return base_mult * 0.5    # Mercado parado: TP mínimo
+    return base_mult              # NORMAL_TREND: base
+
+
+def _get_dynamic_confidence_threshold(engine: str, regime: str,
+                                      base: float) -> float:
+    """Threshold de confiança dinâmico por engine e regime."""
+    adjustment = 0.0
+    if regime == "SIDEWAYS":
+        adjustment = 0.10         # Lateral: exige mais confiança
+    elif regime == "LOW_ACTIVITY":
+        adjustment = 0.15         # Mercado morto: muito mais exigente
+    elif regime == "STRONG_TREND":
+        adjustment = -0.05        # Trend forte: ligeiramente menor
+    return max(base + adjustment, 0.30)
+
+
+def _is_spread_acceptable_atr(spread_value: float, atr: float,
+                              max_ratio: float = 0.15) -> Tuple[bool, float]:
+    """
+    Spread aceitável vs ATR: spread <= max_ratio × ATR.
+    Retorna (aceitável, ratio_atual).
+    """
+    if atr <= 0:
+        return (True, 0.0)
+    ratio = spread_value / atr
+    return (ratio <= max_ratio, ratio)
+
+
+def _get_adaptive_risk_percent(base_pct: float, regime: str,
+                               spike_risk: float,
+                               consecutive_losses: int = 0) -> float:
+    """
+    Risco adaptativo: reduz em mercado lateral, spike risk alto, ou perdas consecutivas.
+    """
+    pct = base_pct
+
+    # Regime adjustment
+    if regime == "SIDEWAYS":
+        pct *= 0.5               # Metade do risco em lateral
+    elif regime == "LOW_ACTIVITY":
+        pct *= 0.3               # 30% do risco em mercado morto
+
+    # Spike risk adjustment
+    if spike_risk > 1.0:
+        pct *= 0.7               # 70% se acima do intervalo esperado
+    elif spike_risk > 1.3:
+        pct *= 0.5               # 50% se muito acima
+
+    # Consecutive losses
+    if consecutive_losses >= 3:
+        pct *= 0.5
+    elif consecutive_losses >= 2:
+        pct *= 0.7
+
+    return max(pct, 0.05)        # Mínimo 0.05%
+
+
+def _get_adaptive_cooldown(last_result: str, consecutive_losses: int = 0) -> int:
+    """
+    Cooldown adaptativo em segundos.
+    win → 5min | loss → 20min | 3+ losses → 60min | catastrophic → 90min
+    """
+    if last_result == "catastrophic":
+        return 90 * 60
+    if consecutive_losses >= 3:
+        return 60 * 60
+    if last_result == "loss":
+        return 20 * 60
+    if last_result == "win":
+        return 5 * 60
+    return 10 * 60               # default
+
+
 # ═══════════════════════════ Boom & Crash Strategy ═══════════════════════════
 
 class _AntiSpikeEngine:
@@ -212,23 +492,10 @@ class _AntiSpikeEngine:
 
     def _detect_last_spike(self, df: pd.DataFrame, atr: float, stype: str) -> int:
         """
-        Conta velas desde o último spike.
-        Spike = vela com corpo > 3× ATR na direção do spike do índice.
+        Conta velas desde o último spike (v4: detecção por corpo + wick + range).
         Retorna candles_since_spike (999 se nenhum encontrado).
         """
-        lookback = min(50, len(df))
-        threshold = atr * self.strat.spike_candle_atr_mult
-
-        for i in range(len(df) - 1, max(len(df) - lookback - 1, -1), -1):
-            candle = df.iloc[i]
-            body = abs(candle["close"] - candle["open"])
-            if body > threshold:
-                if stype == "boom" and candle["close"] > candle["open"]:  # Spike UP
-                    return len(df) - 1 - i
-                elif stype == "crash" and candle["close"] < candle["open"]:  # Spike DOWN
-                    return len(df) - 1 - i
-
-        return 999
+        return _detect_last_spike_enhanced(df, atr, stype, self.strat.spike_candle_atr_mult)
 
     def _count_consecutive_candles(self, df: pd.DataFrame) -> Tuple[int, str]:
         """
@@ -292,6 +559,20 @@ class _AntiSpikeEngine:
         if atr <= 0 or pd.isna(atr):
             return ("NO_TRADE", None, "ATR inválido", 0.0)
 
+        # ── ATR atividade real (v4: ATR > 0 sozinho é inútil) ──
+        active, atr_ratio = _is_market_active(
+            df, self.strat.atr_period,
+            self.strat.atr_activity_lookback, self.strat.atr_activity_factor
+        )
+        if not active:
+            return ("NO_TRADE", None, f"LOW_ACTIVITY: ATR_ratio={atr_ratio:.2f}<{self.strat.atr_activity_factor}", 0.0)
+
+        # ── Regime de mercado via ADX (v4) ──
+        regime = _detect_market_regime(
+            df, self.strat.adx_period, self.strat.atr_period,
+            self.strat.adx_sideways, self.strat.adx_strong_trend
+        )
+
         price = close.iloc[-1]
         ema50_val = ema50.iloc[-1]
         ema200_val = ema200.iloc[-1]
@@ -345,6 +626,25 @@ class _AntiSpikeEngine:
         # FILTRO 4: Preço EXTREMAMENTE longe da EMA50 (>15 ATR = mercado anômalo)
         if ema_distance > self.strat.max_ema_distance_atr:
             blocks.append(f"dist_EMA={ema_distance:.1f}ATR⚠️esticado")
+
+        # FILTRO 5 (v4): Exaustão de movimento
+        if _is_move_exhausted(df, atr, self.strat.exhaust_lookback, self.strat.exhaust_atr_mult):
+            blocks.append("movimento_exausto⚠️")
+
+        # FILTRO 6 (v4): Spike risk model
+        idx = self._get_index_number(symbol)
+        expected_map = {300: self.strat.spike_risk_expected_300,
+                        500: self.strat.spike_risk_expected_500,
+                        1000: self.strat.spike_risk_expected_1000}
+        spike_risk = _compute_spike_risk(candles_since_spike, expected_map.get(idx, 80))
+        if spike_risk > self.strat.spike_risk_max:
+            blocks.append(f"SpikeRisk={spike_risk:.2f}>{self.strat.spike_risk_max}⚠️")
+
+        # FILTRO 7 (v4): Bloquear em SIDEWAYS/LOW_ACTIVITY
+        if regime == "LOW_ACTIVITY":
+            blocks.append(f"regime={regime}")
+        elif regime == "SIDEWAYS":
+            blocks.append(f"regime={regime}(ADX baixo)")
 
         if blocks:
             reason = "BLOQUEADO: " + ", ".join(blocks)
@@ -450,21 +750,41 @@ class _AntiSpikeEngine:
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
                         df: pd.DataFrame = None) -> Tuple[float, float]:
         """
-        Boom/Crash: SEM SL fixo (spike é temporário, drift recupera).
-        SL=0 para o broker (sem stop loss).
-        TP = ATR × 2 como alvo.
-        Retorna também sl_dist_for_lot = ATR × 3 (apenas para cálculo de lote).
+        Boom/Crash: Hard SL REAL no broker (v4) + TP dinâmico por regime.
+        Hard SL = max(ATR × 3.5, maior_spike_recente × 1.2).
+        Mantém proteção soft via IA (spike recovery) como segunda camada.
         """
-        tp_dist = atr * self.strat.atr_tp_multiplier
+        # ── Regime para TP dinâmico ──
+        regime = "NORMAL_TREND"
+        if df is not None and len(df) >= 60:
+            regime = _detect_market_regime(
+                df, self.strat.adx_period, self.strat.atr_period,
+                self.strat.adx_sideways, self.strat.adx_strong_trend
+            )
+
+        tp_mult = _get_dynamic_tp_multiplier(regime, self.strat.atr_tp_multiplier)
+        tp_dist = atr * tp_mult
+
+        # ── Hard SL: max(ATR×3.5, spike_magnitude×1.2) ──
+        sl_atr = atr * self.strat.hard_sl_atr_mult
+
+        sl_spike = 0.0
+        if df is not None:
+            stype = "boom" if direction == "SELL" else "crash"
+            spike_mag = _get_max_recent_spike_magnitude(df, atr, stype, lookback=50)
+            if spike_mag > 0:
+                sl_spike = spike_mag * self.strat.hard_sl_spike_mult
+
+        hard_sl_dist = max(sl_atr, sl_spike)
 
         if direction == "SELL":
-            return (0.0, price - tp_dist)  # SL=0 = sem stop loss
+            return (price + hard_sl_dist, price - tp_dist)
         else:
-            return (0.0, price + tp_dist)  # SL=0 = sem stop loss
+            return (price - hard_sl_dist, price + tp_dist)
 
     def sl_dist_for_lot(self, atr: float) -> float:
-        """Distância fictícia de SL apenas para cálculo de lote (ATR × 3)."""
-        return atr * 3.0
+        """Distância de SL para cálculo de lote (usa hard SL mult)."""
+        return atr * self.strat.hard_sl_atr_mult
 
 
 # ═══════════════════════════ Drift Riding (Fallback) ════════════════════════
@@ -493,21 +813,9 @@ class _DriftRidingEngine:
         return 1000
 
     def _detect_recent_spike(self, df: pd.DataFrame, atr: float, stype: str) -> Tuple[bool, int]:
-        """Detecta spike recente e conta velas desde ele."""
-        lookback = min(30, len(df))
-        if len(df) < lookback:
-            return (False, 999)
-        recent = df.iloc[-lookback:]
-        threshold = atr * self.strat.spike_candle_atr_mult
-        for i in range(len(recent) - 1, -1, -1):
-            candle = recent.iloc[i]
-            body = abs(candle["close"] - candle["open"])
-            if body > threshold:
-                if stype == "boom" and candle["close"] > candle["open"]:
-                    return (True, len(recent) - 1 - i)
-                elif stype == "crash" and candle["close"] < candle["open"]:
-                    return (True, len(recent) - 1 - i)
-        return (False, 999)
+        """Detecta spike recente usando detecção melhorada (v4: corpo+wick+range)."""
+        candles_since = _detect_last_spike_enhanced(df, atr, stype, self.strat.spike_candle_atr_mult)
+        return (candles_since < 999, candles_since)
 
     def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
         """Avalia usando scoring/confidence (mais permissivo que Anti-Spike)."""
@@ -547,6 +855,20 @@ class _DriftRidingEngine:
         if spike_found and candles_since < min_spike_dist:
             return ("NO_TRADE", None,
                     f"DR_spike_recente({candles_since}<{min_spike_dist}v)", 0.0)
+
+        # ── Regime + Exaustão (v4) ──
+        regime = _detect_market_regime(
+            df, self.strat.adx_period, self.strat.atr_period,
+            self.strat.adx_sideways, self.strat.adx_strong_trend
+        )
+        if regime == "LOW_ACTIVITY":
+            return ("NO_TRADE", None, f"DR_regime={regime}", 0.0)
+
+        if _is_move_exhausted(df, atr, self.strat.exhaust_lookback, self.strat.exhaust_atr_mult):
+            return ("NO_TRADE", None, "DR_movimento_exausto", 0.0)
+
+        # Threshold dinâmico por regime
+        min_conf = _get_dynamic_confidence_threshold("drift_ride", regime, self._MIN_CONFIDENCE)
 
         confidence = 0.0
         reasons = []
@@ -660,11 +982,11 @@ class _DriftRidingEngine:
         reason_str = ", ".join(reasons) if reasons else "sem sinais"
         full_reason = f"DRIFT_RIDE({stype.upper()}→{direction}): {reason_str} | Stoch={stoch_k:.0f}/{stoch_d:.0f}"
 
-        if confidence >= self._MIN_CONFIDENCE:
+        if confidence >= min_conf:
             return ("DRIFT_RIDE", direction, full_reason, confidence)
 
         return ("NO_TRADE", None,
-                f"DriftConf insuf {stype}({direction}): {confidence:.2f} — {reason_str}", confidence)
+                f"DriftConf insuf {stype}({direction}): {confidence:.2f}<{min_conf:.2f} — {reason_str}", confidence)
 
 
 # ═══════════════════════════ Coordenador Boom/Crash ═════════════════════════
@@ -745,11 +1067,22 @@ class VolatilityEngine:
         Avalia um símbolo Volatility.
         Retorna: (strategy_name, direction, reason, confidence)
 
-        v3.1: RSI extremo bloqueia mean-reversion (momentum > reversão).
-              Favorece trend-following quando Vol está em tendência forte.
+        v4: Regime ADX + threshold dinâmico + bloqueio LOW_ACTIVITY.
         """
         if len(df) < 60:
             return ("NO_TRADE", None, "Dados insuficientes para Volatility", 0.0)
+
+        # ── Regime de mercado (v4) ──
+        regime = _detect_market_regime(
+            df, self.strat.adx_period, 14,
+            self.strat.adx_sideways, self.strat.adx_strong_trend
+        )
+        if regime == "LOW_ACTIVITY":
+            return ("NO_TRADE", None, f"Vol regime={regime} — mercado inativo", 0.0)
+
+        # Threshold dinâmico por regime
+        base_threshold = 0.35
+        min_conf = _get_dynamic_confidence_threshold("volatility", regime, base_threshold)
 
         ind = _compute_base_indicators(df, self.strat.ema_spans, self.strat.rsi_period)
 
@@ -834,26 +1167,24 @@ class VolatilityEngine:
         buy_score = (mr_buy_score * mr_weight) + (mom_buy_score * mom_weight)
         sell_score = (mr_sell_score * mr_weight) + (mom_sell_score * mom_weight)
 
-        # Detectar regime para log
+        # Detectar EMA regime para log (complementa ADX regime)
         if ema_fast > ema_mid > ema_slow:
-            regime = "TREND_UP"
+            ema_regime = "TREND_UP"
         elif ema_fast < ema_mid < ema_slow:
-            regime = "TREND_DOWN"
+            ema_regime = "TREND_DOWN"
         else:
-            regime = "RANGE"
+            ema_regime = "RANGE"
 
-        # ── FILTRO DE CONFLIITO: Mean-Reversion CONTRA tendência forte ──
-        # Se EMAs mostram tendência forte mas MR quer ir contra → bloqueia MR
-        # Ex: TREND_DOWN mas MR diz BUY = catching falling knife
-        if regime == "TREND_DOWN" and mr_buy_score > 0 and mom_sell_score > mom_buy_score:
-            mr_buy_score = 0.0  # anula mean-reversion contra tendência
-            buy_score = mom_buy_score * mom_weight  # recalcular
-        if regime == "TREND_UP" and mr_sell_score > 0 and mom_buy_score > mom_sell_score:
+        # ── FILTRO DE CONFLITO: Mean-Reversion CONTRA tendência forte ──
+        if ema_regime == "TREND_DOWN" and mr_buy_score > 0 and mom_sell_score > mom_buy_score:
+            mr_buy_score = 0.0
+            buy_score = mom_buy_score * mom_weight
+        if ema_regime == "TREND_UP" and mr_sell_score > 0 and mom_buy_score > mom_sell_score:
             mr_sell_score = 0.0
             sell_score = mom_sell_score * mom_weight
 
-        # Determinar estratégia dominante
-        if buy_score >= 0.35 and buy_score > sell_score + 0.05:
+        # Determinar estratégia dominante (v4: threshold dinâmico)
+        if buy_score >= min_conf and buy_score > sell_score + 0.05:
             if mr_buy_score > mom_buy_score:
                 strategy = "VOL_MEAN_REVERT"
             else:
@@ -861,12 +1192,13 @@ class VolatilityEngine:
             reason = (
                 f"VOL {strategy}: MR={mr_buy_score:.2f}×{mr_weight}, "
                 f"MOM={mom_buy_score:.2f}×{mom_weight}, RSI={rsi:.0f}, BB={bb_pos:.2f}"
+                f" [regime={regime},thr={min_conf:.2f}]"
             )
             if rsi_extreme:
                 reason += f" [RSI_extreme={rsi:.0f}→MR_blocked]"
             return (strategy, "BUY", reason, buy_score)
 
-        if sell_score >= 0.35 and sell_score > buy_score + 0.05:
+        if sell_score >= min_conf and sell_score > buy_score + 0.05:
             if mr_sell_score > mom_sell_score:
                 strategy = "VOL_MEAN_REVERT"
             else:
@@ -874,6 +1206,7 @@ class VolatilityEngine:
             reason = (
                 f"VOL {strategy}: MR={mr_sell_score:.2f}×{mr_weight}, "
                 f"MOM={mom_sell_score:.2f}×{mom_weight}, RSI={rsi:.0f}, BB={bb_pos:.2f}"
+                f" [regime={regime},thr={min_conf:.2f}]"
             )
             if rsi_extreme:
                 reason += f" [RSI_extreme={rsi:.0f}→MR_blocked]"
@@ -883,12 +1216,22 @@ class VolatilityEngine:
         if rsi_extreme:
             extra = f" [RSI_extreme={rsi:.0f}→MR_blocked]"
         return ("NO_TRADE", None,
-                f"Vol sem confluência: BUY={buy_score:.2f} SELL={sell_score:.2f} RSI={rsi:.0f}{extra}", 0.0)
+                f"Vol sem confluência: BUY={buy_score:.2f} SELL={sell_score:.2f} RSI={rsi:.0f} regime={regime}{extra}", 0.0)
 
-    def calculate_sl_tp(self, direction: str, price: float, atr: float) -> Tuple[float, float]:
-        """SL/TP para Volatility com trailing agressivo disponível."""
+    def calculate_sl_tp(self, direction: str, price: float, atr: float,
+                        df: pd.DataFrame = None) -> Tuple[float, float]:
+        """SL/TP para Volatility com TP dinâmico por regime (v4)."""
         sl_dist = atr * self.strat.atr_sl_multiplier
-        tp_dist = atr * self.strat.atr_tp_multiplier
+
+        # TP dinâmico por regime
+        regime = "NORMAL_TREND"
+        if df is not None and len(df) >= 60:
+            regime = _detect_market_regime(
+                df, self.strat.adx_period, 14,
+                self.strat.adx_sideways, self.strat.adx_strong_trend
+            )
+        tp_mult = _get_dynamic_tp_multiplier(regime, self.strat.atr_tp_multiplier)
+        tp_dist = atr * tp_mult
 
         if direction == "BUY":
             return (price - sl_dist, price + tp_dist)
@@ -916,43 +1259,124 @@ class AutomaticSyntheticsEngine:
         self.volatility = VolatilityEngine(settings)
 
         self._last_trade_time: Dict[str, datetime] = {}
+        # v4: Estado para cooldown adaptativo e equity protection
+        self._last_trade_result: Dict[str, str] = {}       # symbol → "win"|"loss"|"catastrophic"
+        self._consecutive_losses: Dict[str, int] = {}       # symbol → count
+        self._equity_snapshots: List[Tuple[float, float]] = []  # [(timestamp, equity)]
+        self._equity_paused_until: float = 0.0              # timestamp até quando pausar
 
     # ── Filtros ──────────────────────────────────────────────────────────────
 
     def _check_cooldown(self, symbol: str) -> bool:
-        """Verifica cooldown por símbolo."""
+        """Verifica cooldown adaptativo (v4): depende do resultado recente."""
         last = self._last_trade_time.get(symbol)
         if last is None:
             return False
         elapsed = (datetime.utcnow() - last).total_seconds()
-        cooldown = self.synth_cfg.cooldownMinutesBetweenTrades * 60
+        # v4: Cooldown adaptativo baseado em resultado recente
+        last_result = self._last_trade_result.get(symbol, "none")
+        consec = self._consecutive_losses.get(symbol, 0)
+        cooldown = _get_adaptive_cooldown(last_result, consec)
         if elapsed < cooldown:
-            logger.debug("[Synthetics] %s cooldown: %.0fs restantes", symbol, cooldown - elapsed)
+            logger.debug("[Synthetics] %s cooldown adaptativo: %.0fs restantes (result=%s, losses=%d)",
+                         symbol, cooldown - elapsed, last_result, consec)
             return True
         return False
 
-    def _check_spread(self, symbol: str) -> bool:
-        """Verifica spread do símbolo usando spread relativo (% do preço)."""
+    def _check_spread(self, symbol: str, atr: float = 0.0) -> bool:
+        """Verifica spread: absoluto (% preço) + relativo ao ATR (v4)."""
         info = mt5.symbol_info(symbol)
         if not info:
             return True
         tick = mt5.symbol_info_tick(symbol)
         if not tick or tick.ask <= 0:
             return True
-        # Spread relativo: spread em pontos * point / preço * 100 = percentual
+        # Spread em valor absoluto
         spread_value = info.spread * info.point
         spread_pct = (spread_value / tick.ask) * 100
-        # Limites por tipo de instrumento sintético:
-        # Boom/Crash: até 0.5% é normal (spikes geram spreads maiores)
-        # Volatility: até 0.3% é aceitável
+        # Limites absolutos por tipo de instrumento
         max_spread_pct = 0.5 if ("Boom" in symbol or "Crash" in symbol) else 0.3
         if spread_pct > max_spread_pct:
             logger.warning("[Synthetics] %s spread alto: %.3f%% > %.1f%% (raw=%d pts)",
                            symbol, spread_pct, max_spread_pct, info.spread)
             return True
+        # v4: Spread relativo ao ATR (se ATR disponível)
+        if atr > 0:
+            acceptable, ratio = _is_spread_acceptable_atr(
+                spread_value, atr, self.synth_cfg.spread_atr_max_ratio
+            )
+            if not acceptable:
+                logger.warning("[Synthetics] %s spread/ATR alto: ratio=%.3f > %.2f",
+                               symbol, ratio, self.synth_cfg.spread_atr_max_ratio)
+                return True
         return False
 
-    def _calculate_lot(self, symbol: str, sl_dist: float) -> float:
+    def _check_equity_protection(self) -> bool:
+        """
+        v4: Equity protection layer — pausa se drawdown abrupto.
+        Retorna True se deve BLOQUEAR novas entradas.
+        """
+        import time as _time
+
+        now = _time.time()
+
+        # Se já está em modo pausa
+        if now < self._equity_paused_until:
+            remaining = self._equity_paused_until - now
+            logger.warning("[Synthetics] EQUITY PROTECTION: pausado, %.0fs restantes", remaining)
+            return True
+
+        account = mt5.account_info()
+        if not account:
+            return False
+
+        equity = account.equity
+
+        # Registrar snapshot
+        self._equity_snapshots.append((now, equity))
+
+        # Limpar snapshots antigos (mais de 30 min)
+        cutoff = now - 1800
+        self._equity_snapshots = [(t, e) for t, e in self._equity_snapshots if t > cutoff]
+
+        # Verificar drawdown na janela configurada
+        window_secs = self.synth_cfg.equity_drawdown_window_min * 60
+        window_start = now - window_secs
+        window_equities = [e for t, e in self._equity_snapshots if t >= window_start]
+
+        if len(window_equities) >= 2:
+            peak = max(window_equities)
+            if peak > 0:
+                dd_pct = ((peak - equity) / peak) * 100
+                if dd_pct >= self.synth_cfg.equity_drawdown_pause_pct:
+                    # Pausar por 15 minutos
+                    self._equity_paused_until = now + window_secs
+                    logger.warning(
+                        "[Synthetics] EQUITY PROTECTION ATIVADA: drawdown %.2f%% >= %.1f%% em %d min. "
+                        "Pausando novas entradas por %d min. Peak=$%.2f, Atual=$%.2f",
+                        dd_pct, self.synth_cfg.equity_drawdown_pause_pct,
+                        self.synth_cfg.equity_drawdown_window_min,
+                        self.synth_cfg.equity_drawdown_window_min,
+                        peak, equity
+                    )
+                    return True
+
+        return False
+
+    def record_trade_result(self, symbol: str, result: str) -> None:
+        """
+        v4: Registra resultado de trade para cooldown adaptativo.
+        result: "win" | "loss" | "catastrophic"
+        """
+        self._last_trade_result[symbol] = result
+        if result in ("loss", "catastrophic"):
+            self._consecutive_losses[symbol] = self._consecutive_losses.get(symbol, 0) + 1
+        elif result == "win":
+            self._consecutive_losses[symbol] = 0
+
+    def _calculate_lot(self, symbol: str, sl_dist: float,
+                       regime: str = "NORMAL_TREND",
+                       spike_risk: float = 0.0) -> float:
         """
         Calcula lote seguro para sintéticos com múltiplas camadas de proteção.
 
@@ -991,11 +1415,14 @@ class AutomaticSyntheticsEngine:
             hard_max = max(0.10, (balance / 10000.0) * 0.30)
 
         # --- Camada 2: Cálculo baseado em risco ---
-        # Risco por trade: per-index para Boom/Crash, global para Volatility
+        # v4: Risco adaptativo por regime, spike risk e perdas consecutivas
         if category in ("boom", "crash"):
-            risk_pct = min(self.boom_crash._get_risk_pct(symbol), 1.0)
+            base_risk_pct = min(self.boom_crash._get_risk_pct(symbol), 1.0)
         else:
-            risk_pct = min(self.synth_cfg.riskPerTradePct, 1.0)
+            base_risk_pct = min(self.synth_cfg.riskPerTradePct, 1.0)
+
+        consec = self._consecutive_losses.get(symbol, 0)
+        risk_pct = _get_adaptive_risk_percent(base_risk_pct, regime, spike_risk, consec)
         risk_cash = balance * (risk_pct / 100.0)
 
         lot_size = sym_min  # fallback seguro
@@ -1174,11 +1601,17 @@ class AutomaticSyntheticsEngine:
         """
         category = _classify_synthetic(symbol)
 
+        # v4: Equity protection layer
+        if self._check_equity_protection():
+            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                    blockReason="EQUITY_PROTECTION: drawdown abrupto — pausado")
+
         # Filtros de infraestrutura
         if self._check_cooldown(symbol):
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason="Cooldown ativo")
 
+        # Spread check (sem ATR ainda, verificação absoluta apenas)
         if self._check_spread(symbol):
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason="Spread excedeu limites")
@@ -1263,15 +1696,31 @@ class AutomaticSyntheticsEngine:
         price = tick.ask if direction == "BUY" else tick.bid
 
         if category in ("boom", "crash"):
-            sl, tp = self.boom_crash.calculate_sl_tp(direction, price, atr)
-            # Boom/Crash: sem SL fixo, usar distância fictícia para cálculo de lote
+            sl, tp = self.boom_crash.calculate_sl_tp(direction, price, atr, df)
             sl_dist = self.boom_crash.sl_dist_for_lot(atr)
         else:
-            sl, tp = self.volatility.calculate_sl_tp(direction, price, atr)
+            sl, tp = self.volatility.calculate_sl_tp(direction, price, atr, df)
             sl_dist = abs(price - sl)
 
-        # Lote dinâmico
-        lot = self._calculate_lot(symbol, sl_dist)
+        # v4: Regime + spike risk para lot sizing adaptativo
+        regime_for_lot = _detect_market_regime(df, 14, 14)
+        spike_risk_for_lot = 0.0
+        if category in ("boom", "crash"):
+            stype = _classify_synthetic(symbol)
+            candles_since = _detect_last_spike_enhanced(df, atr, stype)
+            idx_num = self.boom_crash._anti_spike._get_index_number(symbol)
+            expected_map = {300: self.boom_crash.strat.spike_risk_expected_300,
+                            500: self.boom_crash.strat.spike_risk_expected_500,
+                            1000: self.boom_crash.strat.spike_risk_expected_1000}
+            spike_risk_for_lot = _compute_spike_risk(candles_since, expected_map.get(idx_num, 80))
+
+        # v4: Spread vs ATR check (com ATR agora disponível)
+        if self._check_spread(symbol, atr):
+            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                    blockReason="Spread vs ATR excedeu limites")
+
+        # Lote dinâmico (v4: regime + spike risk)
+        lot = self._calculate_lot(symbol, sl_dist, regime_for_lot, spike_risk_for_lot)
         if lot <= 0:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason="Lote zero — volume mínimo excede limite de risco")
@@ -1285,23 +1734,8 @@ class AutomaticSyntheticsEngine:
         # Registrar trade time
         self._last_trade_time[symbol] = datetime.utcnow()
 
-        # Regime para log
-        if category in ("boom", "crash"):
-            _close_s = df["close"]
-            _ema50 = _close_s.ewm(span=50, adjust=False).mean().iloc[-1]
-            _ema200 = _close_s.ewm(span=200, adjust=False).mean().iloc[-1]
-            regime = "TREND_DOWN" if _ema50 < _ema200 else "TREND_UP"
-        else:
-            ema_spans = self.volatility.strat.ema_spans
-            ema_fast = ind[f"ema{ema_spans[0]}"]
-            ema_mid = ind[f"ema{ema_spans[1]}"]
-            ema_slow = ind[f"ema{ema_spans[2]}"]
-            if ema_fast > ema_mid > ema_slow:
-                regime = "TREND_UP"
-            elif ema_fast < ema_mid < ema_slow:
-                regime = "TREND_DOWN"
-            else:
-                regime = "RANGE"
+        # Regime para log (v4: ADX-based)
+        regime = regime_for_lot
 
         logger.info(
             "[Synthetics] DECISÃO: %s %s | Strat=%s | SL=%.5f TP=%.5f | Lote=%.2f | %s",
