@@ -132,7 +132,7 @@ def _compute_base_indicators(df: pd.DataFrame, ema_spans: list, rsi_period: int 
 
 # ═══════════════════════════ Boom & Crash Strategy ═══════════════════════════
 
-class BoomCrashEngine:
+class _AntiSpikeEngine:
     """
     Anti-Spike Trend Continuation Strategy para Boom & Crash.
 
@@ -373,6 +373,15 @@ class BoomCrashEngine:
             if atr > 0:
                 passes.append("ATR>0")
 
+            # C5: MOMENTUM UP — últimas 3 velas com fechamento subindo
+            # Crash BUY historicamente tem 11% WR, precisa confirmação extra
+            if len(df) >= 4:
+                last3 = df["close"].iloc[-3:].values
+                if last3[0] < last3[1] < last3[2]:
+                    passes.append("Mom3v↑")
+                else:
+                    fails.append("Mom3v_sem_subida")
+
         else:
             return ("NO_TRADE", None, f"Tipo desconhecido: {stype}", 0.0)
 
@@ -400,6 +409,213 @@ class BoomCrashEngine:
             return (price + sl_dist, price - tp_dist)
         else:
             return (price - sl_dist, price + tp_dist)
+
+
+# ═══════════════════════════ Drift Riding (Fallback) ════════════════════════
+
+class _DriftRidingEngine:
+    """
+    Estratégia DRIFT RIDING original (scoring/confidence).
+    Boom = SELL (drift desce) · Crash = BUY (drift sobe).
+    Usa EMAs [5,13,34], RSI, MACD, BB como sistema de pontuação.
+    Funciona como fallback quando Anti-Spike bloqueia.
+    """
+
+    _EMA_SPANS = [5, 13, 34]
+    _RSI_PERIOD = 7
+    _MIN_CONFIDENCE = 0.40
+
+    def __init__(self, settings: Settings) -> None:
+        self.cfg = settings.automatic_synthetics
+        self.strat = self.cfg.boom_crash_strategy
+
+    def _detect_recent_spike(self, df: pd.DataFrame, atr: float, stype: str) -> Tuple[bool, int]:
+        """Detecta spike recente e conta velas desde ele."""
+        lookback = min(30, len(df))
+        if len(df) < lookback:
+            return (False, 999)
+        recent = df.iloc[-lookback:]
+        threshold = atr * self.strat.spike_candle_atr_mult
+        for i in range(len(recent) - 1, -1, -1):
+            candle = recent.iloc[i]
+            body = abs(candle["close"] - candle["open"])
+            if body > threshold:
+                if stype == "boom" and candle["close"] > candle["open"]:
+                    return (True, len(recent) - 1 - i)
+                elif stype == "crash" and candle["close"] < candle["open"]:
+                    return (True, len(recent) - 1 - i)
+        return (False, 999)
+
+    def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
+        """Avalia usando scoring/confidence (mais permissivo que Anti-Spike)."""
+        stype = _classify_synthetic(symbol)
+        if stype not in ("boom", "crash"):
+            return ("NO_TRADE", None, f"Não é Boom/Crash: {symbol}", 0.0)
+        if len(df) < 60:
+            return ("NO_TRADE", None, "Dados insuficientes para Drift Riding", 0.0)
+
+        ind = _compute_base_indicators(df, self._EMA_SPANS, self._RSI_PERIOD)
+        ema_fast = ind[f"ema{self._EMA_SPANS[0]}"]
+        ema_mid = ind[f"ema{self._EMA_SPANS[1]}"]
+        ema_slow = ind[f"ema{self._EMA_SPANS[2]}"]
+        rsi = ind["rsi"]
+        macd_hist = ind["macd_hist"]
+        macd_prev = ind["macd_hist_prev"]
+        bb_pos = ind["bb_position"]
+        atr = ind["atr"]
+
+        if atr <= 0 or pd.isna(atr):
+            return ("NO_TRADE", None, "ATR inválido", 0.0)
+
+        spike_found, candles_since = self._detect_recent_spike(df, atr, stype)
+
+        confidence = 0.0
+        reasons = []
+
+        if stype == "boom":
+            direction = "SELL"
+            # EMAs descendentes
+            if ema_fast < ema_mid < ema_slow:
+                confidence += 0.25
+                reasons.append("EMAs↓alinhadas")
+            elif ema_fast < ema_mid:
+                confidence += 0.15
+                reasons.append("EMA5<EMA13")
+            # RSI zona segura para SELL (15-55 = drift normal)
+            if 15 < rsi < 55:
+                confidence += 0.20
+                reasons.append(f"RSI={rsi:.0f}ok")
+            elif rsi > 65:
+                confidence -= 0.10
+                reasons.append(f"RSI={rsi:.0f}alto⚠️")
+            # Pós-spike (melhor momento)
+            if spike_found and 3 <= candles_since <= 20:
+                confidence += 0.20
+                reasons.append(f"pós-spike({candles_since}v)")
+            elif not spike_found:
+                confidence += 0.10
+                reasons.append("drift-longo")
+            # MACD confirmando
+            if macd_hist < 0 and macd_hist < macd_prev:
+                confidence += 0.15
+                reasons.append("MACD↓")
+            elif macd_hist < 0:
+                confidence += 0.05
+            # BB posição
+            if bb_pos < 0.40:
+                confidence += 0.10
+                reasons.append(f"BB={bb_pos:.2f}")
+            # Red flag
+            if rsi < 8:
+                confidence -= 0.15
+                reasons.append("RSI<8⚠️spike")
+
+        elif stype == "crash":
+            direction = "BUY"
+            # EMAs ascendentes
+            if ema_fast > ema_mid > ema_slow:
+                confidence += 0.25
+                reasons.append("EMAs↑alinhadas")
+            elif ema_fast > ema_mid:
+                confidence += 0.15
+                reasons.append("EMA5>EMA13")
+            # RSI zona segura para BUY (45-85 = drift normal)
+            if 45 < rsi < 85:
+                confidence += 0.20
+                reasons.append(f"RSI={rsi:.0f}ok")
+            elif rsi < 30:
+                confidence -= 0.10
+                reasons.append(f"RSI={rsi:.0f}baixo⚠️")
+            # Pós-spike
+            if spike_found and 3 <= candles_since <= 20:
+                confidence += 0.20
+                reasons.append(f"pós-spike({candles_since}v)")
+            elif not spike_found:
+                confidence += 0.10
+                reasons.append("drift-longo")
+            # MACD
+            if macd_hist > 0 and macd_hist > macd_prev:
+                confidence += 0.15
+                reasons.append("MACD↑")
+            elif macd_hist > 0:
+                confidence += 0.05
+            # BB
+            if bb_pos > 0.60:
+                confidence += 0.10
+                reasons.append(f"BB={bb_pos:.2f}")
+            # Red flag
+            if rsi > 92:
+                confidence -= 0.15
+                reasons.append("RSI>92⚠️spike")
+            # Momentum extra: últimas 3 velas subindo (Crash BUY precisa confirmação)
+            if len(df) >= 4:
+                last3 = df["close"].iloc[-3:].values
+                if last3[0] < last3[1] < last3[2]:
+                    confidence += 0.10
+                    reasons.append("Mom3v↑")
+        else:
+            return ("NO_TRADE", None, f"Tipo desconhecido: {stype}", 0.0)
+
+        reason_str = ", ".join(reasons) if reasons else "sem sinais"
+        full_reason = f"DRIFT_RIDE({stype.upper()}→{direction}): {reason_str}"
+
+        if confidence >= self._MIN_CONFIDENCE:
+            return ("DRIFT_RIDE", direction, full_reason, confidence)
+
+        return ("NO_TRADE", None,
+                f"DriftConf insuf {stype}({direction}): {confidence:.2f} — {reason_str}", confidence)
+
+
+# ═══════════════════════════ Coordenador Boom/Crash ═════════════════════════
+
+class BoomCrashEngine:
+    """
+    Coordenador que tenta Anti-Spike (mais seguro) e cai para Drift Riding.
+
+    Fluxo:
+    1. Anti-Spike analisa → se ALL conditions pass → usa Anti-Spike
+    2. Se Anti-Spike bloqueia → Drift Riding analisa → se confiança >= 0.40 → usa
+    3. Se ambos falham → NO_TRADE
+
+    Isso garante mais trades (Drift Riding mais permissivo) sem perder
+    a segurança do Anti-Spike quando as condições ideais existem.
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        self.cfg = settings.automatic_synthetics
+        self.strat = self.cfg.boom_crash_strategy
+        self._anti_spike = _AntiSpikeEngine(settings)
+        self._drift_ride = _DriftRidingEngine(settings)
+
+    def _get_risk_pct(self, symbol: str) -> float:
+        """Proxy para o per-index risk (usado por _calculate_lot)."""
+        return self._anti_spike._get_risk_pct(symbol)
+
+    def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
+        """Tenta Anti-Spike primeiro, fallback para Drift Riding."""
+        # 1. Tentar Anti-Spike (estratégia primária, mais segura)
+        strat, direction, reason, conf = self._anti_spike.evaluate(symbol, df)
+        if strat != "NO_TRADE":
+            logger.info("[BoomCrash] %s → ANTI_SPIKE selecionada (conf=%.2f)", symbol, conf)
+            return (strat, direction, reason, conf)
+
+        anti_spike_reason = reason  # guardar motivo do bloqueio
+
+        # 2. Fallback: Drift Riding (mais permissivo, scoring)
+        strat2, direction2, reason2, conf2 = self._drift_ride.evaluate(symbol, df)
+        if strat2 != "NO_TRADE":
+            logger.info("[BoomCrash] %s → DRIFT_RIDE selecionada (conf=%.2f) [Anti-Spike: %s]",
+                        symbol, conf2, anti_spike_reason[:80])
+            return (strat2, direction2, reason2, conf2)
+
+        # 3. Ambas falharam
+        combined = f"AS:{anti_spike_reason[:60]} | DR:{reason2[:60]}"
+        return ("NO_TRADE", None, combined, max(conf, conf2))
+
+    def calculate_sl_tp(self, direction: str, price: float, atr: float,
+                        df: pd.DataFrame = None) -> Tuple[float, float]:
+        """SL/TP delegado para Anti-Spike (mesmos parâmetros para ambas)."""
+        return self._anti_spike.calculate_sl_tp(direction, price, atr, df)
 
 
 # ═══════════════════════════ Volatility Index Strategy ══════════════════════

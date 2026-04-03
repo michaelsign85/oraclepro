@@ -863,19 +863,32 @@ class TradingEngine:
                     if current_pnl_pts > atr_proxy * 0.5:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts, min_dist, digits, is_buy)
 
-                # ═══ VOLATILITY: Trailing agressivo ═══
+                # ═══ VOLATILITY: Trailing AGRESSIVO (3 faixas de proteção) ═══
                 else:
-                    # Breakeven: após lucro > 0.3% do preço, move SL para entrada
-                    be_threshold = pos.price_open * 0.003
+                    # Faixa 1: BE rápido — após lucro > 0.1% do preço (~35 pts Vol 75)
+                    be_threshold = pos.price_open * 0.001
                     if current_pnl_pts > be_threshold:
-                        self._move_sl_to_protect(pos, current_price, current_pnl_pts, min_dist, digits, is_buy)
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                 min_dist, digits, is_buy, lock_pct=0.40)
 
-                    # Trailing exit: se perde 50% do pico (quando pico > 0.5%)
-                    big_peak = pos.price_open * 0.005
-                    if current_peak > big_peak and current_pnl_pts < current_peak * 0.5:
+                    # Faixa 2: Lock 60% — após lucro > 0.3% (~104 pts)
+                    mid_threshold = pos.price_open * 0.003
+                    if current_pnl_pts > mid_threshold:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                 min_dist, digits, is_buy, lock_pct=0.60)
+
+                    # Faixa 3: Lock 75% — após lucro > 0.7% (~243 pts, big win)
+                    big_threshold = pos.price_open * 0.007
+                    if current_pnl_pts > big_threshold:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                 min_dist, digits, is_buy, lock_pct=0.75)
+
+                    # Trailing exit: se perde 50% do pico (quando pico > 0.3%)
+                    if current_peak > mid_threshold and current_pnl_pts < current_peak * 0.50:
                         logger.info(
-                            "[%s] VOL TRAILING EXIT #%d: Pico=%.2f, Atual=%.2f, Profit=$%.2f",
-                            pos.symbol, pos.ticket, current_peak, current_pnl_pts, pos.profit
+                            "[%s] VOL TRAILING EXIT #%d: Pico=%.2f, Atual=%.2f (%.0f%% do pico), Profit=$%.2f",
+                            pos.symbol, pos.ticket, current_peak, current_pnl_pts,
+                            (current_pnl_pts / current_peak * 100) if current_peak > 0 else 0, pos.profit
                         )
                         self.executor.close_position(pos.ticket)
                         self._cleanup_peak(peak_key, pos.symbol)
@@ -885,17 +898,16 @@ class TradingEngine:
                 logger.debug("Erro monitor sintéticos [%s]: %s", pos.symbol, exc)
 
     def _move_sl_to_protect(self, pos, current_price: float, pnl_pts: float,
-                            min_dist: float, digits: int, is_buy: bool) -> None:
-        """Move SL para proteger lucro: trava ~50% do lucro em pontos.
-        Threshold mínimo de 0.05% do preço para evitar spam de updates."""
+                            min_dist: float, digits: int, is_buy: bool,
+                            lock_pct: float = 0.50) -> None:
+        """Move SL para proteger lucro: trava lock_pct% do lucro em pontos.
+        Threshold mínimo de 0.03% do preço para evitar spam de updates."""
         import MetaTrader5 as mt5
 
-        # Travar 50% do lucro
-        lock_pct = 0.50
         lock_dist = pnl_pts * lock_pct
 
-        # Threshold mínimo: só atualiza se mudança > 0.05% do preço de entrada
-        min_change = pos.price_open * 0.0005
+        # Threshold mínimo: só atualiza se mudança > 0.03% do preço de entrada
+        min_change = pos.price_open * 0.0003
 
         if is_buy:
             new_sl = round(pos.price_open + lock_dist, digits)
