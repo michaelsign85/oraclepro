@@ -469,45 +469,73 @@ class AutomaticSyntheticsEngine:
         return False
 
     def _calculate_lot(self, symbol: str, sl_dist: float) -> float:
-        """Calcula lote com base no risco configurado."""
+        """
+        Calcula lote seguro para sintéticos com múltiplas camadas de proteção.
+
+        Limites de segurança hard-coded por tipo de instrumento (Deriv):
+        - Boom/Crash: máx 1.0 lote para contas até $10K, escala com saldo
+        - Volatility: máx 0.50 lote para contas até $10K, escala com saldo
+
+        Regra principal: risco máximo por trade = 1% do saldo (nunca mais).
+        """
         info = mt5.symbol_info(symbol)
         if not info:
-            return self.synth_cfg.minLot
+            return 0.20
 
-        # Usar limites do símbolo do broker (prioritário sobre config)
         sym_min = info.volume_min
         sym_max = info.volume_max
         sym_step = info.volume_step
-
-        logger.debug("[Synthetics] %s volume: min=%.2f max=%.2f step=%.2f",
-                     symbol, sym_min, sym_max, sym_step)
-
-        if self.synth_cfg.lotSizingMode == "fixed":
-            lot = self.synth_cfg.fixedLot
-            lot = round(lot / sym_step) * sym_step
-            return min(max(lot, sym_min), sym_max)
 
         account_info = mt5.account_info()
         if not account_info:
             return sym_min
 
         balance = account_info.balance
-        risk_cash = balance * (self.synth_cfg.riskPerTradePct / 100.0)
-
-        if info.trade_tick_size == 0 or sl_dist <= 0:
+        if balance <= 0:
             return sym_min
 
-        tick_val = info.trade_tick_value
-        tick_size = info.trade_tick_size
-        loss_in_ticks = sl_dist / tick_size
+        # --- Camada 1: Limites HARD por tipo de instrumento ---
+        # Escala linear: por cada $10K de saldo, permite X lotes
+        category = _classify_synthetic(symbol)
+        if category in ("boom", "crash"):
+            # Boom/Crash: 1.0 lote por $10K de saldo
+            hard_max = max(0.20, (balance / 10000.0) * 1.0)
+        elif category == "volatility":
+            # Volatility: 0.50 lote por $10K de saldo
+            hard_max = max(0.10, (balance / 10000.0) * 0.50)
+        else:
+            hard_max = max(0.10, (balance / 10000.0) * 0.30)
 
-        if loss_in_ticks <= 0 or tick_val <= 0:
-            return sym_min
+        # --- Camada 2: Cálculo baseado em risco ---
+        # Risco por trade: usa config mas NUNCA mais de 1% do saldo
+        risk_pct = min(self.synth_cfg.riskPerTradePct, 1.0)
+        risk_cash = balance * (risk_pct / 100.0)
 
-        lot_size = risk_cash / (loss_in_ticks * tick_val)
+        lot_size = sym_min  # fallback seguro
+
+        if info.trade_tick_size > 0 and sl_dist > 0 and info.trade_tick_value > 0:
+            tick_size = info.trade_tick_size
+            tick_val = info.trade_tick_value
+            loss_in_ticks = sl_dist / tick_size
+
+            if loss_in_ticks > 0:
+                lot_size = risk_cash / (loss_in_ticks * tick_val)
+
+        # --- Camada 3: Verificação por margem ---
+        # Não usar mais de 5% do saldo em margem para uma posição
+        if info.margin_initial and info.margin_initial > 0:
+            max_margin = balance * 0.05  # 5% do saldo para margem
+            margin_lot = max_margin / info.margin_initial
+            lot_size = min(lot_size, margin_lot)
+
+        # --- Camada 4: Aplicar todos os limites ---
         lot_size = round(lot_size / sym_step) * sym_step
-        # Respeitar limites do símbolo (broker define o máximo real)
-        lot_size = min(max(lot_size, sym_min), sym_max)
+        lot_size = min(lot_size, hard_max, sym_max)
+        lot_size = max(lot_size, sym_min)
+
+        logger.info("[Synthetics] %s lote calculado: %.2f (hard_max=%.2f, sym_max=%.2f, risk=$%.2f, balance=$%.2f)",
+                    symbol, lot_size, hard_max, sym_max, risk_cash, balance)
+
         return lot_size
 
     # ── Decisão Principal ────────────────────────────────────────────────────
