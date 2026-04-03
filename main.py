@@ -746,10 +746,12 @@ class TradingEngine:
         """
         Monitora TODAS as posições sintéticas (Boom/Crash + Volatility).
 
-        Boom/Crash (Drift Riding):
-        - Proteção contra spike contrário
+        Boom/Crash (Anti-Spike Trend Continuation — M5):
+        - Proteção contra spike contrário (perda > 1 ATR)
         - Trailing baseado em pico de lucro
-        - Saída por tempo (7-12 velas M1)
+        - Breakeven após 2 velas M5 (10min) em lucro
+        - Alvo: 5 velas M5 (25min) com lucro
+        - Máximo: 10 velas M5 (50min) forçar saída
         - Move SL para proteger lucro
 
         Volatility:
@@ -763,6 +765,12 @@ class TradingEngine:
             return
 
         synth_names = ("Boom", "Crash", "Volatility")
+
+        # Tempos em segundos para M5 candles
+        M5_SECS = 300           # 1 vela M5
+        BE_TIME = M5_SECS * 2   # Breakeven após 2 velas (10min)
+        TARGET_TIME = M5_SECS * 5   # Alvo: 5 velas (25min)
+        MAX_TIME = M5_SECS * 10     # Máximo: 10 velas (50min)
 
         for pos in positions:
             try:
@@ -805,7 +813,7 @@ class TradingEngine:
                 current_peak = max(prev_peak, current_pnl_pts)
                 setattr(self, peak_key, current_peak)
 
-                # ═══ BOOM/CRASH: Regras de Drift Riding ═══
+                # ═══ BOOM/CRASH: Anti-Spike Trend Continuation (M5) ═══
                 if is_boom_crash:
                     # Regra 1: SPIKE EXIT — perda rápida > 1 ATR
                     if current_pnl_pts < -atr_proxy:
@@ -827,27 +835,31 @@ class TradingEngine:
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 3: TIME TARGET — 7+ min com lucro
-                    if age_seconds > 420 and pos.profit > 0:
+                    # Regra 3: BREAKEVEN — após 2 velas M5 (10min) em lucro, move SL para entrada
+                    if age_seconds >= BE_TIME and current_pnl_pts > 0:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts, min_dist, digits, is_buy)
+
+                    # Regra 4: TARGET — 5+ velas M5 (25min) com lucro → fechar
+                    if age_seconds >= TARGET_TIME and pos.profit > 0:
                         logger.info(
-                            "[%s] DRIFT TARGET #%d: %.0fs, Profit=$%.2f — capturado!",
-                            pos.symbol, pos.ticket, age_seconds, pos.profit
+                            "[%s] M5 TARGET #%d: %.0fs (%.0f velas M5), Profit=$%.2f — capturado!",
+                            pos.symbol, pos.ticket, age_seconds, age_seconds / M5_SECS, pos.profit
                         )
                         self.executor.close_position(pos.ticket)
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 4: TIME MAX — 12+ min fecha independente
-                    if age_seconds > 720:
+                    # Regra 5: MAX TIME — 10+ velas M5 (50min) fecha independente
+                    if age_seconds >= MAX_TIME:
                         logger.warning(
-                            "[%s] TIME MAX #%d: %.0fs, Profit=$%.2f — fechando.",
-                            pos.symbol, pos.ticket, age_seconds, pos.profit
+                            "[%s] TIME MAX #%d: %.0fs (%.0f velas M5), Profit=$%.2f — fechando.",
+                            pos.symbol, pos.ticket, age_seconds, age_seconds / M5_SECS, pos.profit
                         )
                         self.executor.close_position(pos.ticket)
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 5: MOVER SL para proteger lucro Boom/Crash
+                    # Regra 6: MOVER SL para proteger lucro Boom/Crash (qualquer momento)
                     if current_pnl_pts > atr_proxy * 0.5:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts, min_dist, digits, is_buy)
 

@@ -254,28 +254,41 @@ class BrokerProfilesConfig:
 @dataclass(frozen=True)
 class BoomCrashStrategyConfig:
     """
-    Estratégia Drift Riding para Boom & Crash indices.
-    Boom = SELL (drift natural desce) · Crash = BUY (drift natural sobe).
-    Entra após spike acabar, surfa 5-10 velas, sai antes do próximo spike.
+    Anti-Spike Trend Continuation (Drift Riding) para Boom & Crash.
+    Boom = SELL (drift desce) · Crash = BUY (drift sobe).
+    Entra em zona segura entre spikes, surfa 5 velas, sai antes do próximo.
     """
-    ema_spans: List[int] = field(default_factory=lambda: [5, 13, 34])
-    rsi_period: int = 7
+    # Trend detection (EMA 50/200 padrão profissional)
+    ema_fast: int = 50
+    ema_slow: int = 200
+    # RSI 14 com zona segura restrita
+    rsi_period: int = 14
+    rsi_safe_min: float = 45.0               # RSI mínimo para entrar
+    rsi_safe_max: float = 60.0               # RSI máximo para entrar
+    rsi_danger_high: float = 65.0            # RSI acima disso = spike provável, NÃO entrar
+    rsi_danger_low: float = 35.0             # RSI abaixo disso = spike provável, NÃO entrar
+    # ATR 14
+    atr_period: int = 14
     # Spike detection
-    spike_candle_atr_mult: float = 3.0      # Vela > 3x ATR = possível spike
-    post_spike_wait_candles: int = 3         # Esperar 3 velas pós-spike antes de entrar
-    # Entry filters
-    rsi_boom_max: float = 55.0              # Boom(SELL): RSI < 55 (não oversold extremo)
-    rsi_boom_min: float = 20.0              # Boom(SELL): RSI > 20 (não entrar no fundo)
-    rsi_crash_min: float = 45.0             # Crash(BUY): RSI > 45 (não overbought extremo)
-    rsi_crash_max: float = 80.0             # Crash(BUY): RSI < 80
-    # Exit
-    target_candles: int = 7                  # Alvo: sair em ~7 velas
-    max_candles: int = 12                    # Máximo: 12 velas forçar saída
-    atr_sl_multiplier: float = 2.0           # SL mais largo (proteger do spike)
-    atr_tp_multiplier: float = 1.5           # TP conservador (capturar drift)
-    # Trailing
-    trailing_start_atr: float = 0.5          # Ativar trailing após 0.5 ATR de lucro
-    trailing_step_atr: float = 0.3           # Trailing step de 0.3 ATR
+    spike_candle_atr_mult: float = 3.0       # Vela > 3x ATR = spike
+    # Per-index: min candles after spike (CRÍTICO)
+    min_candles_after_spike_300: int = 25     # 300 = mais agressivo, esperar mais
+    min_candles_after_spike_500: int = 20     # 500 = equilíbrio
+    min_candles_after_spike_1000: int = 15    # 1000 = mais seguro
+    # Spike probability filter
+    max_consecutive_same_dir: int = 7         # >7 velas na mesma dir = spike provável
+    max_ema_distance_atr: float = 2.5         # Preço > 2.5 ATR da EMA = esticado demais
+    # SL/TP
+    atr_sl_multiplier: float = 1.5            # SL = ATR × 1.5
+    atr_tp_multiplier: float = 2.0            # TP = ATR × 2
+    target_candles: int = 5                   # Alvo alternativo: sair em 5 velas
+    max_candles: int = 10                     # Máximo: 10 velas forçar saída
+    # Breakeven rápido
+    breakeven_after_candles: int = 2          # Mover SL para BE após 2 velas em lucro
+    # Risk per index type
+    risk_pct_300: float = 0.3                 # 300 = mais conservador
+    risk_pct_500: float = 0.5                 # 500 = equilíbrio
+    risk_pct_1000: float = 1.0                # 1000 = mais agressivo
 
 
 @dataclass(frozen=True)

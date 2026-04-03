@@ -134,210 +134,252 @@ def _compute_base_indicators(df: pd.DataFrame, ema_spans: list, rsi_period: int 
 
 class BoomCrashEngine:
     """
-    Estratégia DRIFT RIDING para Boom & Crash Indices.
+    Anti-Spike Trend Continuation Strategy para Boom & Crash.
 
-    Conceito-chave:
-    - Boom indices: preço faz DRIFT NATURAL PARA BAIXO, com spikes UP esporádicos
-    - Crash indices: preço faz DRIFT NATURAL PARA CIMA, com spikes DOWN esporádicos
+    Conceito:
+    - Boom: spike UP esporádico → tendência segura = SELL (drift desce)
+    - Crash: spike DOWN esporádico → tendência segura = BUY (drift sobe)
 
-    Estratégia:
-    → Boom = SELL (surfar o drift de descida entre os spikes)
-    → Crash = BUY (surfar o drift de subida entre os spikes)
+    Regras de entrada (ALL must pass):
+    1. TREND: EMA50 vs EMA200 confirma direção
+    2. PRICE: Preço está do lado correto da EMA50
+    3. RSI 14: Na zona segura (45-60) — fora dela = spike provável
+    4. SPIKE DISTANCE: Mínimo 15-25 velas desde último spike (por índice)
+    5. ANTI-SPIKE FILTER: NÃO entrar se RSI>65, >7 velas mesma dir, preço esticado
 
-    Fluxo:
-    1. Detectar se houve spike recente (vela com corpo > 3x ATR)
-    2. Esperar 2-3 velas pós-spike para drift normalizar
-    3. Confirmar drift com EMA alignment + RSI em zona neutra
-    4. Entrar na direção do drift (SELL Boom / BUY Crash)
-    5. Alvo: 5-10 velas de lucro incremental, com trailing stop
-    6. SL acima/abaixo do spike anterior (proteção contra spike)
+    Saída:
+    - TP: ATR × 2 ou 5 velas de profit
+    - SL: ATR × 1.5
+    - Breakeven após 2 velas em lucro
+    - Max 10 velas forçar saída
     """
 
     def __init__(self, settings: Settings) -> None:
         self.cfg = settings.automatic_synthetics
         self.strat = self.cfg.boom_crash_strategy
 
-    def _detect_recent_spike(self, df: pd.DataFrame, atr: float, stype: str) -> Tuple[bool, int]:
-        """
-        Detecta se houve spike recente e quantas velas atrás.
-        Retorna (spike_detected, candles_since_spike).
-        """
-        lookback = 30  # Olhar últimas 30 velas
-        if len(df) < lookback:
-            return (False, 999)
+    def _get_index_number(self, symbol: str) -> int:
+        """Extrai o número do índice (300, 500, 1000)."""
+        for n in (300, 500, 1000):
+            if str(n) in symbol:
+                return n
+        return 1000  # fallback
 
-        recent = df.iloc[-lookback:]
+    def _get_min_candles_after_spike(self, symbol: str) -> int:
+        """Retorna min candles pós-spike por tipo de índice."""
+        idx = self._get_index_number(symbol)
+        if idx == 300:
+            return self.strat.min_candles_after_spike_300
+        elif idx == 500:
+            return self.strat.min_candles_after_spike_500
+        return self.strat.min_candles_after_spike_1000
+
+    def _get_risk_pct(self, symbol: str) -> float:
+        """Retorna risk % por tipo de índice."""
+        idx = self._get_index_number(symbol)
+        if idx == 300:
+            return self.strat.risk_pct_300
+        elif idx == 500:
+            return self.strat.risk_pct_500
+        return self.strat.risk_pct_1000
+
+    def _detect_last_spike(self, df: pd.DataFrame, atr: float, stype: str) -> int:
+        """
+        Conta velas desde o último spike.
+        Spike = vela com corpo > 3× ATR na direção do spike do índice.
+        Retorna candles_since_spike (999 se nenhum encontrado).
+        """
+        lookback = min(50, len(df))
         threshold = atr * self.strat.spike_candle_atr_mult
 
-        candles_since = 999
-        for i in range(len(recent) - 1, -1, -1):
-            candle = recent.iloc[i]
+        for i in range(len(df) - 1, max(len(df) - lookback - 1, -1), -1):
+            candle = df.iloc[i]
             body = abs(candle["close"] - candle["open"])
             if body > threshold:
-                # Verificar se é spike na direção esperada
                 if stype == "boom" and candle["close"] > candle["open"]:  # Spike UP
-                    candles_since = len(recent) - 1 - i
-                    return (True, candles_since)
+                    return len(df) - 1 - i
                 elif stype == "crash" and candle["close"] < candle["open"]:  # Spike DOWN
-                    candles_since = len(recent) - 1 - i
-                    return (True, candles_since)
+                    return len(df) - 1 - i
 
-        return (False, 999)
+        return 999
+
+    def _count_consecutive_candles(self, df: pd.DataFrame) -> Tuple[int, str]:
+        """
+        Conta velas consecutivas na mesma direção (últimas).
+        Retorna (count, direction: 'up' | 'down').
+        """
+        count = 0
+        last_dir = None
+        for i in range(len(df) - 1, max(len(df) - 20, -1), -1):
+            c = df.iloc[i]
+            d = "up" if c["close"] > c["open"] else "down"
+            if last_dir is None:
+                last_dir = d
+                count = 1
+            elif d == last_dir:
+                count += 1
+            else:
+                break
+        return (count, last_dir or "up")
 
     def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
         """
-        Avalia um símbolo Boom ou Crash para drift riding.
-        Retorna: (strategy_name, direction, reason, confidence)
+        Avalia usando Anti-Spike Trend Continuation.
+        Todas as condições devem ser true (AND logic) — não é scoring.
         """
         stype = _classify_synthetic(symbol)
         if stype not in ("boom", "crash"):
-            return ("NO_TRADE", None, f"Símbolo {symbol} não é Boom/Crash", 0.0)
+            return ("NO_TRADE", None, f"Não é Boom/Crash: {symbol}", 0.0)
 
-        if len(df) < 60:
-            return ("NO_TRADE", None, "Dados insuficientes para Boom/Crash", 0.0)
+        if len(df) < 210:
+            return ("NO_TRADE", None, f"Dados insuficientes ({len(df)}<210 barras)", 0.0)
 
-        ind = _compute_base_indicators(df, self.strat.ema_spans, self.strat.rsi_period)
+        close = df["close"]
 
-        ema_fast = ind[f"ema{self.strat.ema_spans[0]}"]
-        ema_mid = ind[f"ema{self.strat.ema_spans[1]}"]
-        ema_slow = ind[f"ema{self.strat.ema_spans[2]}"]
-        rsi = ind["rsi"]
-        macd_hist = ind["macd_hist"]
-        macd_prev = ind["macd_hist_prev"]
-        bb_pos = ind["bb_position"]
-        atr = ind["atr"]
+        # ── Indicadores ──
+        ema50 = close.ewm(span=self.strat.ema_fast, adjust=False).mean()
+        ema200 = close.ewm(span=self.strat.ema_slow, adjust=False).mean()
 
+        # RSI 14
+        delta = close.diff()
+        gain = delta.where(delta > 0, 0.0).rolling(self.strat.rsi_period).mean()
+        loss = (-delta.where(delta < 0, 0.0)).rolling(self.strat.rsi_period).mean()
+        rs = gain / loss.replace(0, np.nan)
+        rsi_series = 100 - (100 / (1 + rs))
+        rsi = rsi_series.iloc[-1] if not pd.isna(rsi_series.iloc[-1]) else 50.0
+
+        # ATR 14
+        high = df["high"]
+        low = df["low"]
+        tr = pd.concat([
+            high - low,
+            (high - close.shift()).abs(),
+            (low - close.shift()).abs()
+        ], axis=1).max(axis=1)
+        atr = tr.rolling(self.strat.atr_period).mean().iloc[-1]
         if atr <= 0 or pd.isna(atr):
             return ("NO_TRADE", None, "ATR inválido", 0.0)
 
-        # 1. Detectar spike recente
-        spike_found, candles_since = self._detect_recent_spike(df, atr, stype)
+        price = close.iloc[-1]
+        ema50_val = ema50.iloc[-1]
+        ema200_val = ema200.iloc[-1]
 
-        confidence = 0.0
-        reasons = []
+        # ── Spike distance ──
+        candles_since_spike = self._detect_last_spike(df, atr, stype)
+        min_candles = self._get_min_candles_after_spike(symbol)
+
+        # ── Consecutive candles ──
+        consec_count, consec_dir = self._count_consecutive_candles(df)
+
+        # ── Distance from EMA50 ──
+        ema_distance = abs(price - ema50_val) / atr if atr > 0 else 0
+
+        # ═══ FILTROS BLOQUEANTES (qualquer um = NO TRADE) ═══
+        blocks = []
+
+        # FILTRO 1: Spike distance insuficiente
+        if candles_since_spike < min_candles:
+            blocks.append(f"spike_recente({candles_since_spike}<{min_candles}v)")
+
+        # FILTRO 2: RSI em zona de perigo (spike provável)
+        if rsi > self.strat.rsi_danger_high:
+            blocks.append(f"RSI={rsi:.0f}>={self.strat.rsi_danger_high}⚠️spike")
+        if rsi < self.strat.rsi_danger_low:
+            blocks.append(f"RSI={rsi:.0f}<={self.strat.rsi_danger_low}⚠️spike")
+
+        # FILTRO 3: Muitas velas consecutivas na mesma direção
+        if consec_count >= self.strat.max_consecutive_same_dir:
+            blocks.append(f"{consec_count}velas_{consec_dir}⚠️spike")
+
+        # FILTRO 4: Preço muito longe da EMA (mercado esticado)
+        if ema_distance > self.strat.max_ema_distance_atr:
+            blocks.append(f"dist_EMA={ema_distance:.1f}ATR⚠️esticado")
+
+        if blocks:
+            reason = "BLOQUEADO: " + ", ".join(blocks)
+            return ("NO_TRADE", None, reason, 0.0)
+
+        # ═══ CONDIÇÕES DE ENTRADA (todas AND) ═══
+        passes = []
+        fails = []
 
         if stype == "boom":
-            # Boom → SELL (drift desce naturalmente)
             direction = "SELL"
 
-            # ── Condição 1: Drift ativo (EMAs descendentes) ──
-            if ema_fast < ema_mid < ema_slow:
-                confidence += 0.25
-                reasons.append("EMAs↓alinhadas")
-            elif ema_fast < ema_mid:
-                confidence += 0.15
-                reasons.append("EMA5<EMA13")
+            # C1: EMA50 < EMA200 (tendência de baixa)
+            if ema50_val < ema200_val:
+                passes.append("EMA50<EMA200")
+            else:
+                fails.append("EMA50>EMA200")
 
-            # ── Condição 2: RSI em zona segura para SELL ──
-            if self.strat.rsi_boom_min < rsi < self.strat.rsi_boom_max:
-                confidence += 0.20
-                reasons.append(f"RSI={rsi:.0f}ok")
-            elif rsi > 55:
-                # RSI alto demais = spike pode estar vindo
-                confidence -= 0.10
-                reasons.append(f"RSI={rsi:.0f}alto")
+            # C2: Preço < EMA50 (abaixo da média rápida)
+            if price < ema50_val:
+                passes.append("Price<EMA50")
+            else:
+                fails.append("Price>EMA50")
 
-            # ── Condição 3: Pós-spike (melhor momento para entrar) ──
-            if spike_found and self.strat.post_spike_wait_candles <= candles_since <= 15:
-                confidence += 0.25
-                reasons.append(f"pós-spike({candles_since}v)")
-            elif not spike_found:
-                # Sem spike recente — drift longo, ok mas menos confiante
-                confidence += 0.10
-                reasons.append("drift-longo")
+            # C3: RSI na zona segura (45-60)
+            if self.strat.rsi_safe_min <= rsi <= self.strat.rsi_safe_max:
+                passes.append(f"RSI={rsi:.0f}✓")
+            else:
+                fails.append(f"RSI={rsi:.0f}fora[{self.strat.rsi_safe_min}-{self.strat.rsi_safe_max}]")
 
-            # ── Condição 4: MACD confirmando queda ──
-            if macd_hist < 0 and macd_hist < macd_prev:
-                confidence += 0.15
-                reasons.append("MACD↓")
-            elif macd_hist < 0:
-                confidence += 0.05
-
-            # ── Condição 5: Preço na metade inferior de BB (drift ativo) ──
-            if bb_pos < 0.40:
-                confidence += 0.10
-                reasons.append(f"BB={bb_pos:.2f}")
-
-            # ── Red flag: RSI muito baixo = possível spike UP iminente ──
-            if rsi < 20:
-                confidence -= 0.15
-                reasons.append("RSI<20⚠️spike")
+            # C4: ATR > 0 (mercado ativo, não lateral)
+            if atr > 0:
+                passes.append("ATR>0")
 
         elif stype == "crash":
-            # Crash → BUY (drift sobe naturalmente)
             direction = "BUY"
 
-            # ── Condição 1: Drift ativo (EMAs ascendentes) ──
-            if ema_fast > ema_mid > ema_slow:
-                confidence += 0.25
-                reasons.append("EMAs↑alinhadas")
-            elif ema_fast > ema_mid:
-                confidence += 0.15
-                reasons.append("EMA5>EMA13")
+            # C1: EMA50 > EMA200 (tendência de alta)
+            if ema50_val > ema200_val:
+                passes.append("EMA50>EMA200")
+            else:
+                fails.append("EMA50<EMA200")
 
-            # ── Condição 2: RSI em zona segura para BUY ──
-            if self.strat.rsi_crash_min < rsi < self.strat.rsi_crash_max:
-                confidence += 0.20
-                reasons.append(f"RSI={rsi:.0f}ok")
-            elif rsi < 45:
-                confidence -= 0.10
-                reasons.append(f"RSI={rsi:.0f}baixo")
+            # C2: Preço > EMA50 (acima da média rápida)
+            if price > ema50_val:
+                passes.append("Price>EMA50")
+            else:
+                fails.append("Price<EMA50")
 
-            # ── Condição 3: Pós-spike (melhor momento para entrar) ──
-            if spike_found and self.strat.post_spike_wait_candles <= candles_since <= 15:
-                confidence += 0.25
-                reasons.append(f"pós-spike({candles_since}v)")
-            elif not spike_found:
-                confidence += 0.10
-                reasons.append("drift-longo")
+            # C3: RSI na zona segura (45-60)
+            if self.strat.rsi_safe_min <= rsi <= self.strat.rsi_safe_max:
+                passes.append(f"RSI={rsi:.0f}✓")
+            else:
+                fails.append(f"RSI={rsi:.0f}fora[{self.strat.rsi_safe_min}-{self.strat.rsi_safe_max}]")
 
-            # ── Condição 4: MACD confirmando subida ──
-            if macd_hist > 0 and macd_hist > macd_prev:
-                confidence += 0.15
-                reasons.append("MACD↑")
-            elif macd_hist > 0:
-                confidence += 0.05
-
-            # ── Condição 5: Preço na metade superior de BB (drift ativo) ──
-            if bb_pos > 0.60:
-                confidence += 0.10
-                reasons.append(f"BB={bb_pos:.2f}")
-
-            # ── Red flag: RSI muito alto = possível spike DOWN iminente ──
-            if rsi > 80:
-                confidence -= 0.15
-                reasons.append("RSI>80⚠️spike")
+            # C4: ATR > 0
+            if atr > 0:
+                passes.append("ATR>0")
 
         else:
             return ("NO_TRADE", None, f"Tipo desconhecido: {stype}", 0.0)
 
-        reason_str = ", ".join(reasons) if reasons else "sem sinais"
-        full_reason = f"DRIFT_RIDE({stype.upper()}→{direction}): {reason_str}"
+        # ── Avaliar resultado ──
+        total_conditions = len(passes) + len(fails)
+        confidence = len(passes) / total_conditions if total_conditions > 0 else 0
 
-        if confidence >= 0.35:
-            return ("DRIFT_RIDE", direction, full_reason, confidence)
+        info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR"
 
-        return ("NO_TRADE", None,
-                f"Conf insuficiente {stype}({direction}): {confidence:.2f} — {reason_str}", confidence)
+        if fails:
+            reason = f"FAIL({stype}→{direction}): {', '.join(fails)} | OK: {', '.join(passes)} | {info_str}"
+            return ("NO_TRADE", None, reason, confidence)
+
+        # Todas passaram!
+        reason = f"ANTI_SPIKE({stype.upper()}→{direction}): {', '.join(passes)} | {info_str}"
+        return ("ANTI_SPIKE_TREND", direction, reason, confidence)
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
                         df: pd.DataFrame = None) -> Tuple[float, float]:
-        """
-        SL/TP para drift riding.
-        SL: mais largo (proteger do spike contrário) = 2x ATR
-        TP: conservador (capturar drift de 5-10 velas) = 1.5x ATR
-        """
+        """SL = ATR × 1.5 | TP = ATR × 2"""
         sl_dist = atr * self.strat.atr_sl_multiplier
         tp_dist = atr * self.strat.atr_tp_multiplier
 
         if direction == "SELL":
-            sl = price + sl_dist   # SL acima (protege de spike UP)
-            tp = price - tp_dist   # TP abaixo (drift desce)
-        else:  # BUY
-            sl = price - sl_dist   # SL abaixo (protege de spike DOWN)
-            tp = price + tp_dist   # TP acima (drift sobe)
-
-        return (sl, tp)
+            return (price + sl_dist, price - tp_dist)
+        else:
+            return (price - sl_dist, price + tp_dist)
 
 
 # ═══════════════════════════ Volatility Index Strategy ══════════════════════
@@ -583,8 +625,11 @@ class AutomaticSyntheticsEngine:
             hard_max = max(0.10, (balance / 10000.0) * 0.30)
 
         # --- Camada 2: Cálculo baseado em risco ---
-        # Risco por trade: usa config mas NUNCA mais de 1% do saldo
-        risk_pct = min(self.synth_cfg.riskPerTradePct, 1.0)
+        # Risco por trade: per-index para Boom/Crash, global para Volatility
+        if category in ("boom", "crash"):
+            risk_pct = min(self.boom_crash._get_risk_pct(symbol), 1.0)
+        else:
+            risk_pct = min(self.synth_cfg.riskPerTradePct, 1.0)
         risk_cash = balance * (risk_pct / 100.0)
 
         lot_size = sym_min  # fallback seguro
@@ -656,10 +701,10 @@ class AutomaticSyntheticsEngine:
                 blockReason=f"Confidence muito baixa ({ai_confidence:.2f})"
             )
 
-        # Buscar dados — Boom/Crash usa M1 (capturar spikes), Volatility usa M5
+        # Buscar dados — Todos usam M5 (filtro mais limpo)
         if category in ("boom", "crash"):
-            tf = "M1"
-            bars = 500  # ~8h de dados em M1
+            tf = "M5"   # Anti-spike usa M5 para reduzir ruído
+            bars = 250  # ~20h de dados em M5, precisa 210+ para EMA200
         else:
             tf = self.synth_cfg.timeframe  # M5 padrão
             bars = 200
@@ -695,12 +740,20 @@ class AutomaticSyntheticsEngine:
             )
 
         # Calcular SL/TP
-        ind = _compute_base_indicators(
-            df,
-            self.boom_crash.strat.ema_spans if category in ("boom", "crash")
-            else self.volatility.strat.ema_spans,
-        )
-        atr = ind["atr"]
+        if category in ("boom", "crash"):
+            # ATR 14 calculado diretamente (BoomCrash não usa _compute_base_indicators)
+            _close = df["close"]
+            _high = df["high"]
+            _low = df["low"]
+            _tr = pd.concat([
+                _high - _low,
+                (_high - _close.shift()).abs(),
+                (_low - _close.shift()).abs()
+            ], axis=1).max(axis=1)
+            atr = _tr.rolling(self.boom_crash.strat.atr_period).mean().iloc[-1]
+        else:
+            ind = _compute_base_indicators(df, self.volatility.strat.ema_spans)
+            atr = ind["atr"]
         if atr <= 0 or pd.isna(atr):
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason="ATR inválido")
@@ -735,17 +788,22 @@ class AutomaticSyntheticsEngine:
         self._last_trade_time[symbol] = datetime.utcnow()
 
         # Regime para log
-        ema_spans = (self.boom_crash.strat.ema_spans if category in ("boom", "crash")
-                     else self.volatility.strat.ema_spans)
-        ema_fast = ind[f"ema{ema_spans[0]}"]
-        ema_mid = ind[f"ema{ema_spans[1]}"]
-        ema_slow = ind[f"ema{ema_spans[2]}"]
-        if ema_fast > ema_mid > ema_slow:
-            regime = "TREND_UP"
-        elif ema_fast < ema_mid < ema_slow:
-            regime = "TREND_DOWN"
+        if category in ("boom", "crash"):
+            _close_s = df["close"]
+            _ema50 = _close_s.ewm(span=50, adjust=False).mean().iloc[-1]
+            _ema200 = _close_s.ewm(span=200, adjust=False).mean().iloc[-1]
+            regime = "TREND_DOWN" if _ema50 < _ema200 else "TREND_UP"
         else:
-            regime = "RANGE"
+            ema_spans = self.volatility.strat.ema_spans
+            ema_fast = ind[f"ema{ema_spans[0]}"]
+            ema_mid = ind[f"ema{ema_spans[1]}"]
+            ema_slow = ind[f"ema{ema_spans[2]}"]
+            if ema_fast > ema_mid > ema_slow:
+                regime = "TREND_UP"
+            elif ema_fast < ema_mid < ema_slow:
+                regime = "TREND_DOWN"
+            else:
+                regime = "RANGE"
 
         logger.info(
             "[Synthetics] DECISÃO: %s %s | Strat=%s | SL=%.5f TP=%.5f | Lote=%.2f | %s",
