@@ -143,9 +143,9 @@ class BoomCrashEngine:
     Regras de entrada (ALL must pass):
     1. TREND: EMA50 vs EMA200 confirma direção
     2. PRICE: Preço está do lado correto da EMA50
-    3. RSI 14: Na zona segura (45-60) — fora dela = spike provável
+    3. RSI 14: Zona segura TYPE-SPECIFIC (Boom 15-55 / Crash 45-85)
     4. SPIKE DISTANCE: Mínimo 15-25 velas desde último spike (por índice)
-    5. ANTI-SPIKE FILTER: NÃO entrar se RSI>65, >7 velas mesma dir, preço esticado
+    5. ANTI-SPIKE FILTER: RSI extremo, >10 velas CONTRA-drift, preço >15 ATR da EMA
 
     Saída:
     - TP: ATR × 2 ou 5 velas de profit
@@ -225,7 +225,12 @@ class BoomCrashEngine:
     def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
         """
         Avalia usando Anti-Spike Trend Continuation.
-        Todas as condições devem ser true (AND logic) — não é scoring.
+
+        RSI zones são TYPE-SPECIFIC porque:
+        - Boom drifta DOWN → RSI naturalmente BAIXO → zona segura SELL = 15-55
+        - Crash drifta UP → RSI naturalmente ALTO → zona segura BUY = 45-85
+
+        EMA distance: Boom/Crash driftam LONGE da EMA200 → limite 15 ATR (não 2.5).
         """
         stype = _classify_synthetic(symbol)
         if stype not in ("boom", "crash"):
@@ -264,6 +269,16 @@ class BoomCrashEngine:
         ema50_val = ema50.iloc[-1]
         ema200_val = ema200.iloc[-1]
 
+        # ── RSI zones type-specific ──
+        # Boom drifta DOWN → RSI naturalmente baixo durante drift seguro
+        # Crash drifta UP → RSI naturalmente alto durante drift seguro
+        if stype == "boom":
+            rsi_safe_min, rsi_safe_max = 15.0, 55.0     # SELL zone: RSI baixo = normal
+            rsi_danger_low, rsi_danger_high = 8.0, 70.0  # <8 = extremo, >70 = pós-spike UP
+        else:  # crash
+            rsi_safe_min, rsi_safe_max = 45.0, 85.0      # BUY zone: RSI alto = normal
+            rsi_danger_low, rsi_danger_high = 30.0, 92.0  # <30 = pós-spike DOWN, >92 = extremo
+
         # ── Spike distance ──
         candles_since_spike = self._detect_last_spike(df, atr, stype)
         min_candles = self._get_min_candles_after_spike(symbol)
@@ -281,17 +296,22 @@ class BoomCrashEngine:
         if candles_since_spike < min_candles:
             blocks.append(f"spike_recente({candles_since_spike}<{min_candles}v)")
 
-        # FILTRO 2: RSI em zona de perigo (spike provável)
-        if rsi > self.strat.rsi_danger_high:
-            blocks.append(f"RSI={rsi:.0f}>={self.strat.rsi_danger_high}⚠️spike")
-        if rsi < self.strat.rsi_danger_low:
-            blocks.append(f"RSI={rsi:.0f}<={self.strat.rsi_danger_low}⚠️spike")
+        # FILTRO 2: RSI em zona de perigo (TYPE-SPECIFIC)
+        if rsi > rsi_danger_high:
+            blocks.append(f"RSI={rsi:.0f}>={rsi_danger_high:.0f}⚠️spike")
+        if rsi < rsi_danger_low:
+            blocks.append(f"RSI={rsi:.0f}<={rsi_danger_low:.0f}⚠️spike")
 
-        # FILTRO 3: Muitas velas consecutivas na mesma direção
-        if consec_count >= self.strat.max_consecutive_same_dir:
-            blocks.append(f"{consec_count}velas_{consec_dir}⚠️spike")
+        # FILTRO 3: Muitas velas consecutivas na direção do DRIFT
+        # Boom drifta DOWN → muitas down = normal | muitas UP = spike provável
+        # Crash drifta UP → muitas up = normal | muitas DOWN = spike provável
+        max_consec = self.strat.max_consecutive_same_dir
+        if stype == "boom" and consec_dir == "up" and consec_count >= max_consec:
+            blocks.append(f"{consec_count}velas_UP⚠️spike_boom")
+        elif stype == "crash" and consec_dir == "down" and consec_count >= max_consec:
+            blocks.append(f"{consec_count}velas_DOWN⚠️spike_crash")
 
-        # FILTRO 4: Preço muito longe da EMA (mercado esticado)
+        # FILTRO 4: Preço EXTREMAMENTE longe da EMA50 (>15 ATR = mercado anômalo)
         if ema_distance > self.strat.max_ema_distance_atr:
             blocks.append(f"dist_EMA={ema_distance:.1f}ATR⚠️esticado")
 
@@ -318,11 +338,11 @@ class BoomCrashEngine:
             else:
                 fails.append("Price>EMA50")
 
-            # C3: RSI na zona segura (45-60)
-            if self.strat.rsi_safe_min <= rsi <= self.strat.rsi_safe_max:
-                passes.append(f"RSI={rsi:.0f}✓")
+            # C3: RSI na zona segura (TYPE-SPECIFIC: 15-55 para Boom)
+            if rsi_safe_min <= rsi <= rsi_safe_max:
+                passes.append(f"RSI={rsi:.0f}✓[{rsi_safe_min:.0f}-{rsi_safe_max:.0f}]")
             else:
-                fails.append(f"RSI={rsi:.0f}fora[{self.strat.rsi_safe_min}-{self.strat.rsi_safe_max}]")
+                fails.append(f"RSI={rsi:.0f}fora[{rsi_safe_min:.0f}-{rsi_safe_max:.0f}]")
 
             # C4: ATR > 0 (mercado ativo, não lateral)
             if atr > 0:
@@ -343,11 +363,11 @@ class BoomCrashEngine:
             else:
                 fails.append("Price<EMA50")
 
-            # C3: RSI na zona segura (45-60)
-            if self.strat.rsi_safe_min <= rsi <= self.strat.rsi_safe_max:
-                passes.append(f"RSI={rsi:.0f}✓")
+            # C3: RSI na zona segura (TYPE-SPECIFIC: 45-85 para Crash)
+            if rsi_safe_min <= rsi <= rsi_safe_max:
+                passes.append(f"RSI={rsi:.0f}✓[{rsi_safe_min:.0f}-{rsi_safe_max:.0f}]")
             else:
-                fails.append(f"RSI={rsi:.0f}fora[{self.strat.rsi_safe_min}-{self.strat.rsi_safe_max}]")
+                fails.append(f"RSI={rsi:.0f}fora[{rsi_safe_min:.0f}-{rsi_safe_max:.0f}]")
 
             # C4: ATR > 0
             if atr > 0:

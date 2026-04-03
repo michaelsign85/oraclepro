@@ -276,8 +276,8 @@ class BoomCrashStrategyConfig:
     min_candles_after_spike_500: int = 20     # 500 = equilíbrio
     min_candles_after_spike_1000: int = 15    # 1000 = mais seguro
     # Spike probability filter
-    max_consecutive_same_dir: int = 7         # >7 velas na mesma dir = spike provável
-    max_ema_distance_atr: float = 2.5         # Preço > 2.5 ATR da EMA = esticado demais
+    max_consecutive_same_dir: int = 10        # >10 velas contra-drift = spike provável
+    max_ema_distance_atr: float = 15.0         # Preço > 15 ATR da EMA50 = anômalo (drift normal = 5-12 ATR)
     # SL/TP
     atr_sl_multiplier: float = 1.5            # SL = ATR × 1.5
     atr_tp_multiplier: float = 2.0            # TP = ATR × 2
