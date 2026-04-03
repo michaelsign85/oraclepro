@@ -886,12 +886,16 @@ class TradingEngine:
 
     def _move_sl_to_protect(self, pos, current_price: float, pnl_pts: float,
                             min_dist: float, digits: int, is_buy: bool) -> None:
-        """Move SL para proteger lucro: trava ~50% do lucro em pontos."""
+        """Move SL para proteger lucro: trava ~50% do lucro em pontos.
+        Threshold mínimo de 0.05% do preço para evitar spam de updates."""
         import MetaTrader5 as mt5
 
         # Travar 50% do lucro
         lock_pct = 0.50
         lock_dist = pnl_pts * lock_pct
+
+        # Threshold mínimo: só atualiza se mudança > 0.05% do preço de entrada
+        min_change = pos.price_open * 0.0005
 
         if is_buy:
             new_sl = round(pos.price_open + lock_dist, digits)
@@ -899,7 +903,8 @@ class TradingEngine:
             new_sl = min(new_sl, max_allowed)
             # Só move se acima do SL atual e acima da entrada
             if new_sl > pos.sl and new_sl > pos.price_open:
-                if round(new_sl, digits) != round(pos.sl, digits):
+                sl_change = abs(new_sl - pos.sl)
+                if sl_change >= min_change and round(new_sl, digits) != round(pos.sl, digits):
                     self.executor.modify_position(pos.ticket, sl=new_sl, tp=pos.tp)
                     logger.info(
                         "[%s] SL PROTECT BUY #%d: SL %.5f → %.5f (travou %.0f%% de %.2f pts, $%.2f)",
@@ -911,7 +916,8 @@ class TradingEngine:
             new_sl = max(new_sl, min_allowed)
             # Só move se abaixo do SL atual e abaixo da entrada
             if (new_sl < pos.sl or pos.sl == 0) and new_sl < pos.price_open:
-                if round(new_sl, digits) != round(pos.sl, digits):
+                sl_change = abs(new_sl - pos.sl)
+                if sl_change >= min_change and round(new_sl, digits) != round(pos.sl, digits):
                     self.executor.modify_position(pos.ticket, sl=new_sl, tp=pos.tp)
                     logger.info(
                         "[%s] SL PROTECT SELL #%d: SL %.5f → %.5f (travou %.0f%% de %.2f pts, $%.2f)",
