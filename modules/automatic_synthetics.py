@@ -605,6 +605,12 @@ class AutomaticSyntheticsEngine:
             lot_size = min(lot_size, margin_lot)
 
         # --- Camada 4: Aplicar todos os limites ---
+        # SEGURANÇA: se volume mínimo do broker > hard_max, NÃO operar (risco excessivo)
+        if sym_min > hard_max:
+            logger.warning("[Synthetics] %s BLOQUEADO: sym_min (%.2f) > hard_max (%.2f) — risco excessivo para o saldo ($%.2f)",
+                           symbol, sym_min, hard_max, balance)
+            return 0.0
+
         # Primeiro aplica limites, depois floor para volume_step (garante alinhamento)
         lot_size = min(lot_size, hard_max, sym_max)
         lot_size = max(lot_size, sym_min)
@@ -715,6 +721,9 @@ class AutomaticSyntheticsEngine:
 
         # Lote dinâmico
         lot = self._calculate_lot(symbol, sl_dist)
+        if lot <= 0:
+            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                    blockReason="Lote zero — volume mínimo excede limite de risco")
 
         # Arredondar SL/TP
         info = mt5.symbol_info(symbol)

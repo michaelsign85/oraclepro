@@ -784,13 +784,12 @@ class TradingEngine:
                 else:
                     current_pnl_pts = pos.price_open - tick.ask
 
-                # ATR aproximado: usar spread * 10 como proxy (rápido, sem fetch de dados)
-                # ou usar o point * um multiplicador baseado no tipo
-                atr_proxy = info.point * 100  # ~1 ATR para sintéticos em M1
-                if "300" in pos.symbol:
-                    atr_proxy = info.point * 150
-                elif "500" in pos.symbol:
-                    atr_proxy = info.point * 120
+                # ATR proxy baseado no preço de entrada (0.1% do preço = ~1 ATR em M1)
+                # Boom 300 (~1550) → ~1.55 / Boom 500 (~5160) → ~5.16 / Boom 1000 (~5480) → ~5.48
+                atr_proxy = pos.price_open * 0.001
+                # Na primeira checagem (< 30s), dar margem extra pois spread inicial é maior
+                if age_seconds < 30:
+                    atr_proxy *= 2.0
 
                 # Track peak profit
                 peak_key = f"_bc_peak_{pos.ticket}"
