@@ -1719,7 +1719,8 @@
                             <div class="stat-card">
                                 <div class="stat-label">Sinais Ativos/Bloqueios</div>
                                 <div class="stat-value text-warning" style="font-size:14px;">Spread Filter & News Filter
-                                    <br /> SEMPRE Ligados</div>
+                                    <br /> SEMPRE Ligados
+                                </div>
                             </div>
                             <div class="stat-card"
                                 style="grid-column: span 3; display:flex; gap:16px; align-items:center; background: rgba(16, 185, 129, 0.05); border: 1px solid rgba(16, 185, 129, 0.2);">
@@ -1756,27 +1757,35 @@
                     <div class="card-header">
                         <h2>Automatic Synthetics Engine</h2>
                         <div>
-                            <span class="badge" style="background:#8b5cf6; color:#fff; padding:4px 8px; border-radius:4px;">Boom/Crash + Volatility</span>
+                            <span class="badge"
+                                style="background:#8b5cf6; color:#fff; padding:4px 8px; border-radius:4px;">Boom/Crash +
+                                Volatility</span>
                         </div>
                     </div>
                     <div class="card-body">
                         <p style="color: var(--text-secondary); margin-bottom: 24px;">
                             Motor de operação automatizado para índices sintéticos da Deriv. Opera 24/7 sem gaps.
-                            Estratégias especializadas: <strong>Spike Surfing</strong> (Boom/Crash) e <strong>Mean-Reversion + Momentum</strong> (Volatility).
+                            Estratégias especializadas: <strong>Spike Surfing</strong> (Boom/Crash) e
+                            <strong>Mean-Reversion + Momentum</strong> (Volatility).
                         </p>
 
                         <!-- Ativação -->
                         <div class="form-row">
-                            <div class="form-group" style="background: rgba(139, 92, 246, 0.1); border: 1px solid rgba(139, 92, 246, 0.2); padding: 16px; border-radius: var(--radius);">
-                                <label style="display:flex; align-items:center; gap:10px; font-weight: 600; cursor: pointer; color: var(--text-primary);">
+                            <div class="form-group"
+                                style="background: rgba(139, 92, 246, 0.1); border: 1px solid rgba(139, 92, 246, 0.2); padding: 16px; border-radius: var(--radius);">
+                                <label
+                                    style="display:flex; align-items:center; gap:10px; font-weight: 600; cursor: pointer; color: var(--text-primary);">
                                     <input type="checkbox" id="synth_enabled" onchange="toggleSyntheticsState()">
                                     <span style="font-size: 16px;">Ativar Modo "Sintéticos"</span>
                                 </label>
                                 <p style="font-size: 12px; margin-top: 8px; color: var(--text-secondary);">
-                                    Quando ativado, o bot operará os símbolos sintéticos selecionados em paralelo aos pares normais.
+                                    Quando ativado, o bot operará os símbolos sintéticos selecionados em paralelo aos
+                                    pares normais.
                                     Requer conexão com Deriv MT5.
                                 </p>
-                                <button class="btn btn-primary btn-sm" style="margin-top:10px; background:#8b5cf6; color:#fff; border:none;" onclick="saveSettings()">
+                                <button class="btn btn-primary btn-sm"
+                                    style="margin-top:10px; background:#8b5cf6; color:#fff; border:none;"
+                                    onclick="saveSettings()">
                                     Salvar Configuração
                                 </button>
                             </div>
@@ -1806,32 +1815,39 @@
                                         </select>
                                     </div>
                                     <div class="form-group" style="display:flex; align-items:flex-end; gap:8px;">
-                                        <button class="btn btn-primary" onclick="switchBroker()" style="background:#8b5cf6; border:none;">
+                                        <button class="btn btn-primary" onclick="switchBroker()"
+                                            style="background:#8b5cf6; border:none;">
                                             🔄 Trocar Broker
                                         </button>
-                                        <button class="btn" onclick="testBrokerConnection()" style="background: var(--surface-hover);">
+                                        <button class="btn btn-primary" onclick="testBrokerConnection()"
+                                            style="background:#2563eb; border:none; color:#fff; padding:10px 20px; font-weight:600;">
                                             🔌 Testar Conexão
                                         </button>
                                     </div>
                                 </div>
-                                <div id="brokerStatus" style="margin-top: 8px; font-size: 12px; color: var(--text-secondary);"></div>
+                                <div id="brokerStatus"
+                                    style="margin-top: 8px; font-size: 12px; color: var(--text-secondary);"></div>
                                 <!-- Campos do perfil Deriv -->
                                 <div id="derivConfig" style="margin-top: 16px; display: none;">
                                     <div class="form-row">
                                         <div class="form-group">
                                             <label class="form-label">Conta Deriv (MT5)</label>
-                                            <input class="form-input" type="number" id="deriv_account" placeholder="Ex: 12345678">
+                                            <input class="form-input" type="number" id="deriv_account"
+                                                placeholder="Ex: 12345678">
                                         </div>
                                         <div class="form-group">
                                             <label class="form-label">Senha</label>
-                                            <input class="form-input" type="password" id="deriv_password" placeholder="Senha da conta Deriv">
+                                            <input class="form-input" type="password" id="deriv_password"
+                                                placeholder="Senha da conta Deriv">
                                         </div>
                                         <div class="form-group">
                                             <label class="form-label">Servidor</label>
-                                            <input class="form-input" type="text" id="deriv_server" value="Deriv-Demo" placeholder="Deriv-Demo ou Deriv-Server">
+                                            <input class="form-input" type="text" id="deriv_server" value="Deriv-Demo"
+                                                placeholder="Deriv-Demo ou Deriv-Server">
                                         </div>
                                     </div>
-                                    <button class="btn btn-sm" onclick="saveDerivCredentials()" style="background:#8b5cf6; color:#fff; border:none; margin-top:8px;">
+                                    <button class="btn btn-sm" onclick="saveDerivCredentials()"
+                                        style="background:#8b5cf6; color:#fff; border:none; margin-top:8px;">
                                         💾 Salvar Credenciais Deriv
                                     </button>
                                 </div>
@@ -1844,7 +1860,9 @@
                             <div class="card" style="border: 1px solid rgba(234, 88, 12, 0.3);">
                                 <div class="card-header">
                                     <h3 style="font-size: 14px;">💥 Boom & Crash</h3>
-                                    <span class="badge" style="background: #ea580c; color:#fff; font-size:10px; padding:2px 6px; border-radius:4px;">Spike Surfing</span>
+                                    <span class="badge"
+                                        style="background: #ea580c; color:#fff; font-size:10px; padding:2px 6px; border-radius:4px;">Spike
+                                        Surfing</span>
                                 </div>
                                 <div class="card-body" style="font-size: 13px;">
                                     <p style="color:var(--text-secondary); margin-bottom:12px; font-size:11px;">
@@ -1859,16 +1877,20 @@
                                             <input type="checkbox" class="synth-symbol" value="Boom 500 Index"> Boom 500
                                         </label>
                                         <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                                            <input type="checkbox" class="synth-symbol" value="Boom 1000 Index" checked> Boom 1000
+                                            <input type="checkbox" class="synth-symbol" value="Boom 1000 Index" checked>
+                                            Boom 1000
                                         </label>
                                         <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                                            <input type="checkbox" class="synth-symbol" value="Crash 300 Index"> Crash 300
+                                            <input type="checkbox" class="synth-symbol" value="Crash 300 Index"> Crash
+                                            300
                                         </label>
                                         <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                                            <input type="checkbox" class="synth-symbol" value="Crash 500 Index"> Crash 500
+                                            <input type="checkbox" class="synth-symbol" value="Crash 500 Index"> Crash
+                                            500
                                         </label>
                                         <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                                            <input type="checkbox" class="synth-symbol" value="Crash 1000 Index" checked> Crash 1000
+                                            <input type="checkbox" class="synth-symbol" value="Crash 1000 Index"
+                                                checked> Crash 1000
                                         </label>
                                     </div>
                                 </div>
@@ -1878,7 +1900,9 @@
                             <div class="card" style="border: 1px solid rgba(59, 130, 246, 0.3);">
                                 <div class="card-header">
                                     <h3 style="font-size: 14px;">📊 Volatility Indices</h3>
-                                    <span class="badge" style="background: #3b82f6; color:#fff; font-size:10px; padding:2px 6px; border-radius:4px;">Mean-Reversion + Momentum</span>
+                                    <span class="badge"
+                                        style="background: #3b82f6; color:#fff; font-size:10px; padding:2px 6px; border-radius:4px;">Mean-Reversion
+                                        + Momentum</span>
                                 </div>
                                 <div class="card-body" style="font-size: 13px;">
                                     <p style="color:var(--text-secondary); margin-bottom:12px; font-size:11px;">
@@ -1887,19 +1911,24 @@
                                     </p>
                                     <div style="display:flex; flex-direction:column; gap:8px;">
                                         <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                                            <input type="checkbox" class="synth-symbol" value="Volatility 10 Index"> Volatility 10 (lento)
+                                            <input type="checkbox" class="synth-symbol" value="Volatility 10 Index">
+                                            Volatility 10 (lento)
                                         </label>
                                         <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                                            <input type="checkbox" class="synth-symbol" value="Volatility 25 Index"> Volatility 25
+                                            <input type="checkbox" class="synth-symbol" value="Volatility 25 Index">
+                                            Volatility 25
                                         </label>
                                         <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                                            <input type="checkbox" class="synth-symbol" value="Volatility 50 Index"> Volatility 50
+                                            <input type="checkbox" class="synth-symbol" value="Volatility 50 Index">
+                                            Volatility 50
                                         </label>
                                         <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                                            <input type="checkbox" class="synth-symbol" value="Volatility 75 Index" checked> Volatility 75
+                                            <input type="checkbox" class="synth-symbol" value="Volatility 75 Index"
+                                                checked> Volatility 75
                                         </label>
                                         <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-                                            <input type="checkbox" class="synth-symbol" value="Volatility 100 Index"> Volatility 100 (rápido)
+                                            <input type="checkbox" class="synth-symbol" value="Volatility 100 Index">
+                                            Volatility 100 (rápido)
                                         </label>
                                     </div>
                                 </div>
@@ -1925,13 +1954,15 @@
                         <!-- Controles -->
                         <div style="margin-top: 20px; display: flex; gap: 12px; align-items: center;">
                             <button class="btn btn-success" onclick="startBot('trade')" id="btnStartSynth">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16"
+                                    height="16">
                                     <polygon points="5,3 19,12 5,21" />
                                 </svg>
                                 ▶ Iniciar Bot
                             </button>
                             <button class="btn btn-danger" onclick="stopBot()" id="btnStopSynth" disabled>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16"
+                                    height="16">
                                     <rect x="6" y="6" width="12" height="12" rx="2" />
                                 </svg>
                                 ■ Parar Bot
