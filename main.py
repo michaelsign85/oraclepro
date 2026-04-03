@@ -892,28 +892,41 @@ class TradingEngine:
                     if current_pnl_pts > atr_proxy * 0.5:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts, min_dist, digits, is_buy)
 
-                # ═══ VOLATILITY: Trailing AGRESSIVO (3 faixas de proteção) ═══
+                # ═══ VOLATILITY: Trailing ULTRA-AGRESSIVO (5 faixas) ═══
                 else:
-                    # Faixa 1: BE rápido — após lucro > 0.1% do preço (~35 pts Vol 75)
-                    be_threshold = pos.price_open * 0.001
+                    # Faixa 0 (BREAKEVEN): lucro > 0.03% (~10 pts Vol75)
+                    # Ativa CEDO — acima do spread → trava 25% (≈ breakeven)
+                    micro_threshold = pos.price_open * 0.0003
+                    if current_pnl_pts > micro_threshold:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                 min_dist, digits, is_buy, lock_pct=0.25)
+
+                    # Faixa 1: lucro > 0.06% (~21 pts Vol75) → trava 40%
+                    be_threshold = pos.price_open * 0.0006
                     if current_pnl_pts > be_threshold:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
                                                  min_dist, digits, is_buy, lock_pct=0.40)
 
-                    # Faixa 2: Lock 60% — após lucro > 0.3% (~104 pts)
-                    mid_threshold = pos.price_open * 0.003
+                    # Faixa 2: lucro > 0.15% (~52 pts Vol75) → trava 55%
+                    mid_threshold = pos.price_open * 0.0015
                     if current_pnl_pts > mid_threshold:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.60)
+                                                 min_dist, digits, is_buy, lock_pct=0.55)
 
-                    # Faixa 3: Lock 75% — após lucro > 0.7% (~243 pts, big win)
-                    big_threshold = pos.price_open * 0.007
+                    # Faixa 3: lucro > 0.3% (~104 pts Vol75) → trava 70%
+                    good_threshold = pos.price_open * 0.003
+                    if current_pnl_pts > good_threshold:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                 min_dist, digits, is_buy, lock_pct=0.70)
+
+                    # Faixa 4: lucro > 0.6% (~207 pts Vol75) → trava 80%
+                    big_threshold = pos.price_open * 0.006
                     if current_pnl_pts > big_threshold:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.75)
+                                                 min_dist, digits, is_buy, lock_pct=0.80)
 
-                    # Trailing exit: se perde 50% do pico (quando pico > 0.3%)
-                    if current_peak > mid_threshold and current_pnl_pts < current_peak * 0.50:
+                    # Trailing exit: perde 40% do pico (quando pico > 0.06%)
+                    if current_peak > be_threshold and current_pnl_pts < current_peak * 0.60:
                         logger.info(
                             "[%s] VOL TRAILING EXIT #%d: Pico=%.2f, Atual=%.2f (%.0f%% do pico), Profit=$%.2f",
                             pos.symbol, pos.ticket, current_peak, current_pnl_pts,
@@ -930,13 +943,14 @@ class TradingEngine:
                             min_dist: float, digits: int, is_buy: bool,
                             lock_pct: float = 0.50) -> None:
         """Move SL para proteger lucro: trava lock_pct% do lucro em pontos.
-        Threshold mínimo de 0.03% do preço para evitar spam de updates."""
+        Threshold mínimo de 0.01% do preço para evitar spam de updates."""
         import MetaTrader5 as mt5
 
         lock_dist = pnl_pts * lock_pct
 
-        # Threshold mínimo: só atualiza se mudança > 0.03% do preço de entrada
-        min_change = pos.price_open * 0.0003
+        # Threshold mínimo: só atualiza se mudança > 0.01% do preço de entrada
+        # (~3.5 pts Vol75, suficiente para evitar spam mas permite tier upgrades)
+        min_change = pos.price_open * 0.0001
 
         if is_buy:
             new_sl = round(pos.price_open + lock_dist, digits)
