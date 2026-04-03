@@ -134,31 +134,59 @@ def _compute_base_indicators(df: pd.DataFrame, ema_spans: list, rsi_period: int 
 
 class BoomCrashEngine:
     """
-    Estratégia para Boom & Crash Indices.
+    Estratégia DRIFT RIDING para Boom & Crash Indices.
 
-    Boom indices: têm spikes de ALTA → só operamos BUY (surfar o spike)
-    Crash indices: têm spikes de BAIXA → só operamos SELL (surfar o spike)
+    Conceito-chave:
+    - Boom indices: preço faz DRIFT NATURAL PARA BAIXO, com spikes UP esporádicos
+    - Crash indices: preço faz DRIFT NATURAL PARA CIMA, com spikes DOWN esporádicos
 
-    Lógica:
-    - Boom: Espera tendência de baixa lenta → Compra antes do spike
-      - EMA curta abaixo da longa (pullback/queda lenta)
-      - RSI em zona neutra-baixa (não oversold extremo)
-      - MACD começando a virar positivo (momentum se formando)
-      - Volume acima da média (spike iminente)
+    Estratégia:
+    → Boom = SELL (surfar o drift de descida entre os spikes)
+    → Crash = BUY (surfar o drift de subida entre os spikes)
 
-    - Crash: Espera tendência de alta lenta → Vende antes do spike
-      - EMA curta acima da longa (rally lento)
-      - RSI em zona neutra-alta
-      - MACD virando negativo
+    Fluxo:
+    1. Detectar se houve spike recente (vela com corpo > 3x ATR)
+    2. Esperar 2-3 velas pós-spike para drift normalizar
+    3. Confirmar drift com EMA alignment + RSI em zona neutra
+    4. Entrar na direção do drift (SELL Boom / BUY Crash)
+    5. Alvo: 5-10 velas de lucro incremental, com trailing stop
+    6. SL acima/abaixo do spike anterior (proteção contra spike)
     """
 
     def __init__(self, settings: Settings) -> None:
         self.cfg = settings.automatic_synthetics
         self.strat = self.cfg.boom_crash_strategy
 
+    def _detect_recent_spike(self, df: pd.DataFrame, atr: float, stype: str) -> Tuple[bool, int]:
+        """
+        Detecta se houve spike recente e quantas velas atrás.
+        Retorna (spike_detected, candles_since_spike).
+        """
+        lookback = 30  # Olhar últimas 30 velas
+        if len(df) < lookback:
+            return (False, 999)
+
+        recent = df.iloc[-lookback:]
+        threshold = atr * self.strat.spike_candle_atr_mult
+
+        candles_since = 999
+        for i in range(len(recent) - 1, -1, -1):
+            candle = recent.iloc[i]
+            body = abs(candle["close"] - candle["open"])
+            if body > threshold:
+                # Verificar se é spike na direção esperada
+                if stype == "boom" and candle["close"] > candle["open"]:  # Spike UP
+                    candles_since = len(recent) - 1 - i
+                    return (True, candles_since)
+                elif stype == "crash" and candle["close"] < candle["open"]:  # Spike DOWN
+                    candles_since = len(recent) - 1 - i
+                    return (True, candles_since)
+
+        return (False, 999)
+
     def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
         """
-        Avalia um símbolo Boom ou Crash.
+        Avalia um símbolo Boom ou Crash para drift riding.
         Retorna: (strategy_name, direction, reason, confidence)
         """
         stype = _classify_synthetic(symbol)
@@ -176,93 +204,140 @@ class BoomCrashEngine:
         rsi = ind["rsi"]
         macd_hist = ind["macd_hist"]
         macd_prev = ind["macd_hist_prev"]
-        vol_surge = ind["volume_current"] / max(ind["volume_avg"], 1) > self.strat.tick_volume_surge_multiplier
+        bb_pos = ind["bb_position"]
+        atr = ind["atr"]
+
+        if atr <= 0 or pd.isna(atr):
+            return ("NO_TRADE", None, "ATR inválido", 0.0)
+
+        # 1. Detectar spike recente
+        spike_found, candles_since = self._detect_recent_spike(df, atr, stype)
 
         confidence = 0.0
+        reasons = []
 
         if stype == "boom":
-            # Boom: Compra quando o mercado está em pullback lento (pré-spike UP)
-            # Condição ideal: preço abaixo das EMAs, RSI baixo, MACD virando
+            # Boom → SELL (drift desce naturalmente)
+            direction = "SELL"
 
-            # Sinal 1: EMAs indicam queda lenta (pré-spike)
-            if ema_fast < ema_mid:
+            # ── Condição 1: Drift ativo (EMAs descendentes) ──
+            if ema_fast < ema_mid < ema_slow:
+                confidence += 0.25
+                reasons.append("EMAs↓alinhadas")
+            elif ema_fast < ema_mid:
+                confidence += 0.15
+                reasons.append("EMA5<EMA13")
+
+            # ── Condição 2: RSI em zona segura para SELL ──
+            if self.strat.rsi_boom_min < rsi < self.strat.rsi_boom_max:
                 confidence += 0.20
+                reasons.append(f"RSI={rsi:.0f}ok")
+            elif rsi > 55:
+                # RSI alto demais = spike pode estar vindo
+                confidence -= 0.10
+                reasons.append(f"RSI={rsi:.0f}alto")
 
-            # Sinal 2: RSI em zona de potencial reversão (não extremo)
-            if rsi < self.strat.rsi_entry_threshold:
+            # ── Condição 3: Pós-spike (melhor momento para entrar) ──
+            if spike_found and self.strat.post_spike_wait_candles <= candles_since <= 15:
                 confidence += 0.25
-            elif rsi < 50:
+                reasons.append(f"pós-spike({candles_since}v)")
+            elif not spike_found:
+                # Sem spike recente — drift longo, ok mas menos confiante
                 confidence += 0.10
+                reasons.append("drift-longo")
 
-            # Sinal 3: MACD virando positivo (momentum se formando)
-            if macd_hist > macd_prev and macd_prev < 0:
-                confidence += 0.25
-            elif macd_hist > macd_prev:
+            # ── Condição 4: MACD confirmando queda ──
+            if macd_hist < 0 and macd_hist < macd_prev:
+                confidence += 0.15
+                reasons.append("MACD↓")
+            elif macd_hist < 0:
+                confidence += 0.05
+
+            # ── Condição 5: Preço na metade inferior de BB (drift ativo) ──
+            if bb_pos < 0.40:
                 confidence += 0.10
+                reasons.append(f"BB={bb_pos:.2f}")
 
-            # Sinal 4: Volume acima da média (atividade aumentando)
-            if vol_surge:
-                confidence += 0.15
-
-            # Sinal 5: Bollinger Band inferior (preço esticado para baixo)
-            if ind["bb_position"] < 0.25:
-                confidence += 0.15
-
-            if confidence >= 0.40:
-                direction = "BUY"
-                reason = (
-                    f"BOOM Spike Setup: RSI={rsi:.0f}, MACD turning ({macd_hist:.4f}), "
-                    f"BB={ind['bb_position']:.2f}, Vol surge={vol_surge}"
-                )
-                return ("BOOM_SPIKE_SURF", direction, reason, confidence)
+            # ── Red flag: RSI muito baixo = possível spike UP iminente ──
+            if rsi < 20:
+                confidence -= 0.15
+                reasons.append("RSI<20⚠️spike")
 
         elif stype == "crash":
-            # Crash: Vende quando mercado está em rally lento (pré-spike DOWN)
+            # Crash → BUY (drift sobe naturalmente)
+            direction = "BUY"
 
-            # Sinal 1: EMAs indicam subida lenta (pré-spike)
-            if ema_fast > ema_mid:
+            # ── Condição 1: Drift ativo (EMAs ascendentes) ──
+            if ema_fast > ema_mid > ema_slow:
+                confidence += 0.25
+                reasons.append("EMAs↑alinhadas")
+            elif ema_fast > ema_mid:
+                confidence += 0.15
+                reasons.append("EMA5>EMA13")
+
+            # ── Condição 2: RSI em zona segura para BUY ──
+            if self.strat.rsi_crash_min < rsi < self.strat.rsi_crash_max:
                 confidence += 0.20
+                reasons.append(f"RSI={rsi:.0f}ok")
+            elif rsi < 45:
+                confidence -= 0.10
+                reasons.append(f"RSI={rsi:.0f}baixo")
 
-            # Sinal 2: RSI em zona alta
-            if rsi > (100 - self.strat.rsi_entry_threshold):
+            # ── Condição 3: Pós-spike (melhor momento para entrar) ──
+            if spike_found and self.strat.post_spike_wait_candles <= candles_since <= 15:
                 confidence += 0.25
-            elif rsi > 50:
+                reasons.append(f"pós-spike({candles_since}v)")
+            elif not spike_found:
                 confidence += 0.10
+                reasons.append("drift-longo")
 
-            # Sinal 3: MACD virando negativo
-            if macd_hist < macd_prev and macd_prev > 0:
-                confidence += 0.25
-            elif macd_hist < macd_prev:
+            # ── Condição 4: MACD confirmando subida ──
+            if macd_hist > 0 and macd_hist > macd_prev:
+                confidence += 0.15
+                reasons.append("MACD↑")
+            elif macd_hist > 0:
+                confidence += 0.05
+
+            # ── Condição 5: Preço na metade superior de BB (drift ativo) ──
+            if bb_pos > 0.60:
                 confidence += 0.10
+                reasons.append(f"BB={bb_pos:.2f}")
 
-            # Sinal 4: Volume acima da média
-            if vol_surge:
-                confidence += 0.15
+            # ── Red flag: RSI muito alto = possível spike DOWN iminente ──
+            if rsi > 80:
+                confidence -= 0.15
+                reasons.append("RSI>80⚠️spike")
 
-            # Sinal 5: Bollinger Band superior
-            if ind["bb_position"] > 0.75:
-                confidence += 0.15
+        else:
+            return ("NO_TRADE", None, f"Tipo desconhecido: {stype}", 0.0)
 
-            if confidence >= 0.40:
-                direction = "SELL"
-                reason = (
-                    f"CRASH Spike Setup: RSI={rsi:.0f}, MACD turning ({macd_hist:.4f}), "
-                    f"BB={ind['bb_position']:.2f}, Vol surge={vol_surge}"
-                )
-                return ("CRASH_SPIKE_SURF", direction, reason, confidence)
+        reason_str = ", ".join(reasons) if reasons else "sem sinais"
+        full_reason = f"DRIFT_RIDE({stype.upper()}→{direction}): {reason_str}"
+
+        if confidence >= 0.35:
+            return ("DRIFT_RIDE", direction, full_reason, confidence)
 
         return ("NO_TRADE", None,
-                f"Sem confluência Boom/Crash ({stype}): conf={confidence:.2f}, RSI={rsi:.0f}", confidence)
+                f"Conf insuficiente {stype}({direction}): {confidence:.2f} — {reason_str}", confidence)
 
-    def calculate_sl_tp(self, direction: str, price: float, atr: float) -> Tuple[float, float]:
-        """Calcula SL/TP para Boom/Crash com R:R assimétrico (SL curto, TP longo)."""
+    def calculate_sl_tp(self, direction: str, price: float, atr: float,
+                        df: pd.DataFrame = None) -> Tuple[float, float]:
+        """
+        SL/TP para drift riding.
+        SL: mais largo (proteger do spike contrário) = 2x ATR
+        TP: conservador (capturar drift de 5-10 velas) = 1.5x ATR
+        """
         sl_dist = atr * self.strat.atr_sl_multiplier
         tp_dist = atr * self.strat.atr_tp_multiplier
 
-        if direction == "BUY":
-            return (price - sl_dist, price + tp_dist)
-        else:
-            return (price + sl_dist, price - tp_dist)
+        if direction == "SELL":
+            sl = price + sl_dist   # SL acima (protege de spike UP)
+            tp = price - tp_dist   # TP abaixo (drift desce)
+        else:  # BUY
+            sl = price - sl_dist   # SL abaixo (protege de spike DOWN)
+            tp = price + tp_dist   # TP acima (drift sobe)
+
+        return (sl, tp)
 
 
 # ═══════════════════════════ Volatility Index Strategy ══════════════════════

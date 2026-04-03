@@ -744,14 +744,18 @@ class TradingEngine:
 
     def _monitor_boom_crash_positions(self) -> None:
         """
-        Monitora posições de Boom/Crash e fecha rapidamente após spikes.
+        Monitora posições de Boom/Crash na estratégia DRIFT RIDING.
 
-        Boom/Crash têm comportamento único:
-        - Boom: spike UP instantâneo, depois drift lento para BAIXO
-        - Crash: spike DOWN instantâneo, depois drift lento para CIMA
+        Drift Riding:
+        - Boom SELL: preço desce naturalmente, spike UP é o risco
+        - Crash BUY: preço sobe naturalmente, spike DOWN é o risco
 
-        Regra: se a posição atinge lucro > 0 e depois começa a PERDER,
-        fecha imediatamente para proteger o ganho do spike.
+        Regras de saída:
+        1. SPIKE EXIT: Detecta spike contrário (perda rápida > 1 ATR) → fecha imediato
+        2. DRIFT PROFIT: Lucro acumulado ≥ 0.5 ATR → ativa trailing agressivo
+        3. TIME TARGET: Posição com 7+ velas (7min M1) e lucro > 0 → fecha
+        4. TIME MAX: Posição com 12+ velas → fecha independente (não esperar spike)
+        5. TRAILING: Após lucro > 0.5 ATR, se perde 40% do pico → fecha
         """
         import MetaTrader5 as mt5
 
@@ -763,33 +767,55 @@ class TradingEngine:
 
         for pos in positions:
             try:
-                # Só monitorar Boom/Crash
                 if not any(bc in pos.symbol for bc in boom_crash_names):
                     continue
 
-                # Obter preço atual
                 tick = mt5.symbol_info_tick(pos.symbol)
                 if not tick:
                     continue
 
-                # Calcular lucro em pontos desde abertura
+                info = mt5.symbol_info(pos.symbol)
+                if not info:
+                    continue
+
+                # PnL em pontos
                 if pos.type == mt5.ORDER_TYPE_BUY:
                     current_pnl_pts = tick.bid - pos.price_open
                 else:
                     current_pnl_pts = pos.price_open - tick.ask
 
-                # Rastrear pico de lucro para cada posição
+                # ATR aproximado: usar spread * 10 como proxy (rápido, sem fetch de dados)
+                # ou usar o point * um multiplicador baseado no tipo
+                atr_proxy = info.point * 100  # ~1 ATR para sintéticos em M1
+                if "300" in pos.symbol:
+                    atr_proxy = info.point * 150
+                elif "500" in pos.symbol:
+                    atr_proxy = info.point * 120
+
+                # Track peak profit
                 peak_key = f"_bc_peak_{pos.ticket}"
                 prev_peak = getattr(self, peak_key, 0.0)
                 current_peak = max(prev_peak, current_pnl_pts)
                 setattr(self, peak_key, current_peak)
 
-                # --- Regras de saída ---
+                age_seconds = time.time() - pos.time
 
-                # 1. Posição já teve lucro significativo e agora está perdendo > 30% do pico
-                if current_peak > 0 and current_pnl_pts < current_peak * 0.7:
+                # --- Regra 1: SPIKE EXIT — perda rápida > 1 ATR (spike contrário) ---
+                if current_pnl_pts < -atr_proxy:
                     logger.warning(
-                        "[%s] SPIKE EXIT #%d: Lucro caiu 30%%+ do pico. Pico=%.2f pts, Atual=%.2f pts, Profit=$%.2f",
+                        "[%s] SPIKE EXIT #%d: Perda rápida %.2f pts > 1 ATR (%.2f). Profit=$%.2f — spike detectado!",
+                        pos.symbol, pos.ticket, abs(current_pnl_pts), atr_proxy, pos.profit
+                    )
+                    self.executor.close_position(pos.ticket)
+                    if hasattr(self, peak_key):
+                        delattr(self, peak_key)
+                    self._last_trade_time[pos.symbol] = time.time()
+                    continue
+
+                # --- Regra 2: TRAILING — após lucro > 0.5 ATR, se perde 40% do pico → fecha ---
+                if current_peak > atr_proxy * 0.5 and current_pnl_pts < current_peak * 0.6:
+                    logger.info(
+                        "[%s] TRAILING EXIT #%d: Lucro caiu 40%% do pico. Pico=%.2f, Atual=%.2f, Profit=$%.2f",
                         pos.symbol, pos.ticket, current_peak, current_pnl_pts, pos.profit
                     )
                     self.executor.close_position(pos.ticket)
@@ -798,11 +824,10 @@ class TradingEngine:
                     self._last_trade_time[pos.symbol] = time.time()
                     continue
 
-                # 2. Posição aberta há mais de 3 minutos com lucro — fecha (spike já passou)
-                age_seconds = time.time() - pos.time
-                if age_seconds > 180 and pos.profit > 0:
-                    logger.warning(
-                        "[%s] TIME EXIT #%d: Posição Boom/Crash com lucro aberta há %.0fs. Profit=$%.2f",
+                # --- Regra 3: TIME TARGET — 7+ min (M1) com lucro → fecha ---
+                if age_seconds > 420 and pos.profit > 0:
+                    logger.info(
+                        "[%s] DRIFT TARGET #%d: Posição %.0fs com lucro ($%.2f). Drift capturado!",
                         pos.symbol, pos.ticket, age_seconds, pos.profit
                     )
                     self.executor.close_position(pos.ticket)
@@ -811,10 +836,10 @@ class TradingEngine:
                     self._last_trade_time[pos.symbol] = time.time()
                     continue
 
-                # 3. Posição aberta há mais de 5 minutos no negativo — corta perda
-                if age_seconds > 300 and pos.profit < 0:
+                # --- Regra 4: TIME MAX — 12+ min → fecha independente ---
+                if age_seconds > 720:
                     logger.warning(
-                        "[%s] TIME CUT #%d: Posição Boom/Crash negativa há %.0fs. Profit=$%.2f — cortando.",
+                        "[%s] TIME MAX #%d: Posição %.0fs — fechando. Profit=$%.2f",
                         pos.symbol, pos.ticket, age_seconds, pos.profit
                     )
                     self.executor.close_position(pos.ticket)
