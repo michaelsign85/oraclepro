@@ -1,0 +1,9 @@
+RODE ESTES COMANDOS NA VPS (um por vez):
+
+1) Remove-Item "C:\oraclepro\.git\MERGE_MSG.swp" -Force -ErrorAction SilentlyContinue
+
+2) git -C C:\oraclepro merge --abort
+
+3) git -C C:\oraclepro pull
+
+4) Depois inicie o bot pelo botao "Iniciar Trading" no dashboard
