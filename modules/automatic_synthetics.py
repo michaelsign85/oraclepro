@@ -470,31 +470,45 @@ class AutomaticSyntheticsEngine:
 
     def _calculate_lot(self, symbol: str, sl_dist: float) -> float:
         """Calcula lote com base no risco configurado."""
+        info = mt5.symbol_info(symbol)
+        if not info:
+            return self.synth_cfg.minLot
+
+        # Usar limites do símbolo do broker (prioritário sobre config)
+        sym_min = info.volume_min
+        sym_max = info.volume_max
+        sym_step = info.volume_step
+
+        logger.debug("[Synthetics] %s volume: min=%.2f max=%.2f step=%.2f",
+                     symbol, sym_min, sym_max, sym_step)
+
         if self.synth_cfg.lotSizingMode == "fixed":
-            return min(max(self.synth_cfg.fixedLot, self.synth_cfg.minLot), self.synth_cfg.maxLot)
+            lot = self.synth_cfg.fixedLot
+            lot = round(lot / sym_step) * sym_step
+            return min(max(lot, sym_min), sym_max)
 
         account_info = mt5.account_info()
         if not account_info:
-            return self.synth_cfg.minLot
+            return sym_min
 
         balance = account_info.balance
         risk_cash = balance * (self.synth_cfg.riskPerTradePct / 100.0)
 
-        info = mt5.symbol_info(symbol)
-        if not info or info.trade_tick_size == 0 or sl_dist <= 0:
-            return self.synth_cfg.minLot
+        if info.trade_tick_size == 0 or sl_dist <= 0:
+            return sym_min
 
         tick_val = info.trade_tick_value
         tick_size = info.trade_tick_size
         loss_in_ticks = sl_dist / tick_size
 
-        if loss_in_ticks <= 0:
-            return self.synth_cfg.minLot
+        if loss_in_ticks <= 0 or tick_val <= 0:
+            return sym_min
 
         lot_size = risk_cash / (loss_in_ticks * tick_val)
-        lot_size = round(lot_size / info.volume_step) * info.volume_step
-        return min(max(lot_size, self.synth_cfg.minLot, info.volume_min),
-                   self.synth_cfg.maxLot, info.volume_max)
+        lot_size = round(lot_size / sym_step) * sym_step
+        # Respeitar limites do símbolo (broker define o máximo real)
+        lot_size = min(max(lot_size, sym_min), sym_max)
+        return lot_size
 
     # ── Decisão Principal ────────────────────────────────────────────────────
 
