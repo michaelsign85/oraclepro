@@ -146,9 +146,9 @@ class TradingEngine:
                 # ── 5. Trailing Stop em TODAS as posições abertas ────────────
                 self.risk.apply_trailing_stop()
 
-                # ── 6. Monitorar posições Boom/Crash (saída rápida pós-spike) ─
+                # ── 6. Monitorar posições sintéticas (trailing + spike protection) ─
                 if self._settings.automatic_synthetics.enabled:
-                    self._monitor_boom_crash_positions()
+                    self._monitor_synthetic_positions()
 
                 # ── 7. Aguardar próximo ciclo ────────────────────────────────
                 self._wait_next_candle()
@@ -742,20 +742,19 @@ class TradingEngine:
 
     # ── Monitor Boom/Crash — Saída Rápida Pós-Spike ─────────────────────────
 
-    def _monitor_boom_crash_positions(self) -> None:
+    def _monitor_synthetic_positions(self) -> None:
         """
-        Monitora posições de Boom/Crash na estratégia DRIFT RIDING.
+        Monitora TODAS as posições sintéticas (Boom/Crash + Volatility).
 
-        Drift Riding:
-        - Boom SELL: preço desce naturalmente, spike UP é o risco
-        - Crash BUY: preço sobe naturalmente, spike DOWN é o risco
+        Boom/Crash (Drift Riding):
+        - Proteção contra spike contrário
+        - Trailing baseado em pico de lucro
+        - Saída por tempo (7-12 velas M1)
+        - Move SL para proteger lucro
 
-        Regras de saída:
-        1. SPIKE EXIT: Detecta spike contrário (perda rápida > 1 ATR) → fecha imediato
-        2. DRIFT PROFIT: Lucro acumulado ≥ 0.5 ATR → ativa trailing agressivo
-        3. TIME TARGET: Posição com 7+ velas (7min M1) e lucro > 0 → fecha
-        4. TIME MAX: Posição com 12+ velas → fecha independente (não esperar spike)
-        5. TRAILING: Após lucro > 0.5 ATR, se perde 40% do pico → fecha
+        Volatility:
+        - Breakeven agressivo (após 0.3% de lucro em pontos)
+        - Trailing progressivo (move SL a cada 0.1% de ganho)
         """
         import MetaTrader5 as mt5
 
@@ -763,11 +762,11 @@ class TradingEngine:
         if not positions:
             return
 
-        boom_crash_names = ("Boom", "Crash")
+        synth_names = ("Boom", "Crash", "Volatility")
 
         for pos in positions:
             try:
-                if not any(bc in pos.symbol for bc in boom_crash_names):
+                if not any(sn in pos.symbol for sn in synth_names):
                     continue
 
                 tick = mt5.symbol_info_tick(pos.symbol)
@@ -778,77 +777,140 @@ class TradingEngine:
                 if not info:
                     continue
 
-                # PnL em pontos
-                if pos.type == mt5.ORDER_TYPE_BUY:
-                    current_pnl_pts = tick.bid - pos.price_open
-                else:
-                    current_pnl_pts = pos.price_open - tick.ask
+                is_boom_crash = "Boom" in pos.symbol or "Crash" in pos.symbol
+                is_buy = (pos.type == mt5.ORDER_TYPE_BUY)
+                digits = info.digits
+                min_dist = info.trade_stops_level * info.point
 
-                # ATR proxy baseado no preço de entrada (0.1% do preço = ~1 ATR em M1)
-                # Boom 300 (~1550) → ~1.55 / Boom 500 (~5160) → ~5.16 / Boom 1000 (~5480) → ~5.48
-                atr_proxy = pos.price_open * 0.001
-                # Na primeira checagem (< 30s), dar margem extra pois spread inicial é maior
-                if age_seconds < 30:
+                # PnL em pontos
+                if is_buy:
+                    current_price = tick.bid
+                    current_pnl_pts = current_price - pos.price_open
+                else:
+                    current_price = tick.ask
+                    current_pnl_pts = pos.price_open - current_price
+
+                age_seconds = time.time() - pos.time
+
+                # ATR proxy: 0.1% do preço para Boom/Crash, 0.15% para Volatility
+                atr_proxy = pos.price_open * (0.001 if is_boom_crash else 0.0015)
+
+                # Na primeira checagem (< 30s), margem extra por spread de entrada
+                if age_seconds < 30 and is_boom_crash:
                     atr_proxy *= 2.0
 
                 # Track peak profit
-                peak_key = f"_bc_peak_{pos.ticket}"
+                peak_key = f"_synth_peak_{pos.ticket}"
                 prev_peak = getattr(self, peak_key, 0.0)
                 current_peak = max(prev_peak, current_pnl_pts)
                 setattr(self, peak_key, current_peak)
 
-                age_seconds = time.time() - pos.time
+                # ═══ BOOM/CRASH: Regras de Drift Riding ═══
+                if is_boom_crash:
+                    # Regra 1: SPIKE EXIT — perda rápida > 1 ATR
+                    if current_pnl_pts < -atr_proxy:
+                        logger.warning(
+                            "[%s] SPIKE EXIT #%d: Perda %.2f pts > ATR (%.2f). Profit=$%.2f",
+                            pos.symbol, pos.ticket, abs(current_pnl_pts), atr_proxy, pos.profit
+                        )
+                        self.executor.close_position(pos.ticket)
+                        self._cleanup_peak(peak_key, pos.symbol)
+                        continue
 
-                # --- Regra 1: SPIKE EXIT — perda rápida > 1 ATR (spike contrário) ---
-                if current_pnl_pts < -atr_proxy:
-                    logger.warning(
-                        "[%s] SPIKE EXIT #%d: Perda rápida %.2f pts > 1 ATR (%.2f). Profit=$%.2f — spike detectado!",
-                        pos.symbol, pos.ticket, abs(current_pnl_pts), atr_proxy, pos.profit
-                    )
-                    self.executor.close_position(pos.ticket)
-                    if hasattr(self, peak_key):
-                        delattr(self, peak_key)
-                    self._last_trade_time[pos.symbol] = time.time()
-                    continue
+                    # Regra 2: TRAILING — lucro > 0.5 ATR e perde 40% do pico
+                    if current_peak > atr_proxy * 0.5 and current_pnl_pts < current_peak * 0.6:
+                        logger.info(
+                            "[%s] TRAILING EXIT #%d: Pico=%.2f, Atual=%.2f, Profit=$%.2f",
+                            pos.symbol, pos.ticket, current_peak, current_pnl_pts, pos.profit
+                        )
+                        self.executor.close_position(pos.ticket)
+                        self._cleanup_peak(peak_key, pos.symbol)
+                        continue
 
-                # --- Regra 2: TRAILING — após lucro > 0.5 ATR, se perde 40% do pico → fecha ---
-                if current_peak > atr_proxy * 0.5 and current_pnl_pts < current_peak * 0.6:
-                    logger.info(
-                        "[%s] TRAILING EXIT #%d: Lucro caiu 40%% do pico. Pico=%.2f, Atual=%.2f, Profit=$%.2f",
-                        pos.symbol, pos.ticket, current_peak, current_pnl_pts, pos.profit
-                    )
-                    self.executor.close_position(pos.ticket)
-                    if hasattr(self, peak_key):
-                        delattr(self, peak_key)
-                    self._last_trade_time[pos.symbol] = time.time()
-                    continue
+                    # Regra 3: TIME TARGET — 7+ min com lucro
+                    if age_seconds > 420 and pos.profit > 0:
+                        logger.info(
+                            "[%s] DRIFT TARGET #%d: %.0fs, Profit=$%.2f — capturado!",
+                            pos.symbol, pos.ticket, age_seconds, pos.profit
+                        )
+                        self.executor.close_position(pos.ticket)
+                        self._cleanup_peak(peak_key, pos.symbol)
+                        continue
 
-                # --- Regra 3: TIME TARGET — 7+ min (M1) com lucro → fecha ---
-                if age_seconds > 420 and pos.profit > 0:
-                    logger.info(
-                        "[%s] DRIFT TARGET #%d: Posição %.0fs com lucro ($%.2f). Drift capturado!",
-                        pos.symbol, pos.ticket, age_seconds, pos.profit
-                    )
-                    self.executor.close_position(pos.ticket)
-                    if hasattr(self, peak_key):
-                        delattr(self, peak_key)
-                    self._last_trade_time[pos.symbol] = time.time()
-                    continue
+                    # Regra 4: TIME MAX — 12+ min fecha independente
+                    if age_seconds > 720:
+                        logger.warning(
+                            "[%s] TIME MAX #%d: %.0fs, Profit=$%.2f — fechando.",
+                            pos.symbol, pos.ticket, age_seconds, pos.profit
+                        )
+                        self.executor.close_position(pos.ticket)
+                        self._cleanup_peak(peak_key, pos.symbol)
+                        continue
 
-                # --- Regra 4: TIME MAX — 12+ min → fecha independente ---
-                if age_seconds > 720:
-                    logger.warning(
-                        "[%s] TIME MAX #%d: Posição %.0fs — fechando. Profit=$%.2f",
-                        pos.symbol, pos.ticket, age_seconds, pos.profit
-                    )
-                    self.executor.close_position(pos.ticket)
-                    if hasattr(self, peak_key):
-                        delattr(self, peak_key)
-                    self._last_trade_time[pos.symbol] = time.time()
-                    continue
+                    # Regra 5: MOVER SL para proteger lucro Boom/Crash
+                    if current_pnl_pts > atr_proxy * 0.5:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts, min_dist, digits, is_buy)
+
+                # ═══ VOLATILITY: Trailing agressivo ═══
+                else:
+                    # Breakeven: após lucro > 0.3% do preço, move SL para entrada
+                    be_threshold = pos.price_open * 0.003
+                    if current_pnl_pts > be_threshold:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts, min_dist, digits, is_buy)
+
+                    # Trailing exit: se perde 50% do pico (quando pico > 0.5%)
+                    big_peak = pos.price_open * 0.005
+                    if current_peak > big_peak and current_pnl_pts < current_peak * 0.5:
+                        logger.info(
+                            "[%s] VOL TRAILING EXIT #%d: Pico=%.2f, Atual=%.2f, Profit=$%.2f",
+                            pos.symbol, pos.ticket, current_peak, current_pnl_pts, pos.profit
+                        )
+                        self.executor.close_position(pos.ticket)
+                        self._cleanup_peak(peak_key, pos.symbol)
+                        continue
 
             except Exception as exc:
-                logger.debug("Erro no monitor Boom/Crash [%s]: %s", pos.symbol, exc)
+                logger.debug("Erro monitor sintéticos [%s]: %s", pos.symbol, exc)
+
+    def _move_sl_to_protect(self, pos, current_price: float, pnl_pts: float,
+                            min_dist: float, digits: int, is_buy: bool) -> None:
+        """Move SL para proteger lucro: trava ~50% do lucro em pontos."""
+        import MetaTrader5 as mt5
+
+        # Travar 50% do lucro
+        lock_pct = 0.50
+        lock_dist = pnl_pts * lock_pct
+
+        if is_buy:
+            new_sl = round(pos.price_open + lock_dist, digits)
+            max_allowed = round(current_price - min_dist, digits) if min_dist > 0 else current_price
+            new_sl = min(new_sl, max_allowed)
+            # Só move se acima do SL atual e acima da entrada
+            if new_sl > pos.sl and new_sl > pos.price_open:
+                if round(new_sl, digits) != round(pos.sl, digits):
+                    self.executor.modify_position(pos.ticket, sl=new_sl, tp=pos.tp)
+                    logger.info(
+                        "[%s] SL PROTECT BUY #%d: SL %.5f → %.5f (travou %.0f%% de %.2f pts, $%.2f)",
+                        pos.symbol, pos.ticket, pos.sl, new_sl, lock_pct * 100, pnl_pts, pos.profit
+                    )
+        else:
+            new_sl = round(pos.price_open - lock_dist, digits)
+            min_allowed = round(current_price + min_dist, digits) if min_dist > 0 else current_price
+            new_sl = max(new_sl, min_allowed)
+            # Só move se abaixo do SL atual e abaixo da entrada
+            if (new_sl < pos.sl or pos.sl == 0) and new_sl < pos.price_open:
+                if round(new_sl, digits) != round(pos.sl, digits):
+                    self.executor.modify_position(pos.ticket, sl=new_sl, tp=pos.tp)
+                    logger.info(
+                        "[%s] SL PROTECT SELL #%d: SL %.5f → %.5f (travou %.0f%% de %.2f pts, $%.2f)",
+                        pos.symbol, pos.ticket, pos.sl, new_sl, lock_pct * 100, pnl_pts, pos.profit
+                    )
+
+    def _cleanup_peak(self, peak_key: str, symbol: str) -> None:
+        """Limpa tracking de pico e registra trade time."""
+        if hasattr(self, peak_key):
+            delattr(self, peak_key)
+        self._last_trade_time[symbol] = time.time()
 
     # ── Aguardar próximo candle ──────────────────────────────────────────────
 
@@ -865,15 +927,15 @@ class TradingEngine:
         logger.debug("Aguardando %.0fs até o próximo candle (risk check a cada 10s).", wait)
 
         # Em vez de dormir o tempo todo, checa trailing/breakeven periodicamente
-        # Se tiver posições Boom/Crash, checa a cada 3s (saída rápida pós-spike)
-        has_boom_crash = False
+        # Se tiver posições sintéticas, checa a cada 3s (proteção ativa)
+        has_synth = False
         if self._settings.automatic_synthetics.enabled:
             import MetaTrader5 as mt5
             for p in (self.executor.get_open_positions() or []):
-                if "Boom" in p.symbol or "Crash" in p.symbol:
-                    has_boom_crash = True
+                if any(sn in p.symbol for sn in ("Boom", "Crash", "Volatility")):
+                    has_synth = True
                     break
-        check_interval = 3 if has_boom_crash else 10
+        check_interval = 3 if has_synth else 10
         elapsed = 0.0
         while elapsed < wait:
             sleep_time = min(check_interval, wait - elapsed)
@@ -886,9 +948,9 @@ class TradingEngine:
                     self.risk.apply_breakeven()
                     self.risk.apply_trailing_stop()
                     self._check_early_exit()  # Consulta IA para ver reversões
-                    # Monitor rápido de Boom/Crash (pós-spike)
+                    # Monitor rápido de sintéticos (trailing + spike protection)
                     if self._settings.automatic_synthetics.enabled:
-                        self._monitor_boom_crash_positions()
+                        self._monitor_synthetic_positions()
                 except Exception as exc:
                     logger.debug("Risk/Exit check entre candles: %s", exc)
 
