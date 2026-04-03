@@ -448,13 +448,23 @@ class AutomaticSyntheticsEngine:
         return False
 
     def _check_spread(self, symbol: str) -> bool:
-        """Verifica spread do símbolo."""
+        """Verifica spread do símbolo usando spread relativo (% do preço)."""
         info = mt5.symbol_info(symbol)
         if not info:
             return True
-        if info.spread > self.synth_cfg.maxSpreadPoints:
-            logger.warning("[Synthetics] %s spread alto: %d > %d",
-                           symbol, info.spread, self.synth_cfg.maxSpreadPoints)
+        tick = mt5.symbol_info_tick(symbol)
+        if not tick or tick.ask <= 0:
+            return True
+        # Spread relativo: spread em pontos * point / preço * 100 = percentual
+        spread_value = info.spread * info.point
+        spread_pct = (spread_value / tick.ask) * 100
+        # Limites por tipo de instrumento sintético:
+        # Boom/Crash: até 0.5% é normal (spikes geram spreads maiores)
+        # Volatility: até 0.3% é aceitável
+        max_spread_pct = 0.5 if ("Boom" in symbol or "Crash" in symbol) else 0.3
+        if spread_pct > max_spread_pct:
+            logger.warning("[Synthetics] %s spread alto: %.3f%% > %.1f%% (raw=%d pts)",
+                           symbol, spread_pct, max_spread_pct, info.spread)
             return True
         return False
 
