@@ -998,39 +998,19 @@ def train_model(settings: Settings) -> None:
 def train_synthetics_model(settings: Settings) -> None:
     """
     Treina modelo LSTM especializado para índices sintéticos (Deriv).
-    Requer conexão com Deriv MT5 para coletar dados históricos.
+    Usa as credenciais MT5 configuradas em Configurações.
     Salva em models/lstm_synthetics.keras.
     """
     logger.info("=" * 60)
     logger.info("  TREINAMENTO LSTM PARA SINTÉTICOS")
     logger.info("=" * 60)
+    logger.info("  Usando credenciais MT5 de Configurações (conta: %s, servidor: %s)",
+                settings.mt5.account, settings.mt5.server)
 
     collector = DataCollector(settings)
-
-    # Conectar na Deriv (perfil deriv do broker_profiles)
-    deriv_profile = None
-    if hasattr(settings, "broker_profiles") and settings.broker_profiles:
-        profiles = settings.broker_profiles.profiles or {}
-        deriv_profile = profiles.get("deriv")
-
-    if deriv_profile and deriv_profile.account and deriv_profile.password:
-        logger.info("Conectando ao perfil Deriv para coleta de dados sintéticos...")
-        connected = collector.reconnect_broker(
-            account=deriv_profile.account,
-            password=deriv_profile.password,
-            server=deriv_profile.server,
-            path=deriv_profile.path or settings.mt5.path,
-            timeout_ms=deriv_profile.timeout_ms or 15000,
-        )
-        if not connected:
-            logger.critical("Falha na conexão com Deriv. Verifique credenciais no menu Sintéticos.")
-            return
-    else:
-        # Fallback: tenta conexão padrão (mt5 section)
-        logger.warning("Perfil Deriv não configurado. Tentando conexão MT5 padrão...")
-        if not collector.connect():
-            logger.critical("Falha na conexão MT5. Certifique-se de estar conectado à Deriv.")
-            return
+    if not collector.connect():
+        logger.critical("Falha na conexão MT5. Configure as credenciais da Deriv em Configurações → MetaTrader 5.")
+        return
         return
 
     pipeline = DataPipeline(settings)

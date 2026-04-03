@@ -1767,6 +1767,10 @@
                             Motor de operação automatizado para índices sintéticos da Deriv. Opera 24/7 sem gaps.
                             Estratégias especializadas: <strong>Spike Surfing</strong> (Boom/Crash) e
                             <strong>Mean-Reversion + Momentum</strong> (Volatility).
+                            <br><br>
+                            <strong style="color: #8b5cf6;">📌 Para usar:</strong> Configure as credenciais da Deriv em
+                            <strong>Configurações → MetaTrader 5</strong>, teste a conexão, e treine o modelo em
+                            <strong>Controle do Bot → Treinar Sintéticos</strong>.
                         </p>
 
                         <!-- Ativação -->
@@ -1780,8 +1784,7 @@
                                 </label>
                                 <p style="font-size: 12px; margin-top: 8px; color: var(--text-secondary);">
                                     Quando ativado, o bot operará os símbolos sintéticos selecionados em paralelo aos
-                                    pares normais.
-                                    Requer conexão com Deriv MT5.
+                                    pares normais. Requer credenciais Deriv configuradas em Configurações.
                                 </p>
                                 <button class="btn btn-primary btn-sm"
                                     style="margin-top:10px; background:#8b5cf6; color:#fff; border:none;"
@@ -1797,60 +1800,6 @@
                                     <option value="moderado">⚖️ Moderado</option>
                                     <option value="agressivo">🔥 Agressivo</option>
                                 </select>
-                            </div>
-                        </div>
-
-                        <!-- Broker Switch -->
-                        <div class="card" style="margin-top: 20px; border: 1px solid rgba(139, 92, 246, 0.3);">
-                            <div class="card-header">
-                                <h3 style="font-size: 14px;">🔄 Troca de Corretora</h3>
-                            </div>
-                            <div class="card-body">
-                                <div class="form-row">
-                                    <div class="form-group">
-                                        <label class="form-label">Corretora Ativa</label>
-                                        <select class="form-select" id="broker_active_profile">
-                                            <option value="tickmill">Tickmill (Raw) — Forex/Metals/Crypto</option>
-                                            <option value="deriv">Deriv (MT5) — Sintéticos 24/7</option>
-                                        </select>
-                                    </div>
-                                    <div class="form-group" style="display:flex; align-items:flex-end; gap:8px;">
-                                        <button class="btn btn-primary" onclick="switchBroker()"
-                                            style="background:#8b5cf6; border:none;">
-                                            🔄 Trocar Broker
-                                        </button>
-                                        <button class="btn btn-primary" onclick="testBrokerConnection()"
-                                            style="background:#2563eb; border:none; color:#fff; padding:10px 20px; font-weight:600;">
-                                            🔌 Testar Conexão
-                                        </button>
-                                    </div>
-                                </div>
-                                <div id="brokerStatus"
-                                    style="margin-top: 8px; font-size: 12px; color: var(--text-secondary);"></div>
-                                <!-- Campos do perfil Deriv -->
-                                <div id="derivConfig" style="margin-top: 16px; display: none;">
-                                    <div class="form-row">
-                                        <div class="form-group">
-                                            <label class="form-label">Conta Deriv (MT5)</label>
-                                            <input class="form-input" type="number" id="deriv_account"
-                                                placeholder="Ex: 12345678">
-                                        </div>
-                                        <div class="form-group">
-                                            <label class="form-label">Senha</label>
-                                            <input class="form-input" type="password" id="deriv_password"
-                                                placeholder="Senha da conta Deriv">
-                                        </div>
-                                        <div class="form-group">
-                                            <label class="form-label">Servidor</label>
-                                            <input class="form-input" type="text" id="deriv_server" value="Deriv-Demo"
-                                                placeholder="Deriv-Demo ou Deriv-Server">
-                                        </div>
-                                    </div>
-                                    <button class="btn btn-sm" onclick="saveDerivCredentials()"
-                                        style="background:#8b5cf6; color:#fff; border:none; margin-top:8px;">
-                                        💾 Salvar Credenciais Deriv
-                                    </button>
-                                </div>
                             </div>
                         </div>
 
@@ -1951,34 +1900,32 @@
                             </div>
                         </div>
 
-                        <!-- Controles -->
-                        <div style="margin-top: 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
-                            <button class="btn btn-success" onclick="startBot('trade')" id="btnStartSynth">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16"
-                                    height="16">
-                                    <polygon points="5,3 19,12 5,21" />
-                                </svg>
-                                ▶ Iniciar Bot
-                            </button>
-                            <button class="btn btn-primary" onclick="startSyntheticsTraining()" id="btnTrainSynth"
-                                style="background:#f59e0b; border:none; color:#000; font-weight:600;">
-                                🧠 Treinar Modelo Sintéticos
-                            </button>
-                            <button class="btn btn-danger" onclick="stopBot()" id="btnStopSynth" disabled>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16"
-                                    height="16">
-                                    <rect x="6" y="6" width="12" height="12" rx="2" />
-                                </svg>
-                                ■ Parar Bot
-                            </button>
-                        </div>
-
-                        <!-- Status do Treinamento -->
-                        <div id="synthTrainStatus" style="margin-top: 12px; padding: 12px; border-radius: var(--radius); display: none;
-                            background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3);">
-                            <div style="display: flex; align-items: center; gap: 8px;">
-                                <span id="synthTrainIcon" style="font-size: 18px;">⏳</span>
-                                <span id="synthTrainText" style="font-size: 13px; color: var(--text-secondary);">Aguardando...</span>
+                        <!-- Painel Iniciar/Parar (igual Automatic Gold) -->
+                        <div class="grid grid-3" style="margin-top: 20px; gap: 16px;">
+                            <div class="stat-card"
+                                style="grid-column: span 3; display:flex; gap:16px; align-items:center; background: rgba(139, 92, 246, 0.05); border: 1px solid rgba(139, 92, 246, 0.2);">
+                                <div style="flex:1;">
+                                    <div class="stat-label">Controle de Execução</div>
+                                    <div class="stat-value"
+                                        style="font-size:14px; margin-top:4px; color: var(--text-secondary);">
+                                        Após salvar o modo e selecionar os símbolos, inicie ou pare o bot por aqui.
+                                        O treinamento do modelo é feito em <strong>Controle do Bot</strong>.
+                                    </div>
+                                </div>
+                                <button class="btn btn-success" onclick="startBot('trade')" id="btnStartSynth">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        width="16" height="16">
+                                        <polygon points="5,3 19,12 5,21" />
+                                    </svg>
+                                    ▶ Iniciar Bot
+                                </button>
+                                <button class="btn btn-danger" onclick="stopBot()" id="btnStopSynth" disabled>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        width="16" height="16">
+                                        <rect x="6" y="6" width="12" height="12" rx="2" />
+                                    </svg>
+                                    ■ Parar Bot
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -2014,6 +1961,10 @@
                                         <path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z" />
                                     </svg>
                                     Treinar Modelo
+                                </button>
+                                <button class="btn btn-primary" onclick="startBot('train-synthetics')" id="btnStartTrainSynth"
+                                    style="background:#8b5cf6; border:none;">
+                                    🧠 Treinar Sintéticos
                                 </button>
                                 <button class="btn btn-danger" onclick="stopBot()" id="btnStop" disabled>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
