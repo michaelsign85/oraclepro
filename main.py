@@ -146,7 +146,11 @@ class TradingEngine:
                 # ── 5. Trailing Stop em TODAS as posições abertas ────────────
                 self.risk.apply_trailing_stop()
 
-                # ── 6. Aguardar próximo ciclo ────────────────────────────────
+                # ── 6. Monitorar posições Boom/Crash (saída rápida pós-spike) ─
+                if self._settings.automatic_synthetics.enabled:
+                    self._monitor_boom_crash_positions()
+
+                # ── 7. Aguardar próximo ciclo ────────────────────────────────
                 self._wait_next_candle()
 
             except KeyboardInterrupt:
@@ -736,6 +740,92 @@ class TradingEngine:
 
         return False, ""
 
+    # ── Monitor Boom/Crash — Saída Rápida Pós-Spike ─────────────────────────
+
+    def _monitor_boom_crash_positions(self) -> None:
+        """
+        Monitora posições de Boom/Crash e fecha rapidamente após spikes.
+
+        Boom/Crash têm comportamento único:
+        - Boom: spike UP instantâneo, depois drift lento para BAIXO
+        - Crash: spike DOWN instantâneo, depois drift lento para CIMA
+
+        Regra: se a posição atinge lucro > 0 e depois começa a PERDER,
+        fecha imediatamente para proteger o ganho do spike.
+        """
+        import MetaTrader5 as mt5
+
+        positions = self.executor.get_open_positions()
+        if not positions:
+            return
+
+        boom_crash_names = ("Boom", "Crash")
+
+        for pos in positions:
+            try:
+                # Só monitorar Boom/Crash
+                if not any(bc in pos.symbol for bc in boom_crash_names):
+                    continue
+
+                # Obter preço atual
+                tick = mt5.symbol_info_tick(pos.symbol)
+                if not tick:
+                    continue
+
+                # Calcular lucro em pontos desde abertura
+                if pos.type == mt5.ORDER_TYPE_BUY:
+                    current_pnl_pts = tick.bid - pos.price_open
+                else:
+                    current_pnl_pts = pos.price_open - tick.ask
+
+                # Rastrear pico de lucro para cada posição
+                peak_key = f"_bc_peak_{pos.ticket}"
+                prev_peak = getattr(self, peak_key, 0.0)
+                current_peak = max(prev_peak, current_pnl_pts)
+                setattr(self, peak_key, current_peak)
+
+                # --- Regras de saída ---
+
+                # 1. Posição já teve lucro significativo e agora está perdendo > 30% do pico
+                if current_peak > 0 and current_pnl_pts < current_peak * 0.7:
+                    logger.warning(
+                        "[%s] SPIKE EXIT #%d: Lucro caiu 30%%+ do pico. Pico=%.2f pts, Atual=%.2f pts, Profit=$%.2f",
+                        pos.symbol, pos.ticket, current_peak, current_pnl_pts, pos.profit
+                    )
+                    self.executor.close_position(pos.ticket)
+                    if hasattr(self, peak_key):
+                        delattr(self, peak_key)
+                    self._last_trade_time[pos.symbol] = time.time()
+                    continue
+
+                # 2. Posição aberta há mais de 3 minutos com lucro — fecha (spike já passou)
+                age_seconds = time.time() - pos.time
+                if age_seconds > 180 and pos.profit > 0:
+                    logger.warning(
+                        "[%s] TIME EXIT #%d: Posição Boom/Crash com lucro aberta há %.0fs. Profit=$%.2f",
+                        pos.symbol, pos.ticket, age_seconds, pos.profit
+                    )
+                    self.executor.close_position(pos.ticket)
+                    if hasattr(self, peak_key):
+                        delattr(self, peak_key)
+                    self._last_trade_time[pos.symbol] = time.time()
+                    continue
+
+                # 3. Posição aberta há mais de 5 minutos no negativo — corta perda
+                if age_seconds > 300 and pos.profit < 0:
+                    logger.warning(
+                        "[%s] TIME CUT #%d: Posição Boom/Crash negativa há %.0fs. Profit=$%.2f — cortando.",
+                        pos.symbol, pos.ticket, age_seconds, pos.profit
+                    )
+                    self.executor.close_position(pos.ticket)
+                    if hasattr(self, peak_key):
+                        delattr(self, peak_key)
+                    self._last_trade_time[pos.symbol] = time.time()
+                    continue
+
+            except Exception as exc:
+                logger.debug("Erro no monitor Boom/Crash [%s]: %s", pos.symbol, exc)
+
     # ── Aguardar próximo candle ──────────────────────────────────────────────
 
     def _wait_next_candle(self) -> None:
@@ -751,7 +841,15 @@ class TradingEngine:
         logger.debug("Aguardando %.0fs até o próximo candle (risk check a cada 10s).", wait)
 
         # Em vez de dormir o tempo todo, checa trailing/breakeven periodicamente
-        check_interval = 10  # segundos — proteção rápida contra V-reversals
+        # Se tiver posições Boom/Crash, checa a cada 3s (saída rápida pós-spike)
+        has_boom_crash = False
+        if self._settings.automatic_synthetics.enabled:
+            import MetaTrader5 as mt5
+            for p in (self.executor.get_open_positions() or []):
+                if "Boom" in p.symbol or "Crash" in p.symbol:
+                    has_boom_crash = True
+                    break
+        check_interval = 3 if has_boom_crash else 10
         elapsed = 0.0
         while elapsed < wait:
             sleep_time = min(check_interval, wait - elapsed)
@@ -764,6 +862,9 @@ class TradingEngine:
                     self.risk.apply_breakeven()
                     self.risk.apply_trailing_stop()
                     self._check_early_exit()  # Consulta IA para ver reversões
+                    # Monitor rápido de Boom/Crash (pós-spike)
+                    if self._settings.automatic_synthetics.enabled:
+                        self._monitor_boom_crash_positions()
                 except Exception as exc:
                     logger.debug("Risk/Exit check entre candles: %s", exc)
 
