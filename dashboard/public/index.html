@@ -1952,13 +1952,17 @@
                         </div>
 
                         <!-- Controles -->
-                        <div style="margin-top: 20px; display: flex; gap: 12px; align-items: center;">
+                        <div style="margin-top: 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
                             <button class="btn btn-success" onclick="startBot('trade')" id="btnStartSynth">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16"
                                     height="16">
                                     <polygon points="5,3 19,12 5,21" />
                                 </svg>
                                 ▶ Iniciar Bot
+                            </button>
+                            <button class="btn btn-primary" onclick="startSyntheticsTraining()" id="btnTrainSynth"
+                                style="background:#f59e0b; border:none; color:#000; font-weight:600;">
+                                🧠 Treinar Modelo Sintéticos
                             </button>
                             <button class="btn btn-danger" onclick="stopBot()" id="btnStopSynth" disabled>
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16"
@@ -1967,6 +1971,15 @@
                                 </svg>
                                 ■ Parar Bot
                             </button>
+                        </div>
+
+                        <!-- Status do Treinamento -->
+                        <div id="synthTrainStatus" style="margin-top: 12px; padding: 12px; border-radius: var(--radius); display: none;
+                            background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.3);">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <span id="synthTrainIcon" style="font-size: 18px;">⏳</span>
+                                <span id="synthTrainText" style="font-size: 13px; color: var(--text-secondary);">Aguardando...</span>
+                            </div>
                         </div>
                     </div>
                 </div>

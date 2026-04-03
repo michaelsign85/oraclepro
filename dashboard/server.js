@@ -241,8 +241,8 @@ app.post("/api/bot/start", async (req, res) => {
     const mode = req.body.mode || "trade";
 
     // Modo treino: para TUDO antes de iniciar (evita bot operar durante treino)
-    if (mode === "train") {
-        console.log("[DASHBOARD] Modo TREINO: encerrando todos os processos python...");
+    if (mode === "train" || mode === "train-synthetics") {
+        console.log(`[DASHBOARD] Modo TREINO (${mode}): encerrando todos os processos python...`);
         await killAllPythonProcesses();
         console.log("[DASHBOARD] Processos encerrados. Iniciando treinamento em 1.5s...");
     } else {
@@ -252,7 +252,12 @@ app.post("/api/bot/start", async (req, res) => {
         }
     }
 
-    const args = mode === "train" ? [MAIN_PY, "--train"] : [MAIN_PY];
+    const modeArgs = {
+        "train": [MAIN_PY, "--train"],
+        "train-synthetics": [MAIN_PY, "--train-synthetics"],
+        "trade": [MAIN_PY],
+    };
+    const args = modeArgs[mode] || [MAIN_PY];
     currentMode = mode;
 
     botProcess = spawn("python", args, {
@@ -269,8 +274,8 @@ app.post("/api/bot/start", async (req, res) => {
     });
 
     botProcess.on("close", (code) => {
-        if (currentMode === "train") {
-            console.log(`[TREINO] Concluido (code=${code}). Clique em "Iniciar Trading" para operar.`);
+        if (currentMode === "train" || currentMode === "train-synthetics") {
+            console.log(`[TREINO] ${currentMode} concluido (code=${code}). Clique em "Iniciar Trading" para operar.`);
         } else {
             console.log(`[BOT] Processo finalizado com código ${code}`);
         }

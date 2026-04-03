@@ -1006,8 +1006,31 @@ def train_synthetics_model(settings: Settings) -> None:
     logger.info("=" * 60)
 
     collector = DataCollector(settings)
-    if not collector.connect():
-        logger.critical("Falha na conexão MT5. Certifique-se de estar conectado à Deriv.")
+
+    # Conectar na Deriv (perfil deriv do broker_profiles)
+    deriv_profile = None
+    if hasattr(settings, "broker_profiles") and settings.broker_profiles:
+        profiles = settings.broker_profiles.profiles or {}
+        deriv_profile = profiles.get("deriv")
+
+    if deriv_profile and deriv_profile.account and deriv_profile.password:
+        logger.info("Conectando ao perfil Deriv para coleta de dados sintéticos...")
+        connected = collector.reconnect_broker(
+            account=deriv_profile.account,
+            password=deriv_profile.password,
+            server=deriv_profile.server,
+            path=deriv_profile.path or settings.mt5.path,
+            timeout_ms=deriv_profile.timeout_ms or 15000,
+        )
+        if not connected:
+            logger.critical("Falha na conexão com Deriv. Verifique credenciais no menu Sintéticos.")
+            return
+    else:
+        # Fallback: tenta conexão padrão (mt5 section)
+        logger.warning("Perfil Deriv não configurado. Tentando conexão MT5 padrão...")
+        if not collector.connect():
+            logger.critical("Falha na conexão MT5. Certifique-se de estar conectado à Deriv.")
+            return
         return
 
     pipeline = DataPipeline(settings)

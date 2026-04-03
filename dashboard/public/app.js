@@ -1233,6 +1233,72 @@ async function testBrokerConnection() {
     }
 }
 
+async function startSyntheticsTraining() {
+    const statusDiv = document.getElementById("synthTrainStatus");
+    const icon = document.getElementById("synthTrainIcon");
+    const text = document.getElementById("synthTrainText");
+
+    if (!confirm("Iniciar treinamento do modelo LSTM para Sintéticos?\n\nIsso vai parar o bot se estiver rodando. O treinamento pode levar alguns minutos.")) {
+        return;
+    }
+
+    statusDiv.style.display = "block";
+    icon.textContent = "⏳";
+    text.textContent = "Iniciando treinamento de Sintéticos... Aguarde.";
+    text.style.color = "#f59e0b";
+
+    const btn = document.getElementById("btnTrainSynth");
+    btn.disabled = true;
+    btn.textContent = "⏳ Treinando...";
+
+    try {
+        const resp = await fetch("/api/bot/start", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode: "train-synthetics" }),
+        });
+        const data = await resp.json();
+
+        if (resp.ok) {
+            toast("Treinamento de Sintéticos iniciado!", "success");
+            icon.textContent = "🔄";
+            text.textContent = "Treinamento em andamento... Acompanhe nos Logs. Quando finalizar, o status voltará ao normal.";
+            text.style.color = "#f59e0b";
+
+            // Polling para detectar fim do treinamento
+            const pollInterval = setInterval(async () => {
+                try {
+                    const sResp = await fetch("/api/status");
+                    const sData = await sResp.json();
+                    if (!sData.bot_running) {
+                        clearInterval(pollInterval);
+                        icon.textContent = "✅";
+                        text.textContent = "Treinamento de Sintéticos concluído! Modelo salvo. Você já pode iniciar o Bot.";
+                        text.style.color = "#10b981";
+                        btn.disabled = false;
+                        btn.textContent = "🧠 Treinar Modelo Sintéticos";
+                        checkStatus();
+                    }
+                } catch (_) { /* continua polling */ }
+            }, 5000);
+        } else {
+            toast(data.error || "Erro ao iniciar treinamento.", "error");
+            icon.textContent = "❌";
+            text.textContent = "Erro: " + (data.error || "Falha desconhecida");
+            text.style.color = "#ef4444";
+            btn.disabled = false;
+            btn.textContent = "🧠 Treinar Modelo Sintéticos";
+        }
+    } catch (err) {
+        toast("Erro: " + err.message, "error");
+        icon.textContent = "❌";
+        text.textContent = "Erro de conexão: " + err.message;
+        text.style.color = "#ef4444";
+        btn.disabled = false;
+        btn.textContent = "🧠 Treinar Modelo Sintéticos";
+    }
+}
+
 async function saveDerivCredentials() {
     const account = document.getElementById("deriv_account").value;
     const password = document.getElementById("deriv_password").value;
