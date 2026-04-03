@@ -315,6 +315,13 @@ class BoomCrashStrategyConfig:
     # Exaustão de movimento
     exhaust_lookback: int = 5                 # Soma corpo últimas N velas
     exhaust_atr_mult: float = 5.0             # Soma > N × ATR → esticado
+    # ── Micro-Scalp: saída rápida por $ ──
+    scalp_target_usd: float = 1.00            # Fechar ao atingir $1 de lucro
+    scalp_max_loss_usd: float = 1.50          # Fechar ao perder $1.50
+    scalp_max_seconds: int = 480              # Máximo 8 minutos (480s) de exposição
+    scalp_trail_trigger_usd: float = 0.60     # Iniciar trailing ao atingir $0.60
+    scalp_trail_lock_pct: float = 0.40        # Travar 40% do pico de lucro ($)
+    scalp_breakeven_usd: float = 0.15         # Mover SL para breakeven após $0.15 de lucro
 
 
 @dataclass(frozen=True)

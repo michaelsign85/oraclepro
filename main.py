@@ -746,16 +746,13 @@ class TradingEngine:
         """
         Monitora TODAS as posições sintéticas (Boom/Crash + Volatility).
 
-        Boom/Crash (SL hard como safety net + soft IA monitoring):
-        - Hard SL no broker: max(ATR×3.5, spike×1.2) — safety net real
-        - Spike Recovery: IA analisa se drift está intacto (manter) ou quebrou (fechar)
-        - Catastrófico: perda > 5× ATR → saída forçada (antes do hard SL)
-        - Drawdown slope: fecha se PnL cai muito rápido (ATR/min)
-        - Trailing baseado em pico de lucro
-        - Breakeven após 2 velas M5 (10min) em lucro
-        - Alvo: 5 velas M5 (25min) com lucro
-        - Máximo: 15 velas M5 (75min) forçar saída
-        - Move SL para proteger lucro quando em positivo
+        Boom/Crash — MICRO-SCALP $1:
+        - Target: $1 de lucro → fechar imediatamente
+        - Stop: $1.50 de perda → fechar imediatamente
+        - Max tempo: 8 minutos → fechar qualquer resultado
+        - Trailing: ao atingir $0.60+, travar 40% do pico
+        - Breakeven: ao atingir $0.15, proteger
+        - Hard SL no broker como safety net final
 
         Volatility:
         - Breakeven agressivo (após 0.1% de lucro em pontos)
@@ -769,10 +766,8 @@ class TradingEngine:
 
         synth_names = ("Boom", "Crash", "Volatility")
 
-        # Tempos em segundos para M5 candles
-        M5_SECS = 300           # 1 vela M5
-        BE_TIME = M5_SECS * 2   # Breakeven após 2 velas (10min)
-        TARGET_TIME = M5_SECS * 5   # Alvo: 5 velas (25min)
+        # Scalp config (Boom/Crash)
+        scalp_cfg = self._settings.automatic_synthetics.boom_crash_strategy
 
         for pos in positions:
             try:
@@ -802,136 +797,79 @@ class TradingEngine:
 
                 age_seconds = time.time() - pos.time
 
-                # ATR proxy: 0.1% do preço para Boom/Crash, 0.15% para Volatility
+                # ATR proxy (usado para Volatility e drawdown slope)
                 atr_proxy = pos.price_open * (0.001 if is_boom_crash else 0.0015)
 
-                # Na primeira checagem (< 30s), margem extra por spread de entrada
-                if age_seconds < 30 and is_boom_crash:
-                    atr_proxy *= 2.0
-
-                # Track peak profit
+                # Track peak profit (em $ para Boom/Crash, em pts para Vol)
                 peak_key = f"_synth_peak_{pos.ticket}"
-                prev_peak = getattr(self, peak_key, 0.0)
-                current_peak = max(prev_peak, current_pnl_pts)
-                setattr(self, peak_key, current_peak)
-
-                # v4: Drawdown slope monitoring — fecha se PnL cai muito rápido
-                slope_key = f"_synth_slope_{pos.ticket}"
-                prev_snapshot = getattr(self, slope_key, None)
-                now_ts = time.time()
-                if prev_snapshot is not None:
-                    prev_pnl, prev_ts = prev_snapshot
-                    elapsed_min = (now_ts - prev_ts) / 60.0
-                    if elapsed_min >= 0.5:  # mínimo 30s entre medições
-                        pnl_drop = prev_pnl - current_pnl_pts  # positivo = piora
-                        slope_atr_per_min = pnl_drop / (atr_proxy * elapsed_min) if atr_proxy > 0 else 0
-                        max_slope = self._settings.automatic_synthetics.drawdown_slope_atr_per_min
-                        if slope_atr_per_min > max_slope and current_pnl_pts < 0 and age_seconds > 60:
-                            logger.warning(
-                                "[%s] DRAWDOWN SLOPE #%d: PnL caindo %.2f ATR/min (max=%.1f). "
-                                "PnL=%.2f pts, Profit=$%.2f — fechando.",
-                                pos.symbol, pos.ticket, slope_atr_per_min, max_slope,
-                                current_pnl_pts, pos.profit
-                            )
-                            self.executor.close_position(pos.ticket)
-                            self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
-                            self._cleanup_peak(peak_key, pos.symbol)
-                            if hasattr(self, slope_key):
-                                delattr(self, slope_key)
-                            continue
-                        setattr(self, slope_key, (current_pnl_pts, now_ts))
-                else:
-                    setattr(self, slope_key, (current_pnl_pts, now_ts))
-
-                # ═══ BOOM/CRASH: Anti-Spike Trend Continuation (SEM SL fixo) ═══
                 if is_boom_crash:
-                    # Regra 1: SPIKE RECOVERY — perda > 1 ATR → analisa se drift recupera
-                    # Spikes são temporários; drift constante => maioria recupera
-                    if current_pnl_pts < -atr_proxy:
-                        # Catastrófico: perda > 5× ATR → saída forçada (evento anormal)
-                        if current_pnl_pts < -atr_proxy * 5:
-                            logger.warning(
-                                "[%s] CATASTROPHIC EXIT #%d: Perda %.2f pts > 5×ATR (%.2f). Profit=$%.2f",
-                                pos.symbol, pos.ticket, abs(current_pnl_pts), atr_proxy * 5, pos.profit
-                            )
-                            self.executor.close_position(pos.ticket)
-                            self.auto_synth_engine.record_trade_result(pos.symbol, "catastrophic")
-                            self._cleanup_peak(peak_key, pos.symbol)
-                            continue
+                    prev_peak = getattr(self, peak_key, 0.0)
+                    current_peak = max(prev_peak, pos.profit)  # peak em $
+                    setattr(self, peak_key, current_peak)
+                else:
+                    prev_peak = getattr(self, peak_key, 0.0)
+                    current_peak = max(prev_peak, current_pnl_pts)  # peak em pts
+                    setattr(self, peak_key, current_peak)
 
-                        # Spike normal: analisar se drift está intacto
-                        spike_key = f"_spike_analyzed_{pos.ticket}"
-                        last_analysis = getattr(self, spike_key, 0)
-                        # Re-analisa a cada 60s durante spike (não spam)
-                        if time.time() - last_analysis > 60:
-                            setattr(self, spike_key, time.time())
-                            pos_dir = "BUY" if is_buy else "SELL"
-                            should_keep, reason = self.auto_synth_engine.analyze_spike_recovery(
-                                pos.symbol, pos_dir
-                            )
-                            if should_keep:
-                                logger.info(
-                                    "[%s] SPIKE HOLD #%d: Perda=%.2f pts, MANTENDO — %s",
-                                    pos.symbol, pos.ticket, abs(current_pnl_pts), reason
-                                )
-                                # Reset peak para evitar trailing falso após spike
-                                setattr(self, peak_key, 0.0)
-                                continue  # IA decidiu MANTER → pular trailing/regras
-                            else:
-                                logger.warning(
-                                    "[%s] SPIKE CLOSE #%d: Perda=%.2f pts, DRIFT QUEBRADO — %s. Profit=$%.2f",
-                                    pos.symbol, pos.ticket, abs(current_pnl_pts), reason, pos.profit
-                                )
-                                self.executor.close_position(pos.ticket)
-                                self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
-                                self._cleanup_peak(peak_key, pos.symbol)
-                                if hasattr(self, spike_key):
-                                    delattr(self, spike_key)
-                                continue
-                        else:
-                            # Dentro do cooldown de 60s — spike já analisado, pular trailing
-                            continue
+                # ═══ BOOM/CRASH: MICRO-SCALP $1 ═══
+                if is_boom_crash:
+                    profit_usd = pos.profit  # PnL em dólares (direto do MT5)
 
-                    # Regra 2: TRAILING — lucro > 0.5 ATR e perde 40% do pico
-                    if current_peak > atr_proxy * 0.5 and current_pnl_pts < current_peak * 0.6:
+                    # Regra 1: TARGET — atingiu $1 → fechar IMEDIATAMENTE
+                    if profit_usd >= scalp_cfg.scalp_target_usd:
                         logger.info(
-                            "[%s] TRAILING EXIT #%d: Pico=%.2f, Atual=%.2f, Profit=$%.2f",
-                            pos.symbol, pos.ticket, current_peak, current_pnl_pts, pos.profit
-                        )
-                        self.executor.close_position(pos.ticket)
-                        self.auto_synth_engine.record_trade_result(pos.symbol, "win" if pos.profit > 0 else "loss")
-                        self._cleanup_peak(peak_key, pos.symbol)
-                        continue
-
-                    # Regra 3: BREAKEVEN — após 2 velas M5 (10min) em lucro, seta SL de proteção
-                    if age_seconds >= BE_TIME and current_pnl_pts > 0:
-                        self._move_sl_to_protect(pos, current_price, current_pnl_pts, min_dist, digits, is_buy)
-
-                    # Regra 4: TARGET — 5+ velas M5 (25min) com lucro → fechar
-                    if age_seconds >= TARGET_TIME and pos.profit > 0:
-                        logger.info(
-                            "[%s] M5 TARGET #%d: %.0fs (%.0f velas M5), Profit=$%.2f — capturado!",
-                            pos.symbol, pos.ticket, age_seconds, age_seconds / M5_SECS, pos.profit
+                            "[%s] SCALP TARGET #%d: $%.2f >= $%.2f target (%ds). LUCRO!",
+                            pos.symbol, pos.ticket, profit_usd,
+                            scalp_cfg.scalp_target_usd, int(age_seconds)
                         )
                         self.executor.close_position(pos.ticket)
                         self.auto_synth_engine.record_trade_result(pos.symbol, "win")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 5: MAX TIME — 15+ velas M5 (75min) → fecha (ampliado para recovery)
-                    if age_seconds >= M5_SECS * 15:
+                    # Regra 2: STOP LOSS — perdeu $1.50 → fechar IMEDIATAMENTE
+                    if profit_usd <= -scalp_cfg.scalp_max_loss_usd:
                         logger.warning(
-                            "[%s] TIME MAX #%d: %.0fs (%.0f velas M5), Profit=$%.2f — fechando.",
-                            pos.symbol, pos.ticket, age_seconds, age_seconds / M5_SECS, pos.profit
+                            "[%s] SCALP STOP #%d: $%.2f <= -$%.2f max_loss (%ds). CORTE.",
+                            pos.symbol, pos.ticket, profit_usd,
+                            scalp_cfg.scalp_max_loss_usd, int(age_seconds)
                         )
                         self.executor.close_position(pos.ticket)
-                        self.auto_synth_engine.record_trade_result(pos.symbol, "win" if pos.profit > 0 else "loss")
+                        self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 6: MOVER SL para proteger lucro (quando em lucro, se breakeven não já aplicou)
-                    elif current_pnl_pts > atr_proxy * 0.5:
-                        self._move_sl_to_protect(pos, current_price, current_pnl_pts, min_dist, digits, is_buy)
+                    # Regra 3: MAX TIME — 8 min → fechar com qualquer resultado
+                    if age_seconds >= scalp_cfg.scalp_max_seconds:
+                        result = "win" if profit_usd > 0 else "loss"
+                        logger.info(
+                            "[%s] SCALP TIMEOUT #%d: %ds >= %ds. Profit=$%.2f — %s.",
+                            pos.symbol, pos.ticket, int(age_seconds),
+                            scalp_cfg.scalp_max_seconds, profit_usd, result.upper()
+                        )
+                        self.executor.close_position(pos.ticket)
+                        self.auto_synth_engine.record_trade_result(pos.symbol, result)
+                        self._cleanup_peak(peak_key, pos.symbol)
+                        continue
+
+                    # Regra 4: TRAILING — se lucro atingiu $0.60+ e depois caiu
+                    if current_peak >= scalp_cfg.scalp_trail_trigger_usd:
+                        lock_value = current_peak * scalp_cfg.scalp_trail_lock_pct
+                        if profit_usd < lock_value:
+                            logger.info(
+                                "[%s] SCALP TRAIL #%d: Peak=$%.2f, Atual=$%.2f < Lock=$%.2f (%ds)",
+                                pos.symbol, pos.ticket, current_peak, profit_usd,
+                                lock_value, int(age_seconds)
+                            )
+                            self.executor.close_position(pos.ticket)
+                            self.auto_synth_engine.record_trade_result(pos.symbol, "win" if profit_usd > 0 else "loss")
+                            self._cleanup_peak(peak_key, pos.symbol)
+                            continue
+
+                    # Regra 5: BREAKEVEN — se chegou a $0.15+, proteger via SL
+                    if profit_usd >= scalp_cfg.scalp_breakeven_usd and current_pnl_pts > 0:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                 min_dist, digits, is_buy, lock_pct=0.30)
 
                 # ═══ VOLATILITY: Trailing ULTRA-AGRESSIVO (5 faixas) ═══
                 else:
