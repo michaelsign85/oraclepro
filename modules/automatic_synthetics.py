@@ -524,8 +524,15 @@ class AutomaticSyntheticsEngine:
                 blockReason=f"Confidence muito baixa ({ai_confidence:.2f})"
             )
 
-        # Buscar dados
-        df = self.dc.fetch_ohlcv(symbol, self.synth_cfg.timeframe, bars=200)
+        # Buscar dados — Boom/Crash usa M1 (capturar spikes), Volatility usa M5
+        if category in ("boom", "crash"):
+            tf = "M1"
+            bars = 500  # ~8h de dados em M1
+        else:
+            tf = self.synth_cfg.timeframe  # M5 padrão
+            bars = 200
+
+        df = self.dc.fetch_ohlcv(symbol, tf, bars=bars)
         if df.empty or len(df) < 60:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason=f"Dados insuficientes ({len(df)} barras)")
