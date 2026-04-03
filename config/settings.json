@@ -9,6 +9,43 @@
             "XAUUSD": "XAUUSD"
         }
     },
+    "broker_profiles": {
+        "active_profile": "tickmill",
+        "profiles": {
+            "tickmill": {
+                "label": "Tickmill (Raw)",
+                "account": 25306836,
+                "password": "34uCsP;%[;?M",
+                "server": "Tickmill-Demo",
+                "path": "C:\\Program Files\\MetaTrader 5\\terminal64.exe",
+                "timeout_ms": 10000,
+                "symbol_map": {},
+                "notes": "Spreads baixos, comissões favoráveis. Melhor para Forex/Metals/Crypto durante a semana."
+            },
+            "deriv": {
+                "label": "Deriv (MT5)",
+                "account": 0,
+                "password": "",
+                "server": "Deriv-Demo",
+                "path": "C:\\Program Files\\MetaTrader 5\\terminal64.exe",
+                "timeout_ms": 15000,
+                "symbol_map": {
+                    "Volatility 10 Index": "Volatility 10 Index",
+                    "Volatility 25 Index": "Volatility 25 Index",
+                    "Volatility 50 Index": "Volatility 50 Index",
+                    "Volatility 75 Index": "Volatility 75 Index",
+                    "Volatility 100 Index": "Volatility 100 Index",
+                    "Boom 300 Index": "Boom 300 Index",
+                    "Boom 500 Index": "Boom 500 Index",
+                    "Boom 1000 Index": "Boom 1000 Index",
+                    "Crash 300 Index": "Crash 300 Index",
+                    "Crash 500 Index": "Crash 500 Index",
+                    "Crash 1000 Index": "Crash 1000 Index"
+                },
+                "notes": "Sintéticos 24/7. Ideal para fins de semana. Comissões mais altas em Forex."
+            }
+        }
+    },
     "trading": {
         "symbols": [
             "XAUUSD",
@@ -400,5 +437,69 @@
             "M15",
             "H1"
         ]
+    },
+    "automatic_synthetics": {
+        "enabled": false,
+        "tradingMode": "manual",
+        "riskProfile": "moderado",
+        "symbols_boom_crash": [
+            "Boom 300 Index",
+            "Boom 500 Index",
+            "Boom 1000 Index",
+            "Crash 300 Index",
+            "Crash 500 Index",
+            "Crash 1000 Index"
+        ],
+        "symbols_volatility": [
+            "Volatility 10 Index",
+            "Volatility 25 Index",
+            "Volatility 50 Index",
+            "Volatility 75 Index",
+            "Volatility 100 Index"
+        ],
+        "active_symbols": ["Boom 1000 Index", "Crash 1000 Index", "Volatility 75 Index"],
+        "timeframe": "M5",
+        "maxSpreadPoints": 100,
+        "riskPerTradePct": 0.5,
+        "dailyLossLimitPct": 3,
+        "weeklyLossLimitPct": 5,
+        "maxConsecutiveLosses": 4,
+        "maxPositionsPerSymbol": 1,
+        "maxTotalPositions": 3,
+        "cooldownMinutesBetweenTrades": 10,
+        "atrStopMultiplier": 1.5,
+        "atrTakeMultiplier": 2.5,
+        "trailingEnabled": true,
+        "trailingAtrMultiplier": 1.0,
+        "minConfidenceScore": 0.35,
+        "lotSizingMode": "balance_risk_based",
+        "fixedLot": 0.2,
+        "minLot": 0.2,
+        "maxLot": 5.0,
+        "boom_crash_strategy": {
+            "spike_direction_only": true,
+            "ema_spans": [5, 13, 34],
+            "rsi_period": 7,
+            "rsi_entry_threshold": 40,
+            "tick_volume_surge_multiplier": 1.5,
+            "atr_sl_multiplier": 1.2,
+            "atr_tp_multiplier": 3.0,
+            "grid_enabled": false,
+            "grid_levels": 3,
+            "grid_spacing_atr": 0.5
+        },
+        "volatility_strategy": {
+            "ema_spans": [8, 21, 55],
+            "rsi_period": 7,
+            "rsi_oversold": 25,
+            "rsi_overbought": 75,
+            "bb_period": 20,
+            "bb_std": 2,
+            "mean_reversion_weight": 0.6,
+            "momentum_weight": 0.4,
+            "atr_sl_multiplier": 1.5,
+            "atr_tp_multiplier": 2.5,
+            "trailing_aggressive": true
+        }
     }
 }

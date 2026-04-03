@@ -1,0 +1,623 @@
+"""
+Oracle Pro — Automatic Synthetics Module
+Motor de trading para índices sintéticos da Deriv (Boom/Crash + Volatility).
+
+Duas estratégias independentes:
+  1. BoomCrashEngine  — Spike surfing (Boom = só BUY, Crash = só SELL)
+  2. VolatilityEngine  — Mean-reversion + momentum híbrido (bidirecional)
+
+Funciona como sidecar igual ao AutomaticGoldEngine — quando ativado,
+assume os símbolos sintéticos sem interferir no fluxo principal.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Dict, List, Optional, Tuple
+
+import MetaTrader5 as mt5
+import numpy as np
+import pandas as pd
+
+from config.config import Settings
+from modules.data_collector import DataCollector
+from modules.risk_manager import RiskManager
+
+logger = logging.getLogger("oracle_pro.automatic_synthetics")
+
+
+# ═════════════════════════════ Decisão ═══════════════════════════════════════
+
+@dataclass
+class SyntheticDecision:
+    """Objeto de decisão rastreável para sintéticos."""
+    allowed: bool
+    symbol: str = ""
+    category: str = ""          # "boom_crash" | "volatility"
+    selectedStrategy: str = "NO_TRADE"
+    marketRegime: str = "UNKNOWN"
+    confidenceScore: float = 0.0
+    recommendedLot: float = 0.0
+    direction: Optional[str] = None
+    blockReason: Optional[str] = None
+    entryReason: Optional[str] = None
+    stopLoss: Optional[float] = None
+    takeProfit: Optional[float] = None
+
+
+# ═════════════════════════════ Helpers ════════════════════════════════════════
+
+def _classify_synthetic(symbol: str) -> str:
+    """Classifica se o símbolo é boom, crash ou volatility."""
+    s = symbol.lower()
+    if "boom" in s:
+        return "boom"
+    if "crash" in s:
+        return "crash"
+    if "volatility" in s or "vol" in s:
+        return "volatility"
+    return "unknown"
+
+
+def _compute_base_indicators(df: pd.DataFrame, ema_spans: list, rsi_period: int = 7) -> dict:
+    """Calcula indicadores compartilhados por ambas estratégias."""
+    close = df["close"]
+    high = df["high"]
+    low = df["low"]
+    volume = df["tick_volume"] if "tick_volume" in df.columns else df.get("volume", pd.Series(dtype=float))
+
+    # EMAs
+    emas = {}
+    for span in ema_spans:
+        emas[f"ema{span}"] = close.ewm(span=span, adjust=False).mean()
+
+    # RSI
+    delta = close.diff()
+    gain = delta.where(delta > 0, 0.0).rolling(rsi_period).mean()
+    loss = (-delta.where(delta < 0, 0.0)).rolling(rsi_period).mean()
+    rs = gain / loss.replace(0, np.nan)
+    rsi = 100 - (100 / (1 + rs))
+
+    # ATR (14)
+    tr = pd.concat([
+        high - low,
+        (high - close.shift()).abs(),
+        (low - close.shift()).abs()
+    ], axis=1).max(axis=1)
+    atr = tr.rolling(14).mean()
+
+    # MACD (8, 21, 5)
+    ema_fast = close.ewm(span=8, adjust=False).mean()
+    ema_slow = close.ewm(span=21, adjust=False).mean()
+    macd_line = ema_fast - ema_slow
+    macd_signal = macd_line.ewm(span=5, adjust=False).mean()
+    macd_hist = macd_line - macd_signal
+
+    # Bollinger Bands (20, 2)
+    sma20 = close.rolling(20).mean()
+    std20 = close.rolling(20).std()
+    bb_upper = sma20 + 2 * std20
+    bb_lower = sma20 - 2 * std20
+    bb_width = bb_upper - bb_lower
+    bb_position = (close - bb_lower) / bb_width.replace(0, np.nan)
+
+    # Volume médio (para tick_volume surge)
+    vol_avg = volume.rolling(20).mean() if len(volume) > 0 else pd.Series([1.0])
+
+    result = {
+        "price": close.iloc[-1],
+        "rsi": rsi.iloc[-1] if not pd.isna(rsi.iloc[-1]) else 50.0,
+        "atr": atr.iloc[-1] if not pd.isna(atr.iloc[-1]) else 0.0,
+        "macd_hist": macd_hist.iloc[-1] if not pd.isna(macd_hist.iloc[-1]) else 0.0,
+        "macd_hist_prev": macd_hist.iloc[-2] if len(macd_hist) > 1 and not pd.isna(macd_hist.iloc[-2]) else 0.0,
+        "bb_position": bb_position.iloc[-1] if not pd.isna(bb_position.iloc[-1]) else 0.5,
+        "bb_upper": bb_upper.iloc[-1] if not pd.isna(bb_upper.iloc[-1]) else close.iloc[-1],
+        "bb_lower": bb_lower.iloc[-1] if not pd.isna(bb_lower.iloc[-1]) else close.iloc[-1],
+        "volume_current": volume.iloc[-1] if len(volume) > 0 else 0,
+        "volume_avg": vol_avg.iloc[-1] if len(vol_avg) > 0 and not pd.isna(vol_avg.iloc[-1]) else 1.0,
+    }
+
+    # Adicionar EMAs ao resultado
+    for span in ema_spans:
+        key = f"ema{span}"
+        series = emas[key]
+        result[key] = series.iloc[-1] if not pd.isna(series.iloc[-1]) else close.iloc[-1]
+        result[f"{key}_prev"] = series.iloc[-2] if len(series) > 1 and not pd.isna(series.iloc[-2]) else result[key]
+
+    return result
+
+
+# ═══════════════════════════ Boom & Crash Strategy ═══════════════════════════
+
+class BoomCrashEngine:
+    """
+    Estratégia para Boom & Crash Indices.
+
+    Boom indices: têm spikes de ALTA → só operamos BUY (surfar o spike)
+    Crash indices: têm spikes de BAIXA → só operamos SELL (surfar o spike)
+
+    Lógica:
+    - Boom: Espera tendência de baixa lenta → Compra antes do spike
+      - EMA curta abaixo da longa (pullback/queda lenta)
+      - RSI em zona neutra-baixa (não oversold extremo)
+      - MACD começando a virar positivo (momentum se formando)
+      - Volume acima da média (spike iminente)
+
+    - Crash: Espera tendência de alta lenta → Vende antes do spike
+      - EMA curta acima da longa (rally lento)
+      - RSI em zona neutra-alta
+      - MACD virando negativo
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        self.cfg = settings.automatic_synthetics
+        self.strat = self.cfg.boom_crash_strategy
+
+    def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
+        """
+        Avalia um símbolo Boom ou Crash.
+        Retorna: (strategy_name, direction, reason, confidence)
+        """
+        stype = _classify_synthetic(symbol)
+        if stype not in ("boom", "crash"):
+            return ("NO_TRADE", None, f"Símbolo {symbol} não é Boom/Crash", 0.0)
+
+        if len(df) < 60:
+            return ("NO_TRADE", None, "Dados insuficientes para Boom/Crash", 0.0)
+
+        ind = _compute_base_indicators(df, self.strat.ema_spans, self.strat.rsi_period)
+
+        ema_fast = ind[f"ema{self.strat.ema_spans[0]}"]
+        ema_mid = ind[f"ema{self.strat.ema_spans[1]}"]
+        ema_slow = ind[f"ema{self.strat.ema_spans[2]}"]
+        rsi = ind["rsi"]
+        macd_hist = ind["macd_hist"]
+        macd_prev = ind["macd_hist_prev"]
+        vol_surge = ind["volume_current"] / max(ind["volume_avg"], 1) > self.strat.tick_volume_surge_multiplier
+
+        confidence = 0.0
+
+        if stype == "boom":
+            # Boom: Compra quando o mercado está em pullback lento (pré-spike UP)
+            # Condição ideal: preço abaixo das EMAs, RSI baixo, MACD virando
+
+            # Sinal 1: EMAs indicam queda lenta (pré-spike)
+            if ema_fast < ema_mid:
+                confidence += 0.20
+
+            # Sinal 2: RSI em zona de potencial reversão (não extremo)
+            if rsi < self.strat.rsi_entry_threshold:
+                confidence += 0.25
+            elif rsi < 50:
+                confidence += 0.10
+
+            # Sinal 3: MACD virando positivo (momentum se formando)
+            if macd_hist > macd_prev and macd_prev < 0:
+                confidence += 0.25
+            elif macd_hist > macd_prev:
+                confidence += 0.10
+
+            # Sinal 4: Volume acima da média (atividade aumentando)
+            if vol_surge:
+                confidence += 0.15
+
+            # Sinal 5: Bollinger Band inferior (preço esticado para baixo)
+            if ind["bb_position"] < 0.25:
+                confidence += 0.15
+
+            if confidence >= 0.40:
+                direction = "BUY"
+                reason = (
+                    f"BOOM Spike Setup: RSI={rsi:.0f}, MACD turning ({macd_hist:.4f}), "
+                    f"BB={ind['bb_position']:.2f}, Vol surge={vol_surge}"
+                )
+                return ("BOOM_SPIKE_SURF", direction, reason, confidence)
+
+        elif stype == "crash":
+            # Crash: Vende quando mercado está em rally lento (pré-spike DOWN)
+
+            # Sinal 1: EMAs indicam subida lenta (pré-spike)
+            if ema_fast > ema_mid:
+                confidence += 0.20
+
+            # Sinal 2: RSI em zona alta
+            if rsi > (100 - self.strat.rsi_entry_threshold):
+                confidence += 0.25
+            elif rsi > 50:
+                confidence += 0.10
+
+            # Sinal 3: MACD virando negativo
+            if macd_hist < macd_prev and macd_prev > 0:
+                confidence += 0.25
+            elif macd_hist < macd_prev:
+                confidence += 0.10
+
+            # Sinal 4: Volume acima da média
+            if vol_surge:
+                confidence += 0.15
+
+            # Sinal 5: Bollinger Band superior
+            if ind["bb_position"] > 0.75:
+                confidence += 0.15
+
+            if confidence >= 0.40:
+                direction = "SELL"
+                reason = (
+                    f"CRASH Spike Setup: RSI={rsi:.0f}, MACD turning ({macd_hist:.4f}), "
+                    f"BB={ind['bb_position']:.2f}, Vol surge={vol_surge}"
+                )
+                return ("CRASH_SPIKE_SURF", direction, reason, confidence)
+
+        return ("NO_TRADE", None,
+                f"Sem confluência Boom/Crash ({stype}): conf={confidence:.2f}, RSI={rsi:.0f}", confidence)
+
+    def calculate_sl_tp(self, direction: str, price: float, atr: float) -> Tuple[float, float]:
+        """Calcula SL/TP para Boom/Crash com R:R assimétrico (SL curto, TP longo)."""
+        sl_dist = atr * self.strat.atr_sl_multiplier
+        tp_dist = atr * self.strat.atr_tp_multiplier
+
+        if direction == "BUY":
+            return (price - sl_dist, price + tp_dist)
+        else:
+            return (price + sl_dist, price - tp_dist)
+
+
+# ═══════════════════════════ Volatility Index Strategy ══════════════════════
+
+class VolatilityEngine:
+    """
+    Estratégia para Volatility Indices (Vol 10, 25, 50, 75, 100).
+
+    Combina mean-reversion e momentum com pesos configuráveis.
+    - Mean-reversion: RSI extremos + Bollinger Bands
+    - Momentum: EMA crossover + MACD
+    Bidirecional (BUY e SELL permitidos).
+    Sem gaps de notícias → permite trailing mais agressivo.
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        self.cfg = settings.automatic_synthetics
+        self.strat = self.cfg.volatility_strategy
+
+    def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
+        """
+        Avalia um símbolo Volatility.
+        Retorna: (strategy_name, direction, reason, confidence)
+        """
+        if len(df) < 60:
+            return ("NO_TRADE", None, "Dados insuficientes para Volatility", 0.0)
+
+        ind = _compute_base_indicators(df, self.strat.ema_spans, self.strat.rsi_period)
+
+        ema_fast = ind[f"ema{self.strat.ema_spans[0]}"]
+        ema_mid = ind[f"ema{self.strat.ema_spans[1]}"]
+        ema_slow = ind[f"ema{self.strat.ema_spans[2]}"]
+        rsi = ind["rsi"]
+        macd_hist = ind["macd_hist"]
+        macd_prev = ind["macd_hist_prev"]
+        bb_pos = ind["bb_position"]
+        price = ind["price"]
+
+        mr_weight = self.strat.mean_reversion_weight
+        mom_weight = self.strat.momentum_weight
+
+        # ── Score Mean-Reversion ────────────────────────────────────────
+        mr_buy_score = 0.0
+        mr_sell_score = 0.0
+
+        # RSI extremos
+        if rsi < self.strat.rsi_oversold:
+            mr_buy_score += 0.50
+        elif rsi < 35:
+            mr_buy_score += 0.25
+
+        if rsi > self.strat.rsi_overbought:
+            mr_sell_score += 0.50
+        elif rsi > 65:
+            mr_sell_score += 0.25
+
+        # Bollinger Bands
+        if bb_pos < 0.10:
+            mr_buy_score += 0.50
+        elif bb_pos < 0.25:
+            mr_buy_score += 0.25
+
+        if bb_pos > 0.90:
+            mr_sell_score += 0.50
+        elif bb_pos > 0.75:
+            mr_sell_score += 0.25
+
+        # ── Score Momentum ──────────────────────────────────────────────
+        mom_buy_score = 0.0
+        mom_sell_score = 0.0
+
+        # EMA alignment
+        if ema_fast > ema_mid > ema_slow:
+            mom_buy_score += 0.40
+        elif ema_fast > ema_mid:
+            mom_buy_score += 0.20
+
+        if ema_fast < ema_mid < ema_slow:
+            mom_sell_score += 0.40
+        elif ema_fast < ema_mid:
+            mom_sell_score += 0.20
+
+        # MACD confirmação
+        if macd_hist > 0 and macd_hist > macd_prev:
+            mom_buy_score += 0.35
+        elif macd_hist > 0:
+            mom_buy_score += 0.15
+
+        if macd_hist < 0 and macd_hist < macd_prev:
+            mom_sell_score += 0.35
+        elif macd_hist < 0:
+            mom_sell_score += 0.15
+
+        # EMA crossover recente
+        ema_fast_prev = ind[f"ema{self.strat.ema_spans[0]}_prev"]
+        ema_mid_prev = ind[f"ema{self.strat.ema_spans[1]}_prev"]
+        if ema_fast > ema_mid and ema_fast_prev <= ema_mid_prev:
+            mom_buy_score += 0.25  # crossover bullish
+        if ema_fast < ema_mid and ema_fast_prev >= ema_mid_prev:
+            mom_sell_score += 0.25  # crossover bearish
+
+        # ── Score Combinado ─────────────────────────────────────────────
+        buy_score = (mr_buy_score * mr_weight) + (mom_buy_score * mom_weight)
+        sell_score = (mr_sell_score * mr_weight) + (mom_sell_score * mom_weight)
+
+        # Detectar regime para log
+        if ema_fast > ema_mid > ema_slow:
+            regime = "TREND_UP"
+        elif ema_fast < ema_mid < ema_slow:
+            regime = "TREND_DOWN"
+        else:
+            regime = "RANGE"
+
+        # Determinar estratégia dominante
+        if buy_score >= 0.35 and buy_score > sell_score + 0.05:
+            if mr_buy_score > mom_buy_score:
+                strategy = "VOL_MEAN_REVERT"
+            else:
+                strategy = "VOL_MOMENTUM"
+            reason = (
+                f"VOL {strategy}: MR={mr_buy_score:.2f}×{mr_weight}, "
+                f"MOM={mom_buy_score:.2f}×{mom_weight}, RSI={rsi:.0f}, BB={bb_pos:.2f}"
+            )
+            return (strategy, "BUY", reason, buy_score)
+
+        if sell_score >= 0.35 and sell_score > buy_score + 0.05:
+            if mr_sell_score > mom_sell_score:
+                strategy = "VOL_MEAN_REVERT"
+            else:
+                strategy = "VOL_MOMENTUM"
+            reason = (
+                f"VOL {strategy}: MR={mr_sell_score:.2f}×{mr_weight}, "
+                f"MOM={mom_sell_score:.2f}×{mom_weight}, RSI={rsi:.0f}, BB={bb_pos:.2f}"
+            )
+            return (strategy, "SELL", reason, sell_score)
+
+        return ("NO_TRADE", None,
+                f"Vol sem confluência: BUY={buy_score:.2f} SELL={sell_score:.2f} RSI={rsi:.0f}", 0.0)
+
+    def calculate_sl_tp(self, direction: str, price: float, atr: float) -> Tuple[float, float]:
+        """SL/TP para Volatility com trailing agressivo disponível."""
+        sl_dist = atr * self.strat.atr_sl_multiplier
+        tp_dist = atr * self.strat.atr_tp_multiplier
+
+        if direction == "BUY":
+            return (price - sl_dist, price + tp_dist)
+        else:
+            return (price + sl_dist, price - tp_dist)
+
+
+# ═══════════════════════════ Motor Principal ════════════════════════════════
+
+class AutomaticSyntheticsEngine:
+    """
+    Motor dedicado para operação de sintéticos (Deriv).
+    Combina BoomCrashEngine e VolatilityEngine.
+    Funciona como sidecar — chamado pelo main.py quando ativado.
+    """
+
+    def __init__(self, settings: Settings, data_collector: DataCollector,
+                 risk_manager: RiskManager) -> None:
+        self.settings = settings
+        self.synth_cfg = settings.automatic_synthetics
+        self.dc = data_collector
+        self.risk = risk_manager
+
+        self.boom_crash = BoomCrashEngine(settings)
+        self.volatility = VolatilityEngine(settings)
+
+        self._last_trade_time: Dict[str, datetime] = {}
+
+    # ── Filtros ──────────────────────────────────────────────────────────────
+
+    def _check_cooldown(self, symbol: str) -> bool:
+        """Verifica cooldown por símbolo."""
+        last = self._last_trade_time.get(symbol)
+        if last is None:
+            return False
+        elapsed = (datetime.utcnow() - last).total_seconds()
+        cooldown = self.synth_cfg.cooldownMinutesBetweenTrades * 60
+        if elapsed < cooldown:
+            logger.debug("[Synthetics] %s cooldown: %.0fs restantes", symbol, cooldown - elapsed)
+            return True
+        return False
+
+    def _check_spread(self, symbol: str) -> bool:
+        """Verifica spread do símbolo."""
+        info = mt5.symbol_info(symbol)
+        if not info:
+            return True
+        if info.spread > self.synth_cfg.maxSpreadPoints:
+            logger.warning("[Synthetics] %s spread alto: %d > %d",
+                           symbol, info.spread, self.synth_cfg.maxSpreadPoints)
+            return True
+        return False
+
+    def _calculate_lot(self, symbol: str, sl_dist: float) -> float:
+        """Calcula lote com base no risco configurado."""
+        if self.synth_cfg.lotSizingMode == "fixed":
+            return min(max(self.synth_cfg.fixedLot, self.synth_cfg.minLot), self.synth_cfg.maxLot)
+
+        account_info = mt5.account_info()
+        if not account_info:
+            return self.synth_cfg.minLot
+
+        balance = account_info.balance
+        risk_cash = balance * (self.synth_cfg.riskPerTradePct / 100.0)
+
+        info = mt5.symbol_info(symbol)
+        if not info or info.trade_tick_size == 0 or sl_dist <= 0:
+            return self.synth_cfg.minLot
+
+        tick_val = info.trade_tick_value
+        tick_size = info.trade_tick_size
+        loss_in_ticks = sl_dist / tick_size
+
+        if loss_in_ticks <= 0:
+            return self.synth_cfg.minLot
+
+        lot_size = risk_cash / (loss_in_ticks * tick_val)
+        lot_size = round(lot_size / info.volume_step) * info.volume_step
+        return min(max(lot_size, self.synth_cfg.minLot, info.volume_min),
+                   self.synth_cfg.maxLot, info.volume_max)
+
+    # ── Decisão Principal ────────────────────────────────────────────────────
+
+    def generate_decision(self, symbol: str,
+                          ai_confidence: float = 0.5,
+                          ai_direction: Optional[str] = None) -> SyntheticDecision:
+        """
+        Avalia um símbolo sintético e retorna decisão de trade.
+        Chamado por main.py para cada símbolo ativo nos sintéticos.
+        """
+        category = _classify_synthetic(symbol)
+
+        # Filtros de infraestrutura
+        if self._check_cooldown(symbol):
+            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                    blockReason="Cooldown ativo")
+
+        if self._check_spread(symbol):
+            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                    blockReason="Spread excedeu limites")
+
+        # Confiança mínima (usa como peso, não bloqueio total)
+        if ai_confidence < self.synth_cfg.minConfidenceScore * 0.5:
+            return SyntheticDecision(
+                allowed=False, symbol=symbol, category=category,
+                confidenceScore=ai_confidence,
+                blockReason=f"Confidence muito baixa ({ai_confidence:.2f})"
+            )
+
+        # Buscar dados
+        df = self.dc.fetch_ohlcv(symbol, self.synth_cfg.timeframe, bars=200)
+        if df.empty or len(df) < 60:
+            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                    blockReason=f"Dados insuficientes ({len(df)} barras)")
+
+        # Selecionar estratégia baseada no tipo de símbolo
+        if category in ("boom", "crash"):
+            strategy, direction, reason, confidence = self.boom_crash.evaluate(symbol, df)
+        elif category == "volatility":
+            strategy, direction, reason, confidence = self.volatility.evaluate(symbol, df)
+        else:
+            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                    blockReason=f"Tipo desconhecido: {category}")
+
+        # Boost de confiança se IA concorda
+        if ai_direction and direction and ai_direction == direction:
+            confidence = min(confidence + 0.15, 1.0)
+
+        logger.info(
+            "[Synthetics] %s | Cat=%s | Strat=%s | Dir=%s | Conf=%.2f | %s",
+            symbol, category, strategy, direction, confidence, reason
+        )
+
+        if strategy == "NO_TRADE" or not direction:
+            return SyntheticDecision(
+                allowed=False, symbol=symbol, category=category,
+                selectedStrategy=strategy, confidenceScore=confidence,
+                blockReason=reason
+            )
+
+        # Calcular SL/TP
+        ind = _compute_base_indicators(
+            df,
+            self.boom_crash.strat.ema_spans if category in ("boom", "crash")
+            else self.volatility.strat.ema_spans,
+        )
+        atr = ind["atr"]
+        if atr <= 0 or pd.isna(atr):
+            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                    blockReason="ATR inválido")
+
+        tick = mt5.symbol_info_tick(symbol)
+        if not tick:
+            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                    blockReason="Falha ao ler tick MT5")
+
+        price = tick.ask if direction == "BUY" else tick.bid
+
+        if category in ("boom", "crash"):
+            sl, tp = self.boom_crash.calculate_sl_tp(direction, price, atr)
+        else:
+            sl, tp = self.volatility.calculate_sl_tp(direction, price, atr)
+
+        sl_dist = abs(price - sl)
+
+        # Lote dinâmico
+        lot = self._calculate_lot(symbol, sl_dist)
+
+        # Arredondar SL/TP
+        info = mt5.symbol_info(symbol)
+        digits = info.digits if info else 2
+        sl = round(sl, digits)
+        tp = round(tp, digits)
+
+        # Registrar trade time
+        self._last_trade_time[symbol] = datetime.utcnow()
+
+        # Regime para log
+        ema_spans = (self.boom_crash.strat.ema_spans if category in ("boom", "crash")
+                     else self.volatility.strat.ema_spans)
+        ema_fast = ind[f"ema{ema_spans[0]}"]
+        ema_mid = ind[f"ema{ema_spans[1]}"]
+        ema_slow = ind[f"ema{ema_spans[2]}"]
+        if ema_fast > ema_mid > ema_slow:
+            regime = "TREND_UP"
+        elif ema_fast < ema_mid < ema_slow:
+            regime = "TREND_DOWN"
+        else:
+            regime = "RANGE"
+
+        logger.info(
+            "[Synthetics] DECISÃO: %s %s | Strat=%s | SL=%.5f TP=%.5f | Lote=%.2f | %s",
+            direction, symbol, strategy, sl, tp, lot, reason
+        )
+
+        return SyntheticDecision(
+            allowed=True,
+            symbol=symbol,
+            category=category,
+            selectedStrategy=strategy,
+            marketRegime=regime,
+            confidenceScore=confidence,
+            recommendedLot=lot,
+            direction=direction,
+            entryReason=reason,
+            stopLoss=sl,
+            takeProfit=tp,
+        )
+
+    def get_active_symbols(self) -> List[str]:
+        """Retorna símbolos ativos dos sintéticos."""
+        return list(self.synth_cfg.active_symbols)
+
+    def is_synthetic_symbol(self, symbol: str) -> bool:
+        """Verifica se um símbolo é sintético."""
+        return _classify_synthetic(symbol) in ("boom", "crash", "volatility")

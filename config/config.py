@@ -227,6 +227,100 @@ class AutomaticGoldConfig:
     allowedTimeframes: List[str] = field(default_factory=lambda: ["M15", "H1"])
 
 
+# ── Broker Profiles ─────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class BrokerProfileConfig:
+    """Perfil de uma corretora individual."""
+    label: str
+    account: int
+    password: str
+    server: str
+    path: str
+    timeout_ms: int = 10000
+    symbol_map: Dict[str, str] = field(default_factory=dict)
+    notes: str = ""
+
+
+@dataclass(frozen=True)
+class BrokerProfilesConfig:
+    """Gerenciamento de múltiplas corretoras."""
+    active_profile: str = "tickmill"
+    profiles: Dict[str, BrokerProfileConfig] = field(default_factory=dict)
+
+
+# ── Automatic Synthetics ────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class BoomCrashStrategyConfig:
+    """Estratégia específica para Boom & Crash indices."""
+    spike_direction_only: bool = True
+    ema_spans: List[int] = field(default_factory=lambda: [5, 13, 34])
+    rsi_period: int = 7
+    rsi_entry_threshold: float = 40.0
+    tick_volume_surge_multiplier: float = 1.5
+    atr_sl_multiplier: float = 1.2
+    atr_tp_multiplier: float = 3.0
+    grid_enabled: bool = False
+    grid_levels: int = 3
+    grid_spacing_atr: float = 0.5
+
+
+@dataclass(frozen=True)
+class VolatilityStrategyConfig:
+    """Estratégia específica para Volatility indices."""
+    ema_spans: List[int] = field(default_factory=lambda: [8, 21, 55])
+    rsi_period: int = 7
+    rsi_oversold: float = 25.0
+    rsi_overbought: float = 75.0
+    bb_period: int = 20
+    bb_std: int = 2
+    mean_reversion_weight: float = 0.6
+    momentum_weight: float = 0.4
+    atr_sl_multiplier: float = 1.5
+    atr_tp_multiplier: float = 2.5
+    trailing_aggressive: bool = True
+
+
+@dataclass(frozen=True)
+class AutomaticSyntheticsConfig:
+    """Configuração do motor de sintéticos (Boom/Crash + Volatility)."""
+    enabled: bool = False
+    tradingMode: str = "manual"
+    riskProfile: str = "moderado"
+    symbols_boom_crash: List[str] = field(default_factory=lambda: [
+        "Boom 300 Index", "Boom 500 Index", "Boom 1000 Index",
+        "Crash 300 Index", "Crash 500 Index", "Crash 1000 Index",
+    ])
+    symbols_volatility: List[str] = field(default_factory=lambda: [
+        "Volatility 10 Index", "Volatility 25 Index", "Volatility 50 Index",
+        "Volatility 75 Index", "Volatility 100 Index",
+    ])
+    active_symbols: List[str] = field(default_factory=lambda: [
+        "Boom 1000 Index", "Crash 1000 Index", "Volatility 75 Index",
+    ])
+    timeframe: str = "M5"
+    maxSpreadPoints: int = 100
+    riskPerTradePct: float = 0.5
+    dailyLossLimitPct: float = 3.0
+    weeklyLossLimitPct: float = 5.0
+    maxConsecutiveLosses: int = 4
+    maxPositionsPerSymbol: int = 1
+    maxTotalPositions: int = 3
+    cooldownMinutesBetweenTrades: int = 10
+    atrStopMultiplier: float = 1.5
+    atrTakeMultiplier: float = 2.5
+    trailingEnabled: bool = True
+    trailingAtrMultiplier: float = 1.0
+    minConfidenceScore: float = 0.35
+    lotSizingMode: str = "balance_risk_based"
+    fixedLot: float = 0.2
+    minLot: float = 0.2
+    maxLot: float = 5.0
+    boom_crash_strategy: BoomCrashStrategyConfig = field(default_factory=BoomCrashStrategyConfig)
+    volatility_strategy: VolatilityStrategyConfig = field(default_factory=VolatilityStrategyConfig)
+
+
 @dataclass(frozen=True)
 class Settings:
     mt5: MT5Config
@@ -238,6 +332,8 @@ class Settings:
     simulation: SimulationConfig
     automatic_gold: AutomaticGoldConfig
     symbol_strategies: Dict[str, SymbolStrategyConfig] = field(default_factory=dict)
+    broker_profiles: BrokerProfilesConfig = field(default_factory=BrokerProfilesConfig)
+    automatic_synthetics: AutomaticSyntheticsConfig = field(default_factory=AutomaticSyntheticsConfig)
 
     def get_symbol_strategy(self, symbol: str) -> Optional[SymbolStrategyConfig]:
         """Retorna a estratégia configurada para o símbolo, ou None se não definida."""
@@ -340,6 +436,33 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
     mt5_raw = dict(raw["mt5"])
     symbol_map: Dict[str, str] = mt5_raw.pop("symbol_map", {})
 
+    # ── Broker Profiles (multi-broker) ───────────────────────────────────────
+    raw_bp = raw.get("broker_profiles", {})
+    broker_profiles_dict: Dict[str, BrokerProfileConfig] = {}
+    for name, bp in raw_bp.get("profiles", {}).items():
+        try:
+            valid_bp_fields = {f.name for f in BrokerProfileConfig.__dataclass_fields__.values()}
+            filtered_bp = {k: v for k, v in bp.items() if k in valid_bp_fields}
+            broker_profiles_dict[name] = BrokerProfileConfig(**filtered_bp)
+        except TypeError:
+            pass
+    broker_profiles = BrokerProfilesConfig(
+        active_profile=raw_bp.get("active_profile", "tickmill"),
+        profiles=broker_profiles_dict,
+    )
+
+    # ── Automatic Synthetics ─────────────────────────────────────────────────
+    raw_synth = raw.get("automatic_synthetics", {})
+    raw_bc_strat = raw_synth.pop("boom_crash_strategy", {}) if isinstance(raw_synth.get("boom_crash_strategy"), dict) else {}
+    raw_vol_strat = raw_synth.pop("volatility_strategy", {}) if isinstance(raw_synth.get("volatility_strategy"), dict) else {}
+    # Remover chaves de sub-estratégia do dict principal antes de construir
+    synth_clean = {k: v for k, v in raw_synth.items() if k not in ("boom_crash_strategy", "volatility_strategy")}
+    automatic_synthetics = AutomaticSyntheticsConfig(
+        **synth_clean,
+        boom_crash_strategy=BoomCrashStrategyConfig(**raw_bc_strat) if raw_bc_strat else BoomCrashStrategyConfig(),
+        volatility_strategy=VolatilityStrategyConfig(**raw_vol_strat) if raw_vol_strat else VolatilityStrategyConfig(),
+    )
+
     return Settings(
         mt5=MT5Config(**mt5_raw, symbol_map=symbol_map),
         trading=TradingConfig(**raw["trading"]),
@@ -367,4 +490,6 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         simulation=simulation,
         automatic_gold=AutomaticGoldConfig(**raw.get("automatic_gold", {})),
         symbol_strategies=symbol_strategies,
+        broker_profiles=broker_profiles,
+        automatic_synthetics=automatic_synthetics,
     )

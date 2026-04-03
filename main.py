@@ -26,6 +26,7 @@ from modules.execution import OrderExecutor
 from modules.risk_manager import RiskManager
 from modules.orchestrator import Orchestrator
 from modules.automatic_gold import AutomaticGoldEngine
+from modules.automatic_synthetics import AutomaticSyntheticsEngine
 from modules.resilience import (
     setup_logging,
     ConnectionGuardian,
@@ -58,6 +59,9 @@ class TradingEngine:
         # ── Motor Restrito (Sidecar) ───────────────────
         self.auto_gold_engine = AutomaticGoldEngine(settings, self.collector, self.risk)
 
+        # ── Motor Sintéticos (Sidecar) ─────────────────
+        self.auto_synth_engine = AutomaticSyntheticsEngine(settings, self.collector, self.risk)
+
         # Controle anti-overtrading
         self._last_trade_time: dict[str, float] = {}    # symbol → timestamp
         self._last_direction: dict[str, str] = {}       # symbol → "BUY"/"SELL"
@@ -72,6 +76,9 @@ class TradingEngine:
         logger.info("  Símbolos: %s | Timeframe: %s",
                      ", ".join(self._settings.trading.symbols),
                      self._settings.trading.timeframe)
+        if self._settings.automatic_synthetics.enabled:
+            logger.info("  Sintéticos ATIVADOS: %s",
+                         ", ".join(self._settings.automatic_synthetics.active_symbols))
         logger.info("=" * 60)
 
         if not self.collector.connect():
@@ -127,6 +134,11 @@ class TradingEngine:
                 # ── 3. Iterar sobre cada símbolo ─────────────────────────────
                 for symbol in self._settings.trading.symbols:
                     self._process_symbol(symbol, cycle)
+
+                # ── 3b. Processar sintéticos (se ativado) ────────────────────
+                if self._settings.automatic_synthetics.enabled:
+                    for synth_sym in self.auto_synth_engine.get_active_symbols():
+                        self._process_synthetic_symbol(synth_sym, cycle)
 
                 # ── 4. Breakeven nas posições abertas ──────────────────────
                 self.risk.apply_breakeven()
@@ -271,6 +283,53 @@ class TradingEngine:
 
         except Exception as exc:
             logger.error("[%s] Erro ao processar: %s", symbol, exc)
+
+    # ── Processar símbolo sintético ──────────────────────────────────────────
+
+    def _process_synthetic_symbol(self, symbol: str, cycle: int) -> None:
+        """Processa um símbolo sintético via AutomaticSyntheticsEngine."""
+        try:
+            decision = self.auto_synth_engine.generate_decision(
+                symbol=symbol,
+                ai_confidence=0.5,   # Sintéticos operam primariamente por técnico
+                ai_direction=None,
+            )
+
+            if not decision.allowed:
+                if decision.blockReason and "cooldown" not in decision.blockReason.lower():
+                    logger.info("[Synth:%s] Bloqueado: %s", symbol, decision.blockReason)
+                return
+
+            logger.info(
+                "[Synth:%s] EXECUTANDO: %s | Strat=%s | Lote=%.2f | SL=%.5f TP=%.5f",
+                symbol, decision.direction, decision.selectedStrategy,
+                decision.recommendedLot, decision.stopLoss, decision.takeProfit,
+            )
+
+            self.executor.open_position(
+                direction=decision.direction,
+                volume=decision.recommendedLot,
+                sl=decision.stopLoss,
+                tp=decision.takeProfit,
+                comment=f"Synth_{decision.selectedStrategy}_{decision.direction}",
+                symbol=symbol,
+            )
+            self._last_trade_time[symbol] = time.time()
+
+            self.orchestrator.on_signal({
+                "symbol": symbol,
+                "direction": decision.direction,
+                "strength": decision.confidenceScore,
+                "regime": decision.marketRegime,
+                "sentiment": 0.0,
+                "confidence": decision.confidenceScore,
+                "cycle": cycle,
+                "strategy": decision.selectedStrategy,
+                "category": decision.category,
+            })
+
+        except Exception as exc:
+            logger.error("[Synth:%s] Erro ao processar: %s", symbol, exc)
 
     # ── Filtro de Qualidade Multi-Timeframe ──────────────────────────────────
 
@@ -934,6 +993,111 @@ def train_model(settings: Settings) -> None:
     collector.disconnect()
 
 
+# ── Treinamento especializado para Sintéticos ────────────────────────────────
+
+def train_synthetics_model(settings: Settings) -> None:
+    """
+    Treina modelo LSTM especializado para índices sintéticos (Deriv).
+    Requer conexão com Deriv MT5 para coletar dados históricos.
+    Salva em models/lstm_synthetics.keras.
+    """
+    logger.info("=" * 60)
+    logger.info("  TREINAMENTO LSTM PARA SINTÉTICOS")
+    logger.info("=" * 60)
+
+    collector = DataCollector(settings)
+    if not collector.connect():
+        logger.critical("Falha na conexão MT5. Certifique-se de estar conectado à Deriv.")
+        return
+
+    pipeline = DataPipeline(settings)
+    brain = AIBrain(settings)
+
+    synth_cfg = settings.automatic_synthetics
+    train_symbols = list(synth_cfg.active_symbols)
+
+    if not train_symbols:
+        # Fallback: treinar com todos os disponíveis
+        train_symbols = list(synth_cfg.symbols_boom_crash) + list(synth_cfg.symbols_volatility)
+
+    logger.info("Símbolos sintéticos para treino: %s", ", ".join(train_symbols))
+
+    sim = settings.simulation
+    transaction_cost_pct = 0.0
+    if sim.training.spread_cost_in_training:
+        transaction_cost_pct = max(0.0001, (sim.slippage_points * 0.00001) + (sim.commission_per_lot / 10000))
+
+    bars_per_symbol = sim.training.bars_per_symbol
+    all_X, all_y = [], []
+
+    for sym in train_symbols:
+        logger.info("  └─ Processando %s ...", sym)
+        df = collector.fetch_ohlcv(symbol=sym, bars=bars_per_symbol)
+        if df.empty or len(df) < 100:
+            logger.warning("  %s: dados insuficientes (%d barras). Pulando.", sym, len(df) if not df.empty else 0)
+            continue
+        try:
+            X_sym, y_sym = pipeline.run(df, transaction_cost_pct=transaction_cost_pct)
+            all_X.append(X_sym)
+            all_y.append(y_sym)
+            logger.info("  %s: %d amostras | UP=%.1f%% DOWN=%.1f%%",
+                        sym, len(X_sym), float(y_sym.mean()) * 100, (1 - float(y_sym.mean())) * 100)
+        except Exception as exc:
+            logger.error("  Erro ao processar %s: %s", sym, exc)
+
+    if not all_X:
+        logger.error("Nenhum dado coletado para sintéticos. Abortando.")
+        collector.disconnect()
+        return
+
+    import numpy as np
+    X = np.concatenate(all_X, axis=0)
+    y = np.concatenate(all_y, axis=0)
+
+    idx = np.random.permutation(len(X))
+    X, y = X[idx], y[idx]
+
+    logger.info("Dataset sintéticos: X=%s | y=%s", X.shape, y.shape)
+
+    # Tenta transfer learning do modelo global
+    from modules.ai_brain import LSTMPredictor
+    synth_predictor = LSTMPredictor(settings)
+
+    global_model_path = settings.ai.lstm.model_path
+    synth_model_path = "models/lstm_synthetics.keras"
+
+    if Path(global_model_path).exists():
+        logger.info("Carregando modelo global para Transfer Learning em sintéticos...")
+        synth_predictor.load(global_model_path)
+        history = synth_predictor.fine_tune(
+            X, y,
+            freeze_cnn=True,
+            epochs_ft=25,
+            lr_ft=0.0003,
+        )
+    else:
+        logger.info("Modelo global não encontrado — treinando sintéticos do zero.")
+        synth_predictor.build(input_shape=(X.shape[1], X.shape[2]))
+        history = synth_predictor.train(X, y)
+
+    Path(synth_model_path).parent.mkdir(parents=True, exist_ok=True)
+    synth_predictor.save_as(synth_model_path)
+
+    best_acc = max(history.get("val_accuracy", [0]))
+    logger.info(
+        "\n" + "=" * 60 + "\n"
+        "  TREINAMENTO SINTÉTICOS CONCLUÍDO\n"
+        "  Modelo: %s\n"
+        "  Acurácia (val): %.4f\n"
+        "  Símbolos: %s\n"
+        "  Amostras: %d\n" +
+        "=" * 60,
+        synth_model_path, best_acc, ", ".join(train_symbols), len(X),
+    )
+
+    collector.disconnect()
+
+
 # ═══════════════════════════ Entry Point ═════════════════════════════════════
 
 def main() -> None:
@@ -943,6 +1107,11 @@ def main() -> None:
     # Flag: --train para modo de treino
     if "--train" in sys.argv:
         train_model(settings)
+        return
+
+    # Flag: --train-synthetics para treino de sintéticos
+    if "--train-synthetics" in sys.argv:
+        train_synthetics_model(settings)
         return
 
     engine = TradingEngine(settings)

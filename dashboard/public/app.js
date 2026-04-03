@@ -39,6 +39,7 @@ function showPage(pageId) {
         logs: "Logs do Sistema",
         positions: "Posições & Ordens",
         control: "Controle do Bot",
+        synthetics: "Sintéticos (Boom/Crash & Volatility)",
     };
     document.getElementById("pageTitle").textContent = titles[pageId] || pageId;
 
@@ -365,6 +366,30 @@ function populateForm(cfg) {
             updateAutoGoldDisplay(cfg.automatic_gold.riskProfile);
         }
     }
+
+    // Automatic Synthetics
+    if (cfg.automatic_synthetics) {
+        setChecked("synth_enabled", cfg.automatic_synthetics.enabled);
+        setVal("synth_riskProfile", cfg.automatic_synthetics.riskProfile || "moderado");
+        updateSyntheticsDisplay(cfg.automatic_synthetics);
+        // Carregar símbolos ativos
+        const activeSyms = cfg.automatic_synthetics.active_symbols || [];
+        document.querySelectorAll(".synth-symbol").forEach(cb => {
+            cb.checked = activeSyms.includes(cb.value);
+        });
+    }
+
+    // Broker Profiles
+    if (cfg.broker_profiles) {
+        setVal("broker_active_profile", cfg.broker_profiles.active_profile || "tickmill");
+        toggleDerivConfig(cfg.broker_profiles.active_profile);
+        const deriv = cfg.broker_profiles.profiles?.deriv;
+        if (deriv) {
+            setVal("deriv_account", deriv.account || "");
+            setVal("deriv_password", deriv.password || "");
+            setVal("deriv_server", deriv.server || "Deriv-Demo");
+        }
+    }
 }
 
 function collectForm() {
@@ -472,6 +497,17 @@ function collectForm() {
             enabled: getChecked("ag_enabled"),
             tradingMode: getChecked("ag_enabled") ? "automatic_gold" : "manual",
             riskProfile: getVal("ag_riskProfile") || "conservador",
+        },
+        automatic_synthetics: {
+            ...(currentSettings.automatic_synthetics || {}),
+            enabled: getChecked("synth_enabled"),
+            tradingMode: getChecked("synth_enabled") ? "automatic_synthetics" : "manual",
+            riskProfile: getVal("synth_riskProfile") || "moderado",
+            active_symbols: Array.from(document.querySelectorAll(".synth-symbol:checked")).map(cb => cb.value),
+        },
+        broker_profiles: {
+            ...(currentSettings.broker_profiles || {}),
+            active_profile: getVal("broker_active_profile") || "tickmill",
         },
     };
 }
@@ -681,6 +717,8 @@ async function checkStatus() {
         const btnStartTrain = document.getElementById("btnStartTrain");
         const btnStartAutoGold = document.getElementById("btnStartAutoGold");
         const btnStopAutoGold = document.getElementById("btnStopAutoGold");
+        const btnStartSynth = document.getElementById("btnStartSynth");
+        const btnStopSynth = document.getElementById("btnStopSynth");
 
         if (status.bot_running) {
             dot.classList.add("online");
@@ -689,6 +727,8 @@ async function checkStatus() {
             btnStartTrain.disabled = true;
             if(btnStopAutoGold) btnStopAutoGold.disabled = false;
             if(btnStartAutoGold) btnStartAutoGold.disabled = true;
+            if(btnStopSynth) btnStopSynth.disabled = false;
+            if(btnStartSynth) btnStartSynth.disabled = true;
 
             if (status.mode === "train") {
                 // Modo treino ativo
@@ -725,6 +765,8 @@ async function checkStatus() {
                 btnStartAutoGold.disabled = false;
                 btnStartAutoGold.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polygon points="5,3 19,12 5,21" /></svg> ▶ Iniciar Bot Seguro`;
             }
+            if(btnStopSynth) btnStopSynth.disabled = true;
+            if(btnStartSynth) btnStartSynth.disabled = false;
         }
 
         updateBotStatusPanel(status);
@@ -1089,4 +1131,137 @@ function toast(msg, type = "success") {
     el.textContent = msg;
     container.appendChild(el);
     setTimeout(() => el.remove(), 3000);
+}
+
+// ═══════════════════════════ Synthetics Functions ════════════════════════════
+
+function toggleSyntheticsState() {
+    const enabled = document.getElementById("synth_enabled").checked;
+    toast(enabled ? "Sintéticos ativados. Salve para aplicar." : "Sintéticos desativados.", "success");
+}
+
+function applySyntheticsPreset() {
+    const profile = document.getElementById("synth_riskProfile").value;
+    const presets = {
+        conservador: { risk: "0.25%", daily: "2%", positions: "2" },
+        moderado:    { risk: "0.5%",  daily: "3%", positions: "3" },
+        agressivo:   { risk: "1.0%",  daily: "5%", positions: "5" },
+    };
+    const p = presets[profile] || presets.moderado;
+    document.getElementById("synth_disp_risk").textContent = p.risk;
+    document.getElementById("synth_disp_daily").textContent = p.daily;
+    document.getElementById("synth_disp_positions").textContent = p.positions;
+}
+
+function updateSyntheticsDisplay(synthCfg) {
+    if (!synthCfg) return;
+    document.getElementById("synth_disp_risk").textContent = (synthCfg.riskPerTradePct || 0.5) + "%";
+    document.getElementById("synth_disp_daily").textContent = (synthCfg.dailyLossLimitPct || 3) + "%";
+    document.getElementById("synth_disp_positions").textContent = synthCfg.maxTotalPositions || 3;
+}
+
+function toggleDerivConfig(profile) {
+    const derivDiv = document.getElementById("derivConfig");
+    if (derivDiv) {
+        derivDiv.style.display = (profile === "deriv") ? "block" : "none";
+    }
+}
+
+// Broker profile selector toggle
+document.addEventListener("DOMContentLoaded", () => {
+    const brokerSelect = document.getElementById("broker_active_profile");
+    if (brokerSelect) {
+        brokerSelect.addEventListener("change", function() {
+            toggleDerivConfig(this.value);
+        });
+    }
+});
+
+async function switchBroker() {
+    const profile = document.getElementById("broker_active_profile").value;
+    const statusEl = document.getElementById("brokerStatus");
+    statusEl.textContent = "🔄 Trocando broker...";
+    statusEl.style.color = "#f59e0b";
+
+    try {
+        // Salvar perfil ativo no settings
+        const resp = await fetch("/api/settings/broker_profiles", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ active_profile: profile }),
+        });
+        const data = await resp.json();
+
+        if (data.success) {
+            statusEl.textContent = `✅ Broker ativo: ${profile}. Reinicie o bot para aplicar.`;
+            statusEl.style.color = "#10b981";
+            toast(`Broker trocado para ${profile}. Reinicie o bot.`, "success");
+        } else {
+            statusEl.textContent = `❌ Erro: ${data.error}`;
+            statusEl.style.color = "#ef4444";
+        }
+    } catch (err) {
+        statusEl.textContent = `❌ Erro: ${err.message}`;
+        statusEl.style.color = "#ef4444";
+    }
+}
+
+async function testBrokerConnection() {
+    const statusEl = document.getElementById("brokerStatus");
+    statusEl.textContent = "🔌 Testando conexão...";
+    statusEl.style.color = "#f59e0b";
+
+    try {
+        const resp = await fetch("/api/test-connection", { method: "POST" });
+        const data = await resp.json();
+
+        if (data.success) {
+            statusEl.textContent = `✅ Conectado! Conta: ${data.account || "OK"} | Saldo: $${data.balance || "N/A"}`;
+            statusEl.style.color = "#10b981";
+        } else {
+            statusEl.textContent = `❌ Falha: ${data.error || "Conexão recusada"}`;
+            statusEl.style.color = "#ef4444";
+        }
+    } catch (err) {
+        statusEl.textContent = `❌ Erro: ${err.message}`;
+        statusEl.style.color = "#ef4444";
+    }
+}
+
+async function saveDerivCredentials() {
+    const account = document.getElementById("deriv_account").value;
+    const password = document.getElementById("deriv_password").value;
+    const server = document.getElementById("deriv_server").value;
+
+    if (!account || !password) {
+        toast("Preencha conta e senha da Deriv.", "error");
+        return;
+    }
+
+    try {
+        const resp = await fetch("/api/settings/broker_profiles", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                profiles: {
+                    deriv: {
+                        label: "Deriv (MT5)",
+                        account: parseInt(account),
+                        password: password,
+                        server: server || "Deriv-Demo",
+                        path: currentSettings?.mt5?.path || "C:\\Program Files\\MetaTrader 5\\terminal64.exe",
+                        timeout_ms: 15000,
+                    }
+                }
+            }),
+        });
+        const data = await resp.json();
+        if (data.success) {
+            toast("Credenciais Deriv salvas!", "success");
+        } else {
+            toast("Erro ao salvar: " + (data.error || ""), "error");
+        }
+    } catch (err) {
+        toast("Erro: " + err.message, "error");
+    }
 }

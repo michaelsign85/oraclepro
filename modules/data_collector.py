@@ -93,6 +93,41 @@ class DataCollector:
         self._connected = True
         return True
 
+    def reconnect_broker(self, account: int, password: str, server: str,
+                         path: str = "", timeout_ms: int = 10000) -> bool:
+        """
+        Reconecta o MT5 com credenciais diferentes (troca de broker a quente).
+        Não altera o Settings interno — apenas a conexão MT5.
+        """
+        logger.info("Reconectando ao broker: conta=%d server=%s", account, server)
+        mt5.shutdown()
+        self._connected = False
+
+        init_kwargs = {
+            "login": account,
+            "password": password,
+            "server": server,
+            "timeout": timeout_ms,
+        }
+        if path:
+            init_kwargs["path"] = path
+
+        if not mt5.initialize(**init_kwargs):
+            logger.error("Falha ao reconectar broker: %s", mt5.last_error())
+            return False
+
+        account_info = mt5.account_info()
+        if account_info is None:
+            logger.error("Falha ao obter info da conta após reconexão: %s", mt5.last_error())
+            return False
+
+        logger.info(
+            "Reconectado — Conta: %s | Servidor: %s | Saldo: %.2f",
+            account_info.login, account_info.server, account_info.balance,
+        )
+        self._connected = True
+        return True
+
     def disconnect(self) -> None:
         mt5.shutdown()
         self._connected = False
