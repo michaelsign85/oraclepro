@@ -1927,15 +1927,15 @@ class AutomaticSyntheticsEngine:
         if ai_direction and direction and ai_direction == direction:
             confidence = min(confidence + 0.15, 1.0)
 
-        # HTF contra-tendência: só bloqueia Anti-Spike, SpikeCatcher vai CONTRA de propósito
-        if htf_blocked and strategy not in ("SPIKE_CATCH",):
-            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
-                                    blockReason=htf_block)
-
         logger.info(
             "[Synthetics] %s | Cat=%s | Strat=%s | Dir=%s | Conf=%.2f | %s",
             symbol, category, strategy, direction, confidence, reason
         )
+
+        # HTF contra-tendência: só bloqueia Anti-Spike, SpikeCatcher vai CONTRA de propósito
+        if htf_blocked and strategy not in ("SPIKE_CATCH",):
+            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                    blockReason=htf_block)
 
         if strategy == "NO_TRADE" or not direction:
             return SyntheticDecision(
