@@ -1791,6 +1791,18 @@ class VolatilityEngine:
                     f"Vol conf_baixa: {strategy} {direction} conf={confidence:.2f}<{min_conf} | {reason}",
                     confidence)
 
+        # V7.2: Filtro RSI overbought/oversold — impedir BUY em sobrecompra / SELL em sobrevenda
+        # Vol 100 perdeu $4.35 ao entrar BUY com RSI>60 + BB upper → mercado reverteu
+        rsi = ind["rsi"]
+        if direction == "BUY" and rsi > 70:
+            return ("NO_TRADE", None,
+                    f"Vol RSI_OVERBOUGHT: {strategy} BUY bloqueado RSI={rsi:.0f}>70",
+                    confidence)
+        if direction == "SELL" and rsi < 30:
+            return ("NO_TRADE", None,
+                    f"Vol RSI_OVERSOLD: {strategy} SELL bloqueado RSI={rsi:.0f}<30",
+                    confidence)
+
         return (strategy, direction, reason, confidence)
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
@@ -2087,7 +2099,7 @@ class AutomaticSyntheticsEngine:
 
         # Se lot floor ficou abaixo do mínimo, verifica se max_loss permite
         if lot_size < sym_min:
-            # Se sym_min causaria perda > 2x scalp_max_loss, BLOQUEIA
+            # BOOM/CRASH: Se sym_min causaria perda > 2x scalp_max_loss, BLOQUEIA
             if category in ("boom", "crash") and sl_dist > 0:
                 scalp_max = self.boom_crash.strat.scalp_max_loss_usd
                 if info.trade_tick_size > 0 and info.trade_tick_value > 0:
@@ -2095,6 +2107,19 @@ class AutomaticSyntheticsEngine:
                     if loss_at_min > scalp_max * 2:
                         logger.warning("[Synthetics] %s BLOQUEADO: sym_min (%.2f) causaria $%.2f de perda > $%.2f max",
                                        symbol, sym_min, loss_at_min, scalp_max * 2)
+                        return 0.0
+            # V7.2: VOLATILITY — Se sym_min com SL razoável causa perda > $5, BLOQUEIA
+            # Vol 75 com lote mínimo 1.0 e SL de 1.5×ATR pode perder $30+
+            # SL apertado demais (<5pts) é inviável — mercado passa direto
+            if category == "volatility" and sl_dist > 0:
+                vol_max = 5.0
+                if info.trade_tick_size > 0 and info.trade_tick_value > 0:
+                    loss_at_min = sym_min * (sl_dist / info.trade_tick_size) * info.trade_tick_value
+                    if loss_at_min > vol_max:
+                        logger.warning(
+                            "[Synthetics] %s VOL BLOQUEADO: sym_min=%.2f com SL=%.1fpts causaria $%.2f > $%.2f max",
+                            symbol, sym_min, sl_dist, loss_at_min, vol_max
+                        )
                         return 0.0
             lot_size = sym_min
 
