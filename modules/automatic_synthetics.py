@@ -668,24 +668,28 @@ class _AntiSpikeEngine:
             reason = "BLOQUEADO: " + ", ".join(blocks)
             return ("NO_TRADE", None, reason, 0.0)
 
-        # ═══ CONDIÇÕES DE ENTRADA (todas AND) ═══
+        # ═══ CONDIÇÕES DE ENTRADA ═══
+        # V7.8c: C1+C2 (EMAs) são OBRIGATÓRIAS — definem a tendência
+        # Sem tendência correta, RSI/Stoch/Mom não importam
         passes = []
         fails = []
 
         if stype == "boom":
             direction = "SELL"
 
-            # C1: EMA50 < EMA200 (tendência de baixa)
+            # C1: EMA50 < EMA200 (tendência de baixa) — OBRIGATÓRIO
             if ema50_val < ema200_val:
                 passes.append("EMA50<EMA200")
             else:
-                fails.append("EMA50>EMA200")
+                info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
+                return ("NO_TRADE", None, f"FAIL({stype}→SELL): EMA50>EMA200(tendência_UP⚠️) | {info_str}", 0.0)
 
-            # C2: Preço < EMA50 (abaixo da média rápida)
+            # C2: Preço < EMA50 (abaixo da média rápida) — OBRIGATÓRIO
             if price < ema50_val:
                 passes.append("Price<EMA50")
             else:
-                fails.append("Price>EMA50")
+                info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
+                return ("NO_TRADE", None, f"FAIL({stype}→SELL): Price>EMA50(acima_da_média⚠️) | {info_str}", 0.0)
 
             # C3: RSI na zona segura (TYPE-SPECIFIC: 15-55 para Boom)
             if rsi_safe_min <= rsi <= rsi_safe_max:
@@ -709,17 +713,19 @@ class _AntiSpikeEngine:
         elif stype == "crash":
             direction = "BUY"
 
-            # C1: EMA50 > EMA200 (tendência de alta)
+            # C1: EMA50 > EMA200 (tendência de alta) — OBRIGATÓRIO
             if ema50_val > ema200_val:
                 passes.append("EMA50>EMA200")
             else:
-                fails.append("EMA50<EMA200")
+                info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
+                return ("NO_TRADE", None, f"FAIL({stype}→BUY): EMA50<EMA200(tendência_DOWN⚠️) | {info_str}", 0.0)
 
-            # C2: Preço > EMA50 (acima da média rápida)
+            # C2: Preço > EMA50 (acima da média rápida) — OBRIGATÓRIO
             if price > ema50_val:
                 passes.append("Price>EMA50")
             else:
-                fails.append("Price<EMA50")
+                info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
+                return ("NO_TRADE", None, f"FAIL({stype}→BUY): Price<EMA50(abaixo_da_média⚠️) | {info_str}", 0.0)
 
             # C3: RSI na zona segura (TYPE-SPECIFIC: 45-85 para Crash)
             if rsi_safe_min <= rsi <= rsi_safe_max:
@@ -2194,8 +2200,9 @@ class AutomaticSyntheticsEngine:
                 if ema20 < ema50 and price < ema20:
                     contra_tfs.append(f"{tf_label}:DOWN(EMA20<50,P<EMA20)")
 
-        # Só bloqueia se AMBOS M15 e H1 mostraram contra-tendência
-        if len(contra_tfs) >= 2:
+        # V7.8c: Bloqueia se QUALQUER TF superior mostra contra-tendência clara
+        # Antes exigia M15 E H1, permitindo entrada contra tendência se apenas 1 confirmava
+        if len(contra_tfs) >= 1:
             return f"HTF_CONTRA_TREND: {', '.join(contra_tfs)}"
         return None
 
