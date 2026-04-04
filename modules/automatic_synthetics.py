@@ -1707,6 +1707,18 @@ class AutomaticSyntheticsEngine:
                     logger.info("[Synthetics] %s CAP SCALP: max_lot=%.4f (SL=%.2f, $/lot=%.2f, max$=%.2f)",
                                 symbol, max_lot_for_loss, sl_dist, loss_per_lot, max_loss_usd)
 
+        # V6: Volatility — cap lote para $5 max loss server-side
+        # Vol 75 move $5+ em 3s, monitoring Python não reage a tempo
+        elif category == "volatility" and sl_dist > 0:
+            max_loss_usd = 5.0
+            if info.trade_tick_size > 0 and info.trade_tick_value > 0:
+                loss_per_lot = (sl_dist / info.trade_tick_size) * info.trade_tick_value
+                if loss_per_lot > 0:
+                    max_lot_for_loss = max_loss_usd / loss_per_lot
+                    lot_size = min(lot_size, max_lot_for_loss)
+                    logger.info("[Synthetics] %s VOL CAP $5: max_lot=%.4f (SL=%.2f, $/lot=%.2f, max$=%.2f)",
+                                symbol, max_lot_for_loss, sl_dist, loss_per_lot, max_loss_usd)
+
         # Primeiro aplica limites, depois floor para volume_step (garante alinhamento)
         lot_size = min(lot_size, hard_max, sym_max)
         lot_size = max(lot_size, sym_min)
@@ -1906,8 +1918,7 @@ class AutomaticSyntheticsEngine:
                                     blockReason=f"Dados insuficientes ({len(df)} barras)")
 
         # ── Multi-Timeframe: M15 + H1 confirmam tendência (Boom/Crash) ──
-        # Nota: HTF check feito ANTES do evaluate, então só bloqueia Anti-Spike.
-        # SpikeCatcher intencionalmente vai CONTRA a tendência, então HTF não aplica.
+        # V6: HTF bloqueia TODAS as estratégias (SpikeCatcher contra HTF perdia consistentemente)
         htf_blocked = False
         if category in ("boom", "crash"):
             htf_block = self._check_higher_timeframe_trend(symbol, category)
@@ -1932,8 +1943,9 @@ class AutomaticSyntheticsEngine:
             symbol, category, strategy, direction, confidence, reason
         )
 
-        # HTF contra-tendência: só bloqueia Anti-Spike, SpikeCatcher vai CONTRA de propósito
-        if htf_blocked and strategy not in ("SPIKE_CATCH",):
+        # HTF contra-tendência: bloqueia TODAS as estratégias (V6: SpikeCatcher também)
+        # Dados mostraram que SpikeCatcher contra HTF perde consistentemente
+        if htf_blocked:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason=htf_block)
 
@@ -2010,6 +2022,26 @@ class AutomaticSyntheticsEngine:
         # Arredondar SL/TP
         info = mt5.symbol_info(symbol)
         digits = info.digits if info else 2
+
+        # V6: Volatility — apertar SL server-side para $5 max loss
+        # Se lot mínimo forçar perda > $5 no SL original, reduzir SL
+        if category == "volatility" and lot > 0 and abs(price - sl) > 0:
+            if info and info.trade_tick_size > 0 and info.trade_tick_value > 0:
+                vol_max_loss = 5.0
+                current_sl_dist = abs(price - sl)
+                current_loss_at_sl = lot * (current_sl_dist / info.trade_tick_size) * info.trade_tick_value
+                if current_loss_at_sl > vol_max_loss:
+                    max_sl_dist = (vol_max_loss * info.trade_tick_size) / (lot * info.trade_tick_value)
+                    old_sl = sl
+                    if direction == "BUY":
+                        sl = price - max_sl_dist
+                    else:
+                        sl = price + max_sl_dist
+                    logger.info(
+                        "[Synthetics] %s VOL SL APERTADO: $%.2f→$%.2f max_loss | SL %.2f→%.2f (dist %.1f→%.1f pts)",
+                        symbol, current_loss_at_sl, vol_max_loss, old_sl, sl, current_sl_dist, max_sl_dist
+                    )
+
         sl = round(sl, digits)
         tp = round(tp, digits)
 
