@@ -2267,7 +2267,7 @@ class AutomaticSyntheticsEngine:
             bars = 250  # ~20h de dados em M5, precisa 210+ para EMA200
         else:
             tf = self.synth_cfg.timeframe  # M5 padrão
-            bars = 200
+            bars = 300  # V7: precisa 210+ para EMA200 + indicadores
 
         df = self.dc.fetch_ohlcv(symbol, tf, bars=bars)
         if df.empty or len(df) < 60:
