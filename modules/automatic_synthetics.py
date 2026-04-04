@@ -1121,6 +1121,17 @@ class _DriftRidingEngine:
         if regime in ("LOW_ACTIVITY", "SIDEWAYS"):
             return ("NO_TRADE", None, f"SC_regime={regime}", 0.0)
 
+        # ── REQUISITO 3 (V7.3): RSI deve estar em zona extrema ──
+        # Boom: RSI < 35 (drift esticou preço para baixo, spike UP provável)
+        # Crash: RSI > 65 (drift esticou preço para cima, spike DOWN provável)
+        # Sem isso, SpikeCatcher re-entra após spike quando RSI já normalizou
+        if stype == "boom" and rsi > 35:
+            return ("NO_TRADE", None,
+                    f"SC_RSI_alto: RSI={rsi:.0f}>35 (Boom precisa RSI<35 para spike)", 0.0)
+        if stype == "crash" and rsi < 65:
+            return ("NO_TRADE", None,
+                    f"SC_RSI_baixo: RSI={rsi:.0f}<65 (Crash precisa RSI>65 para spike)", 0.0)
+
         # ── SCORING: Mede o quanto o drift está esticado ──
         confidence = 0.0
         reasons = []
