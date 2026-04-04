@@ -205,9 +205,9 @@ class OrderExecutor:
                         tp = round(price - (abs(price - tp) + extra_margin), info.digits)
                     request["sl"] = sl
                     request["tp"] = tp
-                    logger.debug(
-                        "[%s] Stops corrigidos após order_check 10016: SL=%.5f | TP=%.5f",
-                        symbol, sl, tp,
+                    logger.warning(
+                        "[%s] Stops ALARGADOS por order_check 10016: SL=%.5f | TP=%.5f | extra_margin=%.2f",
+                        symbol, sl, tp, extra_margin,
                     )
             else:
                 logger.warning(

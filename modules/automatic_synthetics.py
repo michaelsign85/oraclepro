@@ -1550,6 +1550,7 @@ class VolatilityEngine:
         Mean Reversion: Apenas em extremos (RSI + BB).
         BUY: RSI < 25, Price ≈ BB lower. SELL: RSI > 75, Price ≈ BB upper.
         BLOQUEADO se ADX > 25 (tendência forte = reversão perigosa).
+        BLOQUEADO se ATR expandido > 1.3× média (crash/spike, não reversão).
         """
         rsi = ind["rsi"]
         bb_pos = ind["bb_pos"]
@@ -1557,6 +1558,13 @@ class VolatilityEngine:
 
         if adx > self.strat.mr_adx_max:
             return (None, f"MR: ADX={adx:.0f}>{self.strat.mr_adx_max}(trend forte)", 0.0)
+
+        # V7.3: ATR expandido = crash/spike em andamento, NÃO é reversão
+        # Vol 75 perdeu $20 tentando MR durante crash (RSI baixo mas ATR explodindo)
+        atr_avg = ind["atr_avg_50"]
+        if atr_avg > 0 and ind["atr"] > atr_avg * 1.3:
+            atr_ratio = ind["atr"] / atr_avg
+            return (None, f"MR: ATR_expandido={atr_ratio:.1f}×(>1.3) crash_em_andamento", 0.0)
 
         # BUY: RSI oversold + BB lower
         if rsi < self.strat.mr_rsi_buy and bb_pos < self.strat.mr_bb_buy:
@@ -2426,6 +2434,29 @@ class AutomaticSyntheticsEngine:
 
         sl = round(sl, digits)
         tp = round(tp, digits)
+
+        # V7.3: Guard final — verifica stops_level mínimo do broker
+        # Executor alarga SL para respeitar trade_stops_level → pode causar perda >> $5
+        # Se o SL mínimo permitido pelo broker causar perda > $5, BLOQUEIA
+        if category == "volatility" and info and lot > 0:
+            stops_level = getattr(info, 'trade_stops_level', 0)
+            point = getattr(info, 'point', 0)
+            min_sl_dist_broker = max(stops_level * 3, 10) * point  # mesmo cálculo do executor
+            actual_sl_dist = abs(price - sl)
+            effective_sl_dist = max(actual_sl_dist, min_sl_dist_broker)
+            if info.trade_tick_size > 0 and info.trade_tick_value > 0:
+                loss_at_effective_sl = lot * (effective_sl_dist / info.trade_tick_size) * info.trade_tick_value
+                if loss_at_effective_sl > 5.0:
+                    logger.warning(
+                        "[Synthetics] %s VOL BLOQUEADO (guard final): lot=%.2f sl_dist=%.1f "
+                        "min_broker_sl=%.1f effective_sl=%.1f → $%.2f > $5 max",
+                        symbol, lot, actual_sl_dist, min_sl_dist_broker,
+                        effective_sl_dist, loss_at_effective_sl
+                    )
+                    return SyntheticDecision(
+                        allowed=False, symbol=symbol, category=category,
+                        blockReason=f"VOL guard_final: lot={lot:.2f} SL_efetivo={effective_sl_dist:.0f}pts → ${loss_at_effective_sl:.2f} > $5"
+                    )
 
         # Registrar trade time
         self._last_trade_time[symbol] = datetime.utcnow()
