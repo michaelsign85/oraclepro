@@ -392,7 +392,7 @@ class AutomaticSyntheticsConfig:
     maxLot: float = 5.0
     # Spread vs ATR filter (Boom/Crash tem spreads maiores, ratio separado)
     spread_atr_max_ratio: float = 0.15              # Volatility: spread <= 15% ATR
-    spread_atr_max_ratio_boom_crash: float = 0.35   # Boom/Crash: spread <= 35% ATR
+    spread_atr_max_ratio_boom_crash: float = 0.60   # Boom/Crash: spread <= 60% ATR (era 0.35, bloqueava Boom 300 que tem ~0.50 natural)
     # Equity protection
     equity_drawdown_pause_pct: float = 2.0    # pausa se equity cair >2% em 15min
     equity_drawdown_window_min: int = 15      # janela de tempo em minutos
