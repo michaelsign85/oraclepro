@@ -594,14 +594,15 @@ class _AntiSpikeEngine:
         ema50_val = ema50.iloc[-1]
         ema200_val = ema200.iloc[-1]
 
-        # ── RSI zones type-specific ──
-        # Boom drifta DOWN → RSI naturalmente baixo durante drift seguro
-        # Crash drifta UP → RSI naturalmente alto durante drift seguro
+        # ── RSI zones type-specific (V7.4: reduzido para drift FRESCO apenas) ──
+        # Boom drifta DOWN → RSI cai durante drift. Seguro SELL = RSI ALTO (drift fresco pós-spike)
+        # Crash drifta UP → RSI sobe durante drift. Seguro BUY = RSI BAIXO (drift fresco pós-spike)
+        # RSI no meio/extremo do drift = spike iminente, NÃO entrar
         if stype == "boom":
-            rsi_safe_min, rsi_safe_max = 15.0, 55.0     # SELL zone: RSI baixo = normal
+            rsi_safe_min, rsi_safe_max = 35.0, 55.0     # SELL zone: RSI 35-55 = drift fresco
             rsi_danger_low, rsi_danger_high = 8.0, 70.0  # <8 = extremo, >70 = pós-spike UP
         else:  # crash
-            rsi_safe_min, rsi_safe_max = 45.0, 85.0      # BUY zone: RSI alto = normal
+            rsi_safe_min, rsi_safe_max = 45.0, 65.0      # BUY zone: RSI 45-65 = drift fresco
             rsi_danger_low, rsi_danger_high = 30.0, 92.0  # <30 = pós-spike DOWN, >92 = extremo
 
         # ── Spike distance ──
@@ -965,10 +966,14 @@ class _DriftRidingEngine:
             if ema_fast > ema_mid > ema_slow:
                 confidence -= 0.25
                 reasons.append("EMAs↑CONTRA⚠️")
-            # RSI zona segura para SELL (15-55 = drift normal)
-            if 15 < rsi < 55:
+            # RSI zona segura para SELL (35-55 = drift fresco pós-spike)
+            # V7.4: RSI<35 = drift longo, spike iminente, NÃO entrar
+            if 35 < rsi < 55:
                 confidence += 0.20
                 reasons.append(f"RSI={rsi:.0f}ok")
+            elif rsi < 35:
+                confidence -= 0.15
+                reasons.append(f"RSI={rsi:.0f}baixo⚠️spike_perto")
             elif rsi > 65:
                 confidence -= 0.10
                 reasons.append(f"RSI={rsi:.0f}alto⚠️")
@@ -1014,10 +1019,14 @@ class _DriftRidingEngine:
             if ema_fast < ema_mid < ema_slow:
                 confidence -= 0.25
                 reasons.append("EMAs↓CONTRA⚠️")
-            # RSI zona segura para BUY (45-85 = drift normal)
-            if 45 < rsi < 85:
+            # RSI zona segura para BUY (45-65 = drift fresco pós-spike)
+            # V7.4: RSI>65 = drift longo, spike iminente, NÃO entrar
+            if 45 < rsi < 65:
                 confidence += 0.20
                 reasons.append(f"RSI={rsi:.0f}ok")
+            elif rsi > 65:
+                confidence -= 0.15
+                reasons.append(f"RSI={rsi:.0f}alto⚠️spike_perto")
             elif rsi < 30:
                 confidence -= 0.10
                 reasons.append(f"RSI={rsi:.0f}baixo⚠️")
