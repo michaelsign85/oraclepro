@@ -2377,6 +2377,36 @@ class AutomaticSyntheticsEngine:
                 blockReason=reason
             )
 
+        # ── V7.9: M1 RSI Safety Check (anti-spike micro) ──────────────
+        # M5 RSI suaviza demais — M1 mostra exaustão do drift ANTES do spike.
+        # Boom SELL: drift DOWN → M1 RSI baixo = exaustão → spike UP iminente → NÃO entrar
+        # Crash BUY: drift UP → M1 RSI alto = exaustão → spike DOWN iminente → NÃO entrar
+        if category in ("boom", "crash") and strategy != "SPIKE_CATCH":
+            try:
+                df_m1 = self.dc.fetch_ohlcv(symbol, "M1", bars=30)
+                if not df_m1.empty and len(df_m1) >= 14:
+                    _c_m1 = df_m1["close"]
+                    _delta_m1 = _c_m1.diff()
+                    _gain_m1 = _delta_m1.where(_delta_m1 > 0, 0.0).rolling(14).mean()
+                    _loss_m1 = (-_delta_m1.where(_delta_m1 < 0, 0.0)).rolling(14).mean()
+                    _rs_m1 = _gain_m1 / _loss_m1.replace(0, np.nan)
+                    _rsi_m1 = (100 - (100 / (1 + _rs_m1))).iloc[-1]
+                    if not pd.isna(_rsi_m1):
+                        stype = _classify_synthetic(symbol)
+                        # Boom SELL: RSI M1 < 25 = drift DOWN exausto, spike UP vem
+                        if stype == "boom" and _rsi_m1 < 25:
+                            return SyntheticDecision(
+                                allowed=False, symbol=symbol, category=category,
+                                blockReason=f"M1_RSI_SPIKE_RISK: RSI(M1)={_rsi_m1:.0f}<25 (sobrevenda M1, spike UP iminente)")
+                        # Crash BUY: RSI M1 > 75 = drift UP exausto, spike DOWN vem
+                        if stype == "crash" and _rsi_m1 > 75:
+                            return SyntheticDecision(
+                                allowed=False, symbol=symbol, category=category,
+                                blockReason=f"M1_RSI_SPIKE_RISK: RSI(M1)={_rsi_m1:.0f}>75 (sobrecompra M1, spike DOWN iminente)")
+                        logger.debug("[M1_RSI] %s RSI(M1)=%.0f — seguro", symbol, _rsi_m1)
+            except Exception as e:
+                logger.debug("[M1_RSI] %s erro ao buscar M1: %s", symbol, e)
+
         # Calcular SL/TP
         if category in ("boom", "crash"):
             # ATR 14 calculado diretamente (BoomCrash não usa _compute_base_indicators)
