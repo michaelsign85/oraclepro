@@ -888,8 +888,23 @@ class TradingEngine:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
                                                  min_dist, digits, is_buy, lock_pct=0.30)
 
-                # ═══ VOLATILITY: Trailing ULTRA-AGRESSIVO (5 faixas) ═══
+                # ═══ VOLATILITY: Max loss $5 + Trailing ULTRA-AGRESSIVO (5 faixas) ═══
                 else:
+                    vol_profit_usd = pos.profit
+                    vol_max_loss = 5.0  # Cap perda em $5 (evita -$28 catastrófico)
+
+                    # Regra 0: MAX LOSS — corta imediatamente se perder $5
+                    if vol_profit_usd <= -vol_max_loss:
+                        logger.warning(
+                            "[%s] VOL MAX_LOSS #%d: $%.2f <= -$%.2f max_loss (%ds). CORTE.",
+                            pos.symbol, pos.ticket, vol_profit_usd,
+                            vol_max_loss, int(age_seconds)
+                        )
+                        self.executor.close_position(pos.ticket)
+                        self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
+                        self._cleanup_peak(peak_key, pos.symbol)
+                        continue
+
                     # Faixa 0 (BREAKEVEN): lucro > 0.03% (~10 pts Vol75)
                     # Ativa CEDO — acima do spread → trava 25% (≈ breakeven)
                     micro_threshold = pos.price_open * 0.0003

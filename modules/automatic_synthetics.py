@@ -424,18 +424,18 @@ def _get_adaptive_risk_percent(base_pct: float, regime: str,
 
 def _get_adaptive_cooldown(last_result: str, consecutive_losses: int = 0) -> int:
     """
-    Cooldown adaptativo em segundos.
-    win → 5min | loss → 20min | 3+ losses → 60min | catastrophic → 90min
+    Cooldown adaptativo em segundos (v5: reduzido para mais oportunidades).
+    win → 3min | loss → 10min | 3+ losses → 30min | catastrophic → 60min
     """
     if last_result == "catastrophic":
-        return 90 * 60
-    if consecutive_losses >= 3:
         return 60 * 60
+    if consecutive_losses >= 3:
+        return 30 * 60
     if last_result == "loss":
-        return 20 * 60
+        return 10 * 60
     if last_result == "win":
-        return 5 * 60
-    return 10 * 60               # default
+        return 3 * 60
+    return 5 * 60               # default
 
 
 # ═══════════════════════════ Boom & Crash Strategy ═══════════════════════════
@@ -1317,8 +1317,8 @@ class VolatilityEngine:
         if regime == "LOW_ACTIVITY":
             return ("NO_TRADE", None, f"Vol regime={regime} — mercado inativo", 0.0)
 
-        # Threshold dinâmico por regime
-        base_threshold = 0.35
+        # Threshold dinâmico por regime (v5: reduzido para mais trades)
+        base_threshold = 0.30
         min_conf = _get_dynamic_confidence_threshold("volatility", regime, base_threshold)
 
         ind = _compute_base_indicators(df, self.strat.ema_spans, self.strat.rsi_period)

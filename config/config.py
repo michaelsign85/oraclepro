@@ -311,7 +311,7 @@ class BoomCrashStrategyConfig:
     spike_risk_expected_300: int = 5          # 300 = ~1 spike por vela M5
     spike_risk_expected_500: int = 10         # 500 = ~8-10 velas entre spikes
     spike_risk_expected_1000: int = 20        # 1000 = ~17-20 velas entre spikes
-    spike_risk_max: float = 0.8              # SpikeRisk > 0.8 → bloqueia (conservador: bloqueia ANTES do esperado)
+    spike_risk_max: float = 1.5              # SpikeRisk > 1.5 → bloqueia (era 0.8, janela muito estreita)
     # Exaustão de movimento
     exhaust_lookback: int = 5                 # Soma corpo últimas N velas
     exhaust_atr_mult: float = 5.0             # Soma > N × ATR → esticado
@@ -324,8 +324,8 @@ class BoomCrashStrategyConfig:
     scalp_breakeven_usd: float = 0.15         # Mover SL para breakeven após $0.15 de lucro
     # ── SpikeCatcher: ganhar COM os spikes (direção INVERTIDA) ──
     spike_catch_enabled: bool = True           # Ativar SpikeCatcher
-    spike_catch_min_risk: float = 1.0          # SpikeRisk mínimo para ativar (spike overdue)
-    spike_catch_min_confidence: float = 0.50   # Confiança mínima do drift (drift esticado)
+    spike_catch_min_risk: float = 1.5          # SpikeRisk mínimo para ativar (era 1.0, entrava fácil demais)
+    spike_catch_min_confidence: float = 0.65   # Confiança mínima do drift (era 0.50, muito permissivo)
     spike_catch_target_usd: float = 3.00       # Alvo: $3 (spike dá move grande)
     spike_catch_max_loss_usd: float = 2.00     # Stop: $2 (drift contra por pouco)
     spike_catch_max_seconds: int = 300         # Máximo 5 minutos (spike vem rápido ou não vem)
