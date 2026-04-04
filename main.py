@@ -293,6 +293,14 @@ class TradingEngine:
     def _process_synthetic_symbol(self, symbol: str, cycle: int) -> None:
         """Processa um símbolo sintético via AutomaticSyntheticsEngine."""
         try:
+            # V7.6: Bloquear se já existe posição aberta no mesmo símbolo
+            # Evita cluster de posições (ex: 7 Crash 300 simultâneos, todos SL pelo spike)
+            import MetaTrader5 as mt5
+            broker_sym = self._settings.resolve_broker_symbol(symbol)
+            existing = mt5.positions_get(symbol=broker_sym)
+            if existing and len(existing) > 0:
+                return  # Já tem posição aberta, pula silenciosamente
+
             decision = self.auto_synth_engine.generate_decision(
                 symbol=symbol,
                 ai_confidence=0.5,   # Sintéticos operam primariamente por técnico
@@ -888,12 +896,15 @@ class TradingEngine:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
                                                  min_dist, digits, is_buy, lock_pct=0.30)
 
-                # ═══ VOLATILITY: Max loss $5 + Trailing ULTRA-AGRESSIVO (5 faixas) ═══
+                # ═══ VOLATILITY: Max loss proporcional + Trailing por faixas ═══
+                # V7.6: Removido corte $5 fixo (contraprodutivo: matava trades antes do SL)
+                # Agora o SL server-side 3×ATR é o principal, monitoring é backup
                 else:
                     vol_profit_usd = pos.profit
-                    vol_max_loss = 5.0  # Cap perda em $5 (evita -$28 catastrófico)
+                    _acct_info = mt5.account_info()
+                    vol_max_loss = max(12.0, _acct_info.balance * 0.002) if _acct_info else 15.0  # 0.2% bal, min $12
 
-                    # Regra 0: MAX LOSS — corta imediatamente se perder $5
+                    # Regra 0: MAX LOSS — backup do SL server-side (só corta se SL falhar)
                     if vol_profit_usd <= -vol_max_loss:
                         logger.warning(
                             "[%s] VOL MAX_LOSS #%d: $%.2f <= -$%.2f max_loss (%ds). CORTE.",
@@ -936,17 +947,10 @@ class TradingEngine:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
                                                  min_dist, digits, is_buy, lock_pct=0.80)
 
-                    # Trailing exit: perde 40% do pico (quando pico > 0.06%)
-                    if current_peak > be_threshold and current_pnl_pts < current_peak * 0.60:
-                        logger.info(
-                            "[%s] VOL TRAILING EXIT #%d: Pico=%.2f, Atual=%.2f (%.0f%% do pico), Profit=$%.2f",
-                            pos.symbol, pos.ticket, current_peak, current_pnl_pts,
-                            (current_pnl_pts / current_peak * 100) if current_peak > 0 else 0, pos.profit
-                        )
-                        self.executor.close_position(pos.ticket)
-                        self.auto_synth_engine.record_trade_result(pos.symbol, "win" if pos.profit > 0 else "loss")
-                        self._cleanup_peak(peak_key, pos.symbol)
-                        continue
+                    # V7.6: Trailing exit DESATIVADO para Volatility
+                    # O SL server-side (3×ATR) + faixas de proteção acima já gerenciam
+                    # Trailing matava trades lucrativos em pullbacks normais (Vol 100 cortado a -$0.38)
+                    # As faixas de lock_pct acima cuidam de proteger lucro via SL move
 
             except Exception as exc:
                 logger.debug("Erro monitor sintéticos [%s]: %s", pos.symbol, exc)
