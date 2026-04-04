@@ -361,7 +361,7 @@ class VolatilityStrategyConfig:
     tp_rsi_buy_max: float = 65.0
     tp_rsi_sell_min: float = 35.0
     tp_rsi_sell_max: float = 55.0
-    tp_adx_min: float = 20.0
+    tp_adx_min: float = 15.0                       # V7.7: 20→15 (ADX=16-17 bloqueava tudo em SIDEWAYS)
     tp_ema_touch_atr_mult: float = 1.0            # Price dentro de 1×ATR da EMA50
     tp_sl_atr: float = 3.0                         # V7.5: 2.0→3.0 (Vol pullbacks 2-3×ATR, precisa respirar)
     tp_tp_atr: float = 5.0                         # V7.5: 3.0→5.0 (R/R 1:1.67)
@@ -372,8 +372,8 @@ class VolatilityStrategyConfig:
     bo_sl_atr: float = 2.0                         # V7.5: 1.5→2.0
     bo_tp_atr: float = 3.5                         # V7.5: 2.5→3.5 (R/R 1:1.75)
     # ── Strategy 3: Mean Reversion (extremos) ──
-    mr_rsi_buy: float = 25.0
-    mr_rsi_sell: float = 75.0
+    mr_rsi_buy: float = 30.0                        # V7.7: 25→30 (Vol RSI=24-39, precisa capturar)
+    mr_rsi_sell: float = 70.0                        # V7.7: 75→70
     mr_bb_buy: float = 0.10                        # BB position < 10%
     mr_bb_sell: float = 0.90                        # BB position > 90%
     mr_adx_max: float = 25.0                        # Bloquear se ADX > 25

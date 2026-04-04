@@ -599,10 +599,10 @@ class _AntiSpikeEngine:
         # Crash drifta UP → RSI sobe durante drift. Seguro BUY = RSI BAIXO (drift fresco pós-spike)
         # RSI no meio/extremo do drift = spike iminente, NÃO entrar
         if stype == "boom":
-            rsi_safe_min, rsi_safe_max = 35.0, 55.0     # SELL zone: RSI 35-55 = drift fresco
+            rsi_safe_min, rsi_safe_max = 30.0, 60.0     # V7.7: SELL zone: relaxed [35-55]→[30-60]
             rsi_danger_low, rsi_danger_high = 8.0, 70.0  # <8 = extremo, >70 = pós-spike UP
         else:  # crash
-            rsi_safe_min, rsi_safe_max = 45.0, 65.0      # BUY zone: RSI 45-65 = drift fresco
+            rsi_safe_min, rsi_safe_max = 40.0, 80.0      # V7.7: BUY zone: relaxed [45-65]→[40-80] (Crash RSI fica 70-85 no drift)
             rsi_danger_low, rsi_danger_high = 30.0, 92.0  # <30 = pós-spike DOWN, >92 = extremo
 
         # ── Spike distance ──
@@ -757,12 +757,16 @@ class _AntiSpikeEngine:
 
         info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
 
-        if fails:
+        # V7.7: Confidence-based ao invés de ALL-OR-NOTHING
+        # 60% mínimo (3/5 boom, 4/6 crash) — antes ANY fail = NO_TRADE
+        if confidence < 0.60:
             reason = f"FAIL({stype}→{direction}): {', '.join(fails)} | OK: {', '.join(passes)} | {info_str}"
             return ("NO_TRADE", None, reason, confidence)
 
-        # Todas passaram!
-        reason = f"ANTI_SPIKE({stype.upper()}→{direction}): {', '.join(passes)} | {info_str}"
+        if fails:
+            reason = f"ANTI_SPIKE({stype.upper()}→{direction}): {', '.join(passes)} | WARN: {', '.join(fails)} | {info_str}"
+        else:
+            reason = f"ANTI_SPIKE({stype.upper()}→{direction}): {', '.join(passes)} | {info_str}"
         return ("ANTI_SPIKE_TREND", direction, reason, confidence)
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
@@ -966,15 +970,14 @@ class _DriftRidingEngine:
             if ema_fast > ema_mid > ema_slow:
                 confidence -= 0.25
                 reasons.append("EMAs↑CONTRA⚠️")
-            # RSI zona segura para SELL (35-55 = drift fresco pós-spike)
-            # V7.4: RSI<35 = drift longo, spike iminente, NÃO entrar
-            if 35 < rsi < 55:
+            # V7.7: RSI zona segura para SELL relaxed [35-55]→[30-60]
+            if 30 < rsi < 60:
                 confidence += 0.20
                 reasons.append(f"RSI={rsi:.0f}ok")
-            elif rsi < 35:
+            elif rsi < 30:
                 confidence -= 0.15
                 reasons.append(f"RSI={rsi:.0f}baixo⚠️spike_perto")
-            elif rsi > 65:
+            elif rsi > 70:
                 confidence -= 0.10
                 reasons.append(f"RSI={rsi:.0f}alto⚠️")
             # Pós-spike (melhor momento)
@@ -1019,12 +1022,11 @@ class _DriftRidingEngine:
             if ema_fast < ema_mid < ema_slow:
                 confidence -= 0.25
                 reasons.append("EMAs↓CONTRA⚠️")
-            # RSI zona segura para BUY (45-65 = drift fresco pós-spike)
-            # V7.4: RSI>65 = drift longo, spike iminente, NÃO entrar
-            if 45 < rsi < 65:
+            # V7.7: RSI zona segura para BUY relaxed [45-65]→[40-80] (Crash drift RSI=70-85)
+            if 40 < rsi < 80:
                 confidence += 0.20
                 reasons.append(f"RSI={rsi:.0f}ok")
-            elif rsi > 65:
+            elif rsi > 80:
                 confidence -= 0.15
                 reasons.append(f"RSI={rsi:.0f}alto⚠️spike_perto")
             elif rsi < 30:
@@ -1778,8 +1780,8 @@ class VolatilityEngine:
             return f"ATR_baixo: {atr:.2f} < avg×0.6={atr_avg * 0.6:.2f}"
 
         # Filtro 2: Movimento esticado
-        if _is_move_exhausted(df, atr, lookback=5, mult=3.0):
-            return "Movimento_esticado: 5v > 3×ATR"
+        if _is_move_exhausted(df, atr, lookback=5, mult=4.0):  # V7.7: 3.0→4.0 (3× bloqueava demais)
+            return "Movimento_esticado: 5v > 4×ATR"
 
         return None
 
