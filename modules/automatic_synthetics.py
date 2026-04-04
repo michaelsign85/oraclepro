@@ -1819,16 +1819,17 @@ class VolatilityEngine:
                     f"Vol conf_baixa: {strategy} {direction} conf={confidence:.2f}<{min_conf} | {reason}",
                     confidence)
 
-        # V7.2: Filtro RSI overbought/oversold — impedir BUY em sobrecompra / SELL em sobrevenda
-        # Vol 100 perdeu $4.35 ao entrar BUY com RSI>60 + BB upper → mercado reverteu
+        # V7.4b: Filtro RSI overbought/oversold para Volatility indices
+        # Vol 100 tem "Constant Volatility 100%" — RSI 70 é normal em uptrend
+        # Sobrecompra real em synthetics = RSI > 80
         rsi = ind["rsi"]
-        if direction == "BUY" and rsi > 70:
+        if direction == "BUY" and rsi > 80:
             return ("NO_TRADE", None,
-                    f"Vol RSI_OVERBOUGHT: {strategy} BUY bloqueado RSI={rsi:.0f}>70",
+                    f"Vol RSI_OVERBOUGHT: {strategy} BUY bloqueado RSI={rsi:.0f}>80",
                     confidence)
-        if direction == "SELL" and rsi < 30:
+        if direction == "SELL" and rsi < 20:
             return ("NO_TRADE", None,
-                    f"Vol RSI_OVERSOLD: {strategy} SELL bloqueado RSI={rsi:.0f}<30",
+                    f"Vol RSI_OVERSOLD: {strategy} SELL bloqueado RSI={rsi:.0f}<20",
                     confidence)
 
         return (strategy, direction, reason, confidence)

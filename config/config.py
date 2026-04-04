@@ -363,14 +363,14 @@ class VolatilityStrategyConfig:
     tp_rsi_sell_max: float = 55.0
     tp_adx_min: float = 20.0
     tp_ema_touch_atr_mult: float = 1.0            # Price dentro de 1×ATR da EMA50
-    tp_sl_atr: float = 1.5
-    tp_tp_atr: float = 2.5
+    tp_sl_atr: float = 2.0                         # V7.4b: 1.5→2.0 (Vol pullbacks 2-3×ATR normais)
+    tp_tp_atr: float = 3.0                         # V7.4b: 2.5→3.0 (manter R/R 1:1.5)
     # ── Strategy 2: Breakout Continuation ──
     bo_ema_fast: int = 20
     bo_ema_slow: int = 50
     bo_lookback: int = 10                          # Máxima/mínima de 10 velas
-    bo_sl_atr: float = 1.2
-    bo_tp_atr: float = 2.0
+    bo_sl_atr: float = 1.5                         # V7.4b: 1.2→1.5
+    bo_tp_atr: float = 2.5                         # V7.4b: 2.0→2.5
     # ── Strategy 3: Mean Reversion (extremos) ──
     mr_rsi_buy: float = 25.0
     mr_rsi_sell: float = 75.0
