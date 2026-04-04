@@ -2048,9 +2048,8 @@ class AutomaticSyntheticsEngine:
             # Boom/Crash: 1.0 lote por $10K de saldo
             hard_max = max(0.20, (balance / 10000.0) * 1.0)
         elif category == "volatility":
-            # V6: Relaxado (era 0.25) — $5 cap no lot sizing + SL tightening controlam risco real
-            # Vol 100 exige sym_min=1.00, com 0.25 bloqueava para saldos < $40K
-            hard_max = max(1.0, (balance / 10000.0) * 1.5)
+            # V7.5: hard_max conservador — lot × SL_largo deve caber no budget
+            hard_max = max(0.50, (balance / 10000.0) * 0.50)
         else:
             hard_max = max(0.10, (balance / 10000.0) * 0.30)
 
@@ -2105,17 +2104,18 @@ class AutomaticSyntheticsEngine:
                     logger.info("[Synthetics] %s CAP SCALP: max_lot=%.4f (SL=%.2f, $/lot=%.2f, max$=%.2f)",
                                 symbol, max_lot_for_loss, sl_dist, loss_per_lot, max_loss_usd)
 
-        # V6: Volatility — cap lote para $5 max loss server-side
-        # Vol 75 move $5+ em 3s, monitoring Python não reage a tempo
+        # V7.5: Volatility — cap lote proporcional ao saldo (0.15%)
+        # $5 fixo era muito restritivo → SL apertado → 10016 → perda >> $5
+        # Agora: SL largo (3×ATR) com lot pequeno = pullbacks sobrevivem
         elif category == "volatility" and sl_dist > 0:
-            max_loss_usd = 5.0
+            max_loss_usd = max(8.0, balance * 0.0015)  # 0.15% do saldo, mín $8
             if info.trade_tick_size > 0 and info.trade_tick_value > 0:
                 loss_per_lot = (sl_dist / info.trade_tick_size) * info.trade_tick_value
                 if loss_per_lot > 0:
                     max_lot_for_loss = max_loss_usd / loss_per_lot
                     lot_size = min(lot_size, max_lot_for_loss)
-                    logger.info("[Synthetics] %s VOL CAP $5: max_lot=%.4f (SL=%.2f, $/lot=%.2f, max$=%.2f)",
-                                symbol, max_lot_for_loss, sl_dist, loss_per_lot, max_loss_usd)
+                    logger.info("[Synthetics] %s VOL CAP $%.1f (0.15%%bal): max_lot=%.4f (SL=%.2f, $/lot=%.2f)",
+                                symbol, max_loss_usd, max_lot_for_loss, sl_dist, loss_per_lot)
 
         # Primeiro aplica limites, depois floor para volume_step (garante alinhamento)
         lot_size = min(lot_size, hard_max, sym_max)
@@ -2137,11 +2137,9 @@ class AutomaticSyntheticsEngine:
                         logger.warning("[Synthetics] %s BLOQUEADO: sym_min (%.2f) causaria $%.2f de perda > $%.2f max",
                                        symbol, sym_min, loss_at_min, scalp_max * 2)
                         return 0.0
-            # V7.2: VOLATILITY — Se sym_min com SL razoável causa perda > $5, BLOQUEIA
-            # Vol 75 com lote mínimo 1.0 e SL de 1.5×ATR pode perder $30+
-            # SL apertado demais (<5pts) é inviável — mercado passa direto
+            # V7.5: VOLATILITY — Se sym_min com SL causa perda > cap proporcional, BLOQUEIA
             if category == "volatility" and sl_dist > 0:
-                vol_max = 5.0
+                vol_max = max(8.0, balance * 0.0015)  # mesmo cap da Camada 5
                 if info.trade_tick_size > 0 and info.trade_tick_value > 0:
                     loss_at_min = sym_min * (sl_dist / info.trade_tick_size) * info.trade_tick_value
                     if loss_at_min > vol_max:
@@ -2434,32 +2432,18 @@ class AutomaticSyntheticsEngine:
         info = mt5.symbol_info(symbol)
         digits = info.digits if info else 2
 
-        # V6: Volatility — apertar SL server-side para $5 max loss
-        # Se lot mínimo forçar perda > $5 no SL original, reduzir SL
-        if category == "volatility" and lot > 0 and abs(price - sl) > 0:
-            if info and info.trade_tick_size > 0 and info.trade_tick_value > 0:
-                vol_max_loss = 5.0
-                current_sl_dist = abs(price - sl)
-                current_loss_at_sl = lot * (current_sl_dist / info.trade_tick_size) * info.trade_tick_value
-                if current_loss_at_sl > vol_max_loss:
-                    max_sl_dist = (vol_max_loss * info.trade_tick_size) / (lot * info.trade_tick_value)
-                    old_sl = sl
-                    if direction == "BUY":
-                        sl = price - max_sl_dist
-                    else:
-                        sl = price + max_sl_dist
-                    logger.info(
-                        "[Synthetics] %s VOL SL APERTADO: $%.2f→$%.2f max_loss | SL %.2f→%.2f (dist %.1f→%.1f pts)",
-                        symbol, current_loss_at_sl, vol_max_loss, old_sl, sl, current_sl_dist, max_sl_dist
-                    )
+        # V7.5: REMOVIDO o V6 SL Tightener para Volatility
+        # O SL Tightener criava paradoxo: apertava SL→broker rejeitava(10016)→executor alargava→perda >>$5
+        # Agora: SL largo (3×ATR) + lot pequeno (cap 0.15% saldo) = pullbacks sobrevivem
 
         sl = round(sl, digits)
         tp = round(tp, digits)
 
-        # V7.3: Guard final — verifica stops_level mínimo do broker
-        # Executor alarga SL para respeitar trade_stops_level → pode causar perda >> $5
-        # Se o SL mínimo permitido pelo broker causar perda > $5, BLOQUEIA
+        # V7.5: Guard final — verifica se lot × SL_efetivo cabe no cap proporcional
+        # Executor alarga SL para respeitar trade_stops_level → confere ANTES de enviar
         if category == "volatility" and info and lot > 0:
+            _acct = mt5.account_info()
+            vol_max_loss = max(8.0, _acct.balance * 0.0015) if _acct else 10.0
             stops_level = getattr(info, 'trade_stops_level', 0)
             point = getattr(info, 'point', 0)
             min_sl_dist_broker = max(stops_level * 3, 10) * point  # mesmo cálculo do executor
@@ -2467,16 +2451,16 @@ class AutomaticSyntheticsEngine:
             effective_sl_dist = max(actual_sl_dist, min_sl_dist_broker)
             if info.trade_tick_size > 0 and info.trade_tick_value > 0:
                 loss_at_effective_sl = lot * (effective_sl_dist / info.trade_tick_size) * info.trade_tick_value
-                if loss_at_effective_sl > 5.0:
+                if loss_at_effective_sl > vol_max_loss:
                     logger.warning(
                         "[Synthetics] %s VOL BLOQUEADO (guard final): lot=%.2f sl_dist=%.1f "
-                        "min_broker_sl=%.1f effective_sl=%.1f → $%.2f > $5 max",
+                        "min_broker_sl=%.1f effective_sl=%.1f → $%.2f > $%.2f max",
                         symbol, lot, actual_sl_dist, min_sl_dist_broker,
-                        effective_sl_dist, loss_at_effective_sl
+                        effective_sl_dist, loss_at_effective_sl, vol_max_loss
                     )
                     return SyntheticDecision(
                         allowed=False, symbol=symbol, category=category,
-                        blockReason=f"VOL guard_final: lot={lot:.2f} SL_efetivo={effective_sl_dist:.0f}pts → ${loss_at_effective_sl:.2f} > $5"
+                        blockReason=f"VOL guard_final: lot={lot:.2f} SL_efetivo={effective_sl_dist:.0f}pts → ${loss_at_effective_sl:.2f} > ${vol_max_loss:.0f}"
                     )
 
         # Registrar trade time
