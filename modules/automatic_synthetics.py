@@ -1282,34 +1282,490 @@ class BoomCrashEngine:
         return self._anti_spike.sl_dist_for_lot(atr)
 
 
-# ═══════════════════════════ Volatility Index Strategy ══════════════════════
+# ═══════════════════════════ Volatility Multi-Strategy Engine (V7) ══════════
 
 class VolatilityEngine:
     """
-    Estratégia para Volatility Indices (Vol 10, 25, 50, 75, 100).
+    Multi-Strategy Adaptive Engine para Volatility Indices (Vol 50, 75, 100).
 
-    Combina mean-reversion e momentum com pesos configuráveis.
-    - Mean-reversion: RSI extremos + Bollinger Bands
-    - Momentum: EMA crossover + MACD
-    Bidirecional (BUY e SELL permitidos).
-    Sem gaps de notícias → permite trailing mais agressivo.
+    4 estratégias comprovadas:
+    1. TREND_PULLBACK (principal): Price toca EMA50 em tendência confirmada
+    2. BREAKOUT: Rompe high/low de 10 velas com EMAs alinhadas
+    3. MEAN_REVERSION: RSI extremo + BB toque (apenas SIDEWAYS, ADX<25)
+    4. VOL_EXPANSION: ATR > 1.5× média + tendência = movimentos fortes
+
+    Strategy Selector:
+    - STRONG_TREND → Trend Pullback
+    - HIGH_VOLATILITY → Breakout
+    - SIDEWAYS → Mean Reversion
+    - LOW_ACTIVITY → NO_TRADE
+
+    A/B Test: Rastreia win_rate, profit_factor por estratégia.
     """
 
     def __init__(self, settings: Settings) -> None:
         self.cfg = settings.automatic_synthetics
         self.strat = self.cfg.volatility_strategy
+        # A/B Test: performance por estratégia
+        self._strategy_stats: Dict[str, Dict] = {
+            "VOL_TREND_PULLBACK": {"wins": 0, "losses": 0, "total_profit": 0.0},
+            "VOL_BREAKOUT": {"wins": 0, "losses": 0, "total_profit": 0.0},
+            "VOL_MEAN_REVERT": {"wins": 0, "losses": 0, "total_profit": 0.0},
+            "VOL_EXPANSION": {"wins": 0, "losses": 0, "total_profit": 0.0},
+        }
+
+    def record_strategy_result(self, strategy: str, result: str, profit: float = 0.0) -> None:
+        """Registra resultado de trade para A/B test."""
+        if strategy in self._strategy_stats:
+            stats = self._strategy_stats[strategy]
+            if result == "win":
+                stats["wins"] += 1
+            else:
+                stats["losses"] += 1
+            stats["total_profit"] += profit
+
+    def _get_strategy_win_rate(self, strategy: str) -> float:
+        """Retorna win rate da estratégia (0-1)."""
+        stats = self._strategy_stats.get(strategy, {})
+        total = stats.get("wins", 0) + stats.get("losses", 0)
+        if total < 5:  # mínimo 5 trades para avaliar
+            return 0.50  # neutro
+        return stats["wins"] / total
+
+    # ── Indicadores expandidos ──────────────────────────────────────────
+
+    def _compute_indicators(self, df: pd.DataFrame) -> dict:
+        """Calcula todos os indicadores necessários para as 4 estratégias."""
+        close = df["close"]
+        high = df["high"]
+        low = df["low"]
+
+        # EMAs para Trend Pullback (50, 200)
+        ema50 = close.ewm(span=self.strat.tp_ema_fast, adjust=False).mean()
+        ema200 = close.ewm(span=self.strat.tp_ema_slow, adjust=False).mean()
+
+        # EMAs para Breakout (20, 50)
+        ema20 = close.ewm(span=self.strat.bo_ema_fast, adjust=False).mean()
+        ema50_bo = close.ewm(span=self.strat.bo_ema_slow, adjust=False).mean()
+
+        # RSI 14
+        delta = close.diff()
+        gain = delta.where(delta > 0, 0.0).rolling(self.strat.rsi_period).mean()
+        loss_s = (-delta.where(delta < 0, 0.0)).rolling(self.strat.rsi_period).mean()
+        rs = gain / loss_s.replace(0, np.nan)
+        rsi_series = 100 - (100 / (1 + rs))
+
+        # ATR 14
+        tr = pd.concat([
+            high - low,
+            (high - close.shift()).abs(),
+            (low - close.shift()).abs()
+        ], axis=1).max(axis=1)
+        atr_series = tr.rolling(14).mean()
+
+        # ADX
+        adx = _compute_adx(df, self.strat.adx_period)
+
+        # Bollinger Bands
+        sma20 = close.rolling(self.strat.bb_period).mean()
+        std20 = close.rolling(self.strat.bb_period).std()
+        bb_upper = sma20 + self.strat.bb_std * std20
+        bb_lower = sma20 - self.strat.bb_std * std20
+        bb_width = bb_upper - bb_lower
+        bb_position = (close - bb_lower) / bb_width.replace(0, np.nan)
+
+        # Breakout levels (10-bar high/low)
+        lookback = self.strat.bo_lookback
+        high_10 = high.rolling(lookback).max()
+        low_10 = low.rolling(lookback).min()
+
+        # ATR médio (50 barras) para Vol Expansion
+        atr_avg_50 = atr_series.rolling(50).mean()
+
+        # MACD (para confirmação)
+        ema_f = close.ewm(span=8, adjust=False).mean()
+        ema_s = close.ewm(span=21, adjust=False).mean()
+        macd_hist = (ema_f - ema_s) - (ema_f - ema_s).ewm(span=5, adjust=False).mean()
+
+        price = close.iloc[-1]
+        atr = atr_series.iloc[-1] if not pd.isna(atr_series.iloc[-1]) else 0.0
+
+        return {
+            "price": price,
+            "ema50": ema50.iloc[-1],
+            "ema200": ema200.iloc[-1],
+            "ema20": ema20.iloc[-1],
+            "ema50_bo": ema50_bo.iloc[-1],
+            "rsi": rsi_series.iloc[-1] if not pd.isna(rsi_series.iloc[-1]) else 50.0,
+            "atr": atr,
+            "adx": adx,
+            "bb_pos": bb_position.iloc[-1] if not pd.isna(bb_position.iloc[-1]) else 0.5,
+            "bb_upper": bb_upper.iloc[-1] if not pd.isna(bb_upper.iloc[-1]) else price,
+            "bb_lower": bb_lower.iloc[-1] if not pd.isna(bb_lower.iloc[-1]) else price,
+            "bb_mid": sma20.iloc[-1] if not pd.isna(sma20.iloc[-1]) else price,
+            "high_10": high_10.iloc[-1] if not pd.isna(high_10.iloc[-1]) else price,
+            "low_10": low_10.iloc[-1] if not pd.isna(low_10.iloc[-1]) else price,
+            "high_10_prev": high_10.iloc[-2] if len(high_10) > 1 and not pd.isna(high_10.iloc[-2]) else price,
+            "low_10_prev": low_10.iloc[-2] if len(low_10) > 1 and not pd.isna(low_10.iloc[-2]) else price,
+            "atr_avg_50": atr_avg_50.iloc[-1] if not pd.isna(atr_avg_50.iloc[-1]) else atr,
+            "macd_hist": macd_hist.iloc[-1] if not pd.isna(macd_hist.iloc[-1]) else 0.0,
+            "close_prev": close.iloc[-2] if len(close) > 1 else price,
+        }
+
+    # ── Strategy 1: TREND PULLBACK (PRINCIPAL) ─────────────────────────
+
+    def _eval_trend_pullback(self, ind: dict) -> Tuple[Optional[str], str, float]:
+        """
+        Trend Pullback: Price toca EMA50 durante tendência confirmada.
+        BUY: EMA50>EMA200, Price≈EMA50, RSI 45-65, ADX>20
+        SELL: EMA50<EMA200, Price≈EMA50, RSI 35-55, ADX>20
+        """
+        price = ind["price"]
+        ema50 = ind["ema50"]
+        ema200 = ind["ema200"]
+        rsi = ind["rsi"]
+        adx = ind["adx"]
+        atr = ind["atr"]
+
+        if atr <= 0 or adx < self.strat.tp_adx_min:
+            return (None, f"TP: ADX={adx:.0f}<{self.strat.tp_adx_min}", 0.0)
+
+        # Price deve estar perto da EMA50 (dentro de 1×ATR)
+        ema_dist = abs(price - ema50) / atr if atr > 0 else 999
+        if ema_dist > self.strat.tp_ema_touch_atr_mult:
+            return (None, f"TP: dist_EMA50={ema_dist:.1f}ATR>{self.strat.tp_ema_touch_atr_mult}", 0.0)
+
+        # BUY setup
+        if ema50 > ema200:
+            if self.strat.tp_rsi_buy_min <= rsi <= self.strat.tp_rsi_buy_max:
+                # Price deve estar tocando EMA50 por baixo (pullback de alta)
+                if price >= ema50 - atr * self.strat.tp_ema_touch_atr_mult:
+                    conf = 0.0
+                    reasons = []
+                    # Scoring
+                    conf += 0.30  # EMA50 > EMA200
+                    reasons.append(f"EMA50>200")
+                    conf += 0.25  # Price touch EMA50
+                    reasons.append(f"Touch_EMA50(dist={ema_dist:.1f}ATR)")
+                    conf += 0.20  # RSI in zone
+                    reasons.append(f"RSI={rsi:.0f}✓[{self.strat.tp_rsi_buy_min:.0f}-{self.strat.tp_rsi_buy_max:.0f}]")
+                    if adx > self.strat.adx_strong_trend:
+                        conf += 0.15
+                        reasons.append(f"ADX={adx:.0f}(strong)")
+                    else:
+                        conf += 0.10
+                        reasons.append(f"ADX={adx:.0f}")
+                    if ind["macd_hist"] > 0:
+                        conf += 0.10
+                        reasons.append("MACD+")
+                    return ("BUY", f"TREND_PB: {', '.join(reasons)}", conf)
+            return (None, f"TP_BUY: RSI={rsi:.0f}fora[{self.strat.tp_rsi_buy_min:.0f}-{self.strat.tp_rsi_buy_max:.0f}]", 0.0)
+
+        # SELL setup
+        if ema50 < ema200:
+            if self.strat.tp_rsi_sell_min <= rsi <= self.strat.tp_rsi_sell_max:
+                if price <= ema50 + atr * self.strat.tp_ema_touch_atr_mult:
+                    conf = 0.0
+                    reasons = []
+                    conf += 0.30
+                    reasons.append(f"EMA50<200")
+                    conf += 0.25
+                    reasons.append(f"Touch_EMA50(dist={ema_dist:.1f}ATR)")
+                    conf += 0.20
+                    reasons.append(f"RSI={rsi:.0f}✓[{self.strat.tp_rsi_sell_min:.0f}-{self.strat.tp_rsi_sell_max:.0f}]")
+                    if adx > self.strat.adx_strong_trend:
+                        conf += 0.15
+                        reasons.append(f"ADX={adx:.0f}(strong)")
+                    else:
+                        conf += 0.10
+                        reasons.append(f"ADX={adx:.0f}")
+                    if ind["macd_hist"] < 0:
+                        conf += 0.10
+                        reasons.append("MACD-")
+                    return ("SELL", f"TREND_PB: {', '.join(reasons)}", conf)
+            return (None, f"TP_SELL: RSI={rsi:.0f}fora[{self.strat.tp_rsi_sell_min:.0f}-{self.strat.tp_rsi_sell_max:.0f}]", 0.0)
+
+        return (None, f"TP: EMAs cruzadas (EMA50≈EMA200)", 0.0)
+
+    # ── Strategy 2: BREAKOUT CONTINUATION ──────────────────────────────
+
+    def _eval_breakout(self, ind: dict) -> Tuple[Optional[str], str, float]:
+        """
+        Breakout: Preço rompe high/low de 10 velas com EMAs alinhadas.
+        BUY: Price > High_10_prev, EMA20 > EMA50
+        SELL: Price < Low_10_prev, EMA20 < EMA50
+        """
+        price = ind["price"]
+        ema20 = ind["ema20"]
+        ema50_bo = ind["ema50_bo"]
+        close_prev = ind["close_prev"]
+        high_10_prev = ind["high_10_prev"]
+        low_10_prev = ind["low_10_prev"]
+
+        # BUY breakout: preço fechou acima da máxima de 10 velas
+        if price > high_10_prev and ema20 > ema50_bo:
+            conf = 0.0
+            reasons = []
+            conf += 0.35
+            reasons.append(f"Breakout_HIGH({price:.2f}>{high_10_prev:.2f})")
+            conf += 0.25
+            reasons.append(f"EMA20>50")
+            if ind["adx"] > 20:
+                conf += 0.15
+                reasons.append(f"ADX={ind['adx']:.0f}")
+            if ind["macd_hist"] > 0:
+                conf += 0.10
+                reasons.append("MACD+")
+            # Volume surge (se ATR elevado = breakout forte)
+            if ind["atr"] > ind["atr_avg_50"] * 1.2:
+                conf += 0.10
+                reasons.append("ATR_surge")
+            return ("BUY", f"BREAKOUT: {', '.join(reasons)}", conf)
+
+        # SELL breakout: preço fechou abaixo da mínima de 10 velas
+        if price < low_10_prev and ema20 < ema50_bo:
+            conf = 0.0
+            reasons = []
+            conf += 0.35
+            reasons.append(f"Breakout_LOW({price:.2f}<{low_10_prev:.2f})")
+            conf += 0.25
+            reasons.append(f"EMA20<50")
+            if ind["adx"] > 20:
+                conf += 0.15
+                reasons.append(f"ADX={ind['adx']:.0f}")
+            if ind["macd_hist"] < 0:
+                conf += 0.10
+                reasons.append("MACD-")
+            if ind["atr"] > ind["atr_avg_50"] * 1.2:
+                conf += 0.10
+                reasons.append("ATR_surge")
+            return ("SELL", f"BREAKOUT: {', '.join(reasons)}", conf)
+
+        return (None, f"BO: sem breakout (P={price:.2f}, H10={high_10_prev:.2f}, L10={low_10_prev:.2f})", 0.0)
+
+    # ── Strategy 3: MEAN REVERSION (EXTREMOS) ──────────────────────────
+
+    def _eval_mean_reversion(self, ind: dict) -> Tuple[Optional[str], str, float]:
+        """
+        Mean Reversion: Apenas em extremos (RSI + BB).
+        BUY: RSI < 25, Price ≈ BB lower. SELL: RSI > 75, Price ≈ BB upper.
+        BLOQUEADO se ADX > 25 (tendência forte = reversão perigosa).
+        """
+        rsi = ind["rsi"]
+        bb_pos = ind["bb_pos"]
+        adx = ind["adx"]
+
+        if adx > self.strat.mr_adx_max:
+            return (None, f"MR: ADX={adx:.0f}>{self.strat.mr_adx_max}(trend forte)", 0.0)
+
+        # BUY: RSI oversold + BB lower
+        if rsi < self.strat.mr_rsi_buy and bb_pos < self.strat.mr_bb_buy:
+            conf = 0.0
+            reasons = []
+            conf += 0.35
+            reasons.append(f"RSI={rsi:.0f}<{self.strat.mr_rsi_buy:.0f}")
+            conf += 0.30
+            reasons.append(f"BB={bb_pos:.2f}<{self.strat.mr_bb_buy}")
+            if adx < 15:
+                conf += 0.15
+                reasons.append(f"ADX={adx:.0f}(flat)")
+            else:
+                conf += 0.05
+            if ind["macd_hist"] > ind.get("macd_hist_prev", ind["macd_hist"]):
+                conf += 0.10
+                reasons.append("MACD_turning↑")
+            return ("BUY", f"MEAN_REV: {', '.join(reasons)}", conf)
+
+        # SELL: RSI overbought + BB upper
+        if rsi > self.strat.mr_rsi_sell and bb_pos > self.strat.mr_bb_sell:
+            conf = 0.0
+            reasons = []
+            conf += 0.35
+            reasons.append(f"RSI={rsi:.0f}>{self.strat.mr_rsi_sell:.0f}")
+            conf += 0.30
+            reasons.append(f"BB={bb_pos:.2f}>{self.strat.mr_bb_sell}")
+            if adx < 15:
+                conf += 0.15
+                reasons.append(f"ADX={adx:.0f}(flat)")
+            else:
+                conf += 0.05
+            if ind["macd_hist"] < ind.get("macd_hist_prev", ind["macd_hist"]):
+                conf += 0.10
+                reasons.append("MACD_turning↓")
+            return ("SELL", f"MEAN_REV: {', '.join(reasons)}", conf)
+
+        return (None, f"MR: RSI={rsi:.0f} BB={bb_pos:.2f} (não extremo)", 0.0)
+
+    # ── Strategy 4: VOLATILITY EXPANSION ───────────────────────────────
+
+    def _eval_vol_expansion(self, ind: dict) -> Tuple[Optional[str], str, float]:
+        """
+        Volatility Expansion: ATR >> média = movimento forte em curso.
+        Entrar na direção da tendência quando mercado está expandindo.
+        """
+        atr = ind["atr"]
+        atr_avg = ind["atr_avg_50"]
+        ema50 = ind["ema50"]
+        ema200 = ind["ema200"]
+        price = ind["price"]
+
+        if atr_avg <= 0:
+            return (None, "VE: ATR_avg inválido", 0.0)
+
+        atr_ratio = atr / atr_avg
+        if atr_ratio < self.strat.ve_atr_mult:
+            return (None, f"VE: ATR_ratio={atr_ratio:.2f}<{self.strat.ve_atr_mult}", 0.0)
+
+        # Tendência confirmada + expansão
+        if ema50 > ema200 and price > ema50:
+            conf = 0.0
+            reasons = []
+            conf += 0.30
+            reasons.append(f"ATR_exp={atr_ratio:.2f}×")
+            conf += 0.25
+            reasons.append("EMA50>200")
+            conf += 0.20
+            reasons.append("Price>EMA50")
+            if ind["macd_hist"] > 0:
+                conf += 0.10
+                reasons.append("MACD+")
+            if ind["adx"] > self.strat.adx_strong_trend:
+                conf += 0.15
+                reasons.append(f"ADX={ind['adx']:.0f}(strong)")
+            return ("BUY", f"VOL_EXP: {', '.join(reasons)}", conf)
+
+        if ema50 < ema200 and price < ema50:
+            conf = 0.0
+            reasons = []
+            conf += 0.30
+            reasons.append(f"ATR_exp={atr_ratio:.2f}×")
+            conf += 0.25
+            reasons.append("EMA50<200")
+            conf += 0.20
+            reasons.append("Price<EMA50")
+            if ind["macd_hist"] < 0:
+                conf += 0.10
+                reasons.append("MACD-")
+            if ind["adx"] > self.strat.adx_strong_trend:
+                conf += 0.15
+                reasons.append(f"ADX={ind['adx']:.0f}(strong)")
+            return ("SELL", f"VOL_EXP: {', '.join(reasons)}", conf)
+
+        return (None, f"VE: ATR_exp={atr_ratio:.2f}× mas EMAs sem tendência", 0.0)
+
+    # ── Strategy Selector ──────────────────────────────────────────────
+
+    def _select_strategy_by_regime(self, regime: str, ind: dict) -> Tuple[str, Optional[str], str, float]:
+        """
+        Seleciona e executa a melhor estratégia para o regime atual.
+        STRONG_TREND → Trend Pullback
+        HIGH_VOLATILITY (ATR > 1.5× avg) → Breakout → Vol Expansion
+        NORMAL_TREND → Trend Pullback → Breakout
+        SIDEWAYS → Mean Reversion
+        """
+        results = []
+
+        if regime in ("STRONG_TREND", "NORMAL_TREND"):
+            # Tentar Trend Pullback primeiro (principal)
+            direction, reason, conf = self._eval_trend_pullback(ind)
+            if direction:
+                results.append(("VOL_TREND_PULLBACK", direction, reason, conf))
+
+            # Fallback: Breakout
+            direction, reason, conf = self._eval_breakout(ind)
+            if direction:
+                results.append(("VOL_BREAKOUT", direction, reason, conf))
+
+            # Se forte: também tentar Vol Expansion
+            if regime == "STRONG_TREND":
+                direction, reason, conf = self._eval_vol_expansion(ind)
+                if direction:
+                    results.append(("VOL_EXPANSION", direction, reason, conf))
+
+        elif regime == "SIDEWAYS":
+            # Apenas Mean Reversion em SIDEWAYS
+            direction, reason, conf = self._eval_mean_reversion(ind)
+            if direction:
+                results.append(("VOL_MEAN_REVERT", direction, reason, conf))
+
+        else:
+            # HIGH_VOLATILITY (detectado via ATR, não ADX)
+            # Verificar se ATR está expandido
+            atr_ratio = ind["atr"] / ind["atr_avg_50"] if ind["atr_avg_50"] > 0 else 1.0
+            if atr_ratio >= self.strat.ve_atr_mult:
+                direction, reason, conf = self._eval_vol_expansion(ind)
+                if direction:
+                    results.append(("VOL_EXPANSION", direction, reason, conf))
+                direction, reason, conf = self._eval_breakout(ind)
+                if direction:
+                    results.append(("VOL_BREAKOUT", direction, reason, conf))
+            else:
+                # Normal trend fallbacks
+                direction, reason, conf = self._eval_trend_pullback(ind)
+                if direction:
+                    results.append(("VOL_TREND_PULLBACK", direction, reason, conf))
+                direction, reason, conf = self._eval_breakout(ind)
+                if direction:
+                    results.append(("VOL_BREAKOUT", direction, reason, conf))
+
+        if not results:
+            # Coleta detalhes de cada estratégia para log
+            details = []
+            _, tp_r, _ = self._eval_trend_pullback(ind)
+            details.append(tp_r[:40])
+            _, bo_r, _ = self._eval_breakout(ind)
+            details.append(bo_r[:40])
+            _, mr_r, _ = self._eval_mean_reversion(ind)
+            details.append(mr_r[:40])
+            return ("NO_TRADE", None,
+                    f"Vol sem sinal: regime={regime} | {' | '.join(details)}",
+                    0.0)
+
+        # A/B Test: penalizar estratégias com WR < 40%
+        for i, (strat, direction, reason, conf) in enumerate(results):
+            wr = self._get_strategy_win_rate(strat)
+            if wr < 0.40:
+                total = self._strategy_stats[strat]["wins"] + self._strategy_stats[strat]["losses"]
+                if total >= 10:  # só penalizar com dados suficientes
+                    results[i] = (strat, direction, reason, conf * 0.7)
+
+        # Escolher a de maior confiança
+        best = max(results, key=lambda x: x[3])
+        return best
+
+    # ── Filtros de perda ───────────────────────────────────────────────
+
+    def _check_loss_filters(self, df: pd.DataFrame, ind: dict) -> Optional[str]:
+        """
+        Filtros para reduzir losses:
+        1. ATR mínimo (mercado morto)
+        2. Movimento esticado (5 velas > 3×ATR)
+        3. Spread alto (via ATR)
+        """
+        atr = ind["atr"]
+        atr_avg = ind["atr_avg_50"]
+
+        # Filtro 1: ATR muito baixo
+        if atr_avg > 0 and atr < atr_avg * 0.6:
+            return f"ATR_baixo: {atr:.2f} < avg×0.6={atr_avg * 0.6:.2f}"
+
+        # Filtro 2: Movimento esticado
+        if _is_move_exhausted(df, atr, lookback=5, mult=3.0):
+            return "Movimento_esticado: 5v > 3×ATR"
+
+        return None
+
+    # ── Interface pública (mesma assinatura da versão anterior) ────────
 
     def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
         """
-        Avalia um símbolo Volatility.
+        Avalia um símbolo Volatility usando Multi-Strategy Selection (V7).
         Retorna: (strategy_name, direction, reason, confidence)
-
-        v4: Regime ADX + threshold dinâmico + bloqueio LOW_ACTIVITY.
         """
-        if len(df) < 60:
-            return ("NO_TRADE", None, "Dados insuficientes para Volatility", 0.0)
+        if len(df) < 210:  # Precisa de 200+ barras para EMA200
+            return ("NO_TRADE", None, f"Dados insuficientes ({len(df)}<210 barras)", 0.0)
 
-        # ── Regime de mercado (v4) ──
+        # Regime de mercado
         regime = _detect_market_regime(
             df, self.strat.adx_period, 14,
             self.strat.adx_sideways, self.strat.adx_strong_trend
@@ -1317,158 +1773,58 @@ class VolatilityEngine:
         if regime == "LOW_ACTIVITY":
             return ("NO_TRADE", None, f"Vol regime={regime} — mercado inativo", 0.0)
 
-        # Threshold dinâmico por regime (v5: reduzido para mais trades)
-        base_threshold = 0.30
-        min_conf = _get_dynamic_confidence_threshold("volatility", regime, base_threshold)
+        # Calcular todos os indicadores
+        ind = self._compute_indicators(df)
 
-        ind = _compute_base_indicators(df, self.strat.ema_spans, self.strat.rsi_period)
+        # Filtros de perda
+        filter_block = self._check_loss_filters(df, ind)
+        if filter_block:
+            return ("NO_TRADE", None, f"Vol FILTRO: {filter_block}", 0.0)
 
-        ema_fast = ind[f"ema{self.strat.ema_spans[0]}"]
-        ema_mid = ind[f"ema{self.strat.ema_spans[1]}"]
-        ema_slow = ind[f"ema{self.strat.ema_spans[2]}"]
-        rsi = ind["rsi"]
-        macd_hist = ind["macd_hist"]
-        macd_prev = ind["macd_hist_prev"]
-        bb_pos = ind["bb_position"]
-        price = ind["price"]
+        # Selecionar e executar melhor estratégia para o regime
+        strategy, direction, reason, confidence = self._select_strategy_by_regime(regime, ind)
 
-        mr_weight = self.strat.mean_reversion_weight
-        mom_weight = self.strat.momentum_weight
+        # Threshold mínimo de confiança
+        min_conf = 0.40
+        if confidence < min_conf and strategy != "NO_TRADE":
+            return ("NO_TRADE", None,
+                    f"Vol conf_baixa: {strategy} {direction} conf={confidence:.2f}<{min_conf} | {reason}",
+                    confidence)
 
-        # ── Score Mean-Reversion ────────────────────────────────────────
-        mr_buy_score = 0.0
-        mr_sell_score = 0.0
-
-        # BLOQUEIO: RSI EXTREMO = momentum forte, NÃO é reversão
-        # Vol indices com RSI < 15 ou > 85 = tendência violenta, mean reversion é suicídio
-        rsi_extreme = rsi < 15 or rsi > 85
-
-        if not rsi_extreme:
-            # RSI moderadamente oversold/overbought
-            if rsi < self.strat.rsi_oversold:
-                mr_buy_score += 0.50
-            elif rsi < 35:
-                mr_buy_score += 0.25
-
-            if rsi > self.strat.rsi_overbought:
-                mr_sell_score += 0.50
-            elif rsi > 65:
-                mr_sell_score += 0.25
-
-            # Bollinger Bands
-            if bb_pos < 0.10:
-                mr_buy_score += 0.50
-            elif bb_pos < 0.25:
-                mr_buy_score += 0.25
-
-            if bb_pos > 0.90:
-                mr_sell_score += 0.50
-            elif bb_pos > 0.75:
-                mr_sell_score += 0.25
-
-        # ── Score Momentum ──────────────────────────────────────────────
-        mom_buy_score = 0.0
-        mom_sell_score = 0.0
-
-        # EMA alignment
-        if ema_fast > ema_mid > ema_slow:
-            mom_buy_score += 0.40
-        elif ema_fast > ema_mid:
-            mom_buy_score += 0.20
-
-        if ema_fast < ema_mid < ema_slow:
-            mom_sell_score += 0.40
-        elif ema_fast < ema_mid:
-            mom_sell_score += 0.20
-
-        # MACD confirmação
-        if macd_hist > 0 and macd_hist > macd_prev:
-            mom_buy_score += 0.35
-        elif macd_hist > 0:
-            mom_buy_score += 0.15
-
-        if macd_hist < 0 and macd_hist < macd_prev:
-            mom_sell_score += 0.35
-        elif macd_hist < 0:
-            mom_sell_score += 0.15
-
-        # EMA crossover recente
-        ema_fast_prev = ind[f"ema{self.strat.ema_spans[0]}_prev"]
-        ema_mid_prev = ind[f"ema{self.strat.ema_spans[1]}_prev"]
-        if ema_fast > ema_mid and ema_fast_prev <= ema_mid_prev:
-            mom_buy_score += 0.25  # crossover bullish
-        if ema_fast < ema_mid and ema_fast_prev >= ema_mid_prev:
-            mom_sell_score += 0.25  # crossover bearish
-
-        # ── Score Combinado ─────────────────────────────────────────────
-        buy_score = (mr_buy_score * mr_weight) + (mom_buy_score * mom_weight)
-        sell_score = (mr_sell_score * mr_weight) + (mom_sell_score * mom_weight)
-
-        # Detectar EMA regime para log (complementa ADX regime)
-        if ema_fast > ema_mid > ema_slow:
-            ema_regime = "TREND_UP"
-        elif ema_fast < ema_mid < ema_slow:
-            ema_regime = "TREND_DOWN"
-        else:
-            ema_regime = "RANGE"
-
-        # ── FILTRO DE CONFLITO: Mean-Reversion CONTRA tendência forte ──
-        if ema_regime == "TREND_DOWN" and mr_buy_score > 0 and mom_sell_score > mom_buy_score:
-            mr_buy_score = 0.0
-            buy_score = mom_buy_score * mom_weight
-        if ema_regime == "TREND_UP" and mr_sell_score > 0 and mom_buy_score > mom_sell_score:
-            mr_sell_score = 0.0
-            sell_score = mom_sell_score * mom_weight
-
-        # Determinar estratégia dominante (v4: threshold dinâmico)
-        if buy_score >= min_conf and buy_score > sell_score + 0.05:
-            if mr_buy_score > mom_buy_score:
-                strategy = "VOL_MEAN_REVERT"
-            else:
-                strategy = "VOL_MOMENTUM"
-            reason = (
-                f"VOL {strategy}: MR={mr_buy_score:.2f}×{mr_weight}, "
-                f"MOM={mom_buy_score:.2f}×{mom_weight}, RSI={rsi:.0f}, BB={bb_pos:.2f}"
-                f" [regime={regime},thr={min_conf:.2f}]"
-            )
-            if rsi_extreme:
-                reason += f" [RSI_extreme={rsi:.0f}→MR_blocked]"
-            return (strategy, "BUY", reason, buy_score)
-
-        if sell_score >= min_conf and sell_score > buy_score + 0.05:
-            if mr_sell_score > mom_sell_score:
-                strategy = "VOL_MEAN_REVERT"
-            else:
-                strategy = "VOL_MOMENTUM"
-            reason = (
-                f"VOL {strategy}: MR={mr_sell_score:.2f}×{mr_weight}, "
-                f"MOM={mom_sell_score:.2f}×{mom_weight}, RSI={rsi:.0f}, BB={bb_pos:.2f}"
-                f" [regime={regime},thr={min_conf:.2f}]"
-            )
-            if rsi_extreme:
-                reason += f" [RSI_extreme={rsi:.0f}→MR_blocked]"
-            return (strategy, "SELL", reason, sell_score)
-
-        extra = ""
-        if rsi_extreme:
-            extra = f" [RSI_extreme={rsi:.0f}→MR_blocked]"
-        return ("NO_TRADE", None,
-                f"Vol sem confluência: BUY={buy_score:.2f} SELL={sell_score:.2f} RSI={rsi:.0f} regime={regime}{extra}", 0.0)
+        return (strategy, direction, reason, confidence)
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
-                        df: pd.DataFrame = None) -> Tuple[float, float]:
-        """SL/TP para Volatility com TP dinâmico por regime (v4)."""
-        sl_dist = atr * self.strat.atr_sl_multiplier
+                        df: pd.DataFrame = None, strategy: str = "") -> Tuple[float, float]:
+        """SL/TP per-strategy (V7)."""
+        # SL/TP por estratégia
+        if strategy == "VOL_TREND_PULLBACK":
+            sl_dist = atr * self.strat.tp_sl_atr
+            tp_dist = atr * self.strat.tp_tp_atr
+        elif strategy == "VOL_BREAKOUT":
+            sl_dist = atr * self.strat.bo_sl_atr
+            tp_dist = atr * self.strat.bo_tp_atr
+        elif strategy == "VOL_MEAN_REVERT":
+            sl_dist = atr * self.strat.mr_sl_atr
+            tp_dist = atr * self.strat.mr_tp_atr
+        elif strategy == "VOL_EXPANSION":
+            sl_dist = atr * self.strat.ve_sl_atr
+            tp_dist = atr * self.strat.ve_tp_atr
+        else:
+            # Fallback
+            sl_dist = atr * self.strat.atr_sl_multiplier
+            tp_dist = atr * self.strat.atr_tp_multiplier
 
         # TP dinâmico por regime
-        regime = "NORMAL_TREND"
         if df is not None and len(df) >= 60:
             regime = _detect_market_regime(
                 df, self.strat.adx_period, 14,
                 self.strat.adx_sideways, self.strat.adx_strong_trend
             )
-        tp_mult = _get_dynamic_tp_multiplier(regime, self.strat.atr_tp_multiplier)
-        tp_dist = atr * tp_mult
+            tp_mult = _get_dynamic_tp_multiplier(regime, 1.0)  # 1.0 = sem base, já aplicado acima
+            if regime == "STRONG_TREND":
+                tp_dist *= 1.15  # +15% em trend forte
+            elif regime == "SIDEWAYS":
+                tp_dist *= 0.80  # -20% em lateral
 
         if direction == "BUY":
             return (price - sl_dist, price + tp_dist)
@@ -1987,7 +2343,7 @@ class AutomaticSyntheticsEngine:
             sl, tp = self.boom_crash.calculate_sl_tp(direction, price, atr, df, symbol)
             sl_dist = self.boom_crash.sl_dist_for_lot(atr)
         else:
-            sl, tp = self.volatility.calculate_sl_tp(direction, price, atr, df)
+            sl, tp = self.volatility.calculate_sl_tp(direction, price, atr, df, strategy=strategy)
             sl_dist = abs(price - sl)
 
         # v4: Regime + spike risk para lot sizing adaptativo

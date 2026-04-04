@@ -335,22 +335,55 @@ class BoomCrashStrategyConfig:
 
 @dataclass(frozen=True)
 class VolatilityStrategyConfig:
-    """Estratégia específica para Volatility indices."""
+    """Estratégia multi-strategy para Volatility indices (V7)."""
+    # ── EMAs ──
     ema_spans: List[int] = field(default_factory=lambda: [8, 21, 55])
-    rsi_period: int = 7
+    rsi_period: int = 14                          # V7: era 7, agora 14 padrão
     rsi_oversold: float = 25.0
     rsi_overbought: float = 75.0
     bb_period: int = 20
     bb_std: int = 2
-    mean_reversion_weight: float = 0.4        # reduzido: Vol trenda forte, MR é perigoso
-    momentum_weight: float = 0.6              # favorece trend-following
-    atr_sl_multiplier: float = 1.0            # apertado: 1.0× ATR (era 1.5)
-    atr_tp_multiplier: float = 2.0            # TP = ATR × 2.0 (era 2.5)
+    # Pesos legados (usado como fallback)
+    mean_reversion_weight: float = 0.4
+    momentum_weight: float = 0.6
+    # SL/TP base
+    atr_sl_multiplier: float = 1.5                # V7: era 1.0, agora ATR×1.5 (padrão da Trend Pullback)
+    atr_tp_multiplier: float = 2.5                # V7: era 2.0, agora ATR×2.5 (Trend Pullback)
     trailing_aggressive: bool = True
-    # ADX regime detector (reutiliza mesmos thresholds)
+    # ADX regime detector
     adx_period: int = 14
     adx_sideways: float = 18.0
     adx_strong_trend: float = 30.0
+    # ── Strategy 1: Trend Pullback (PRINCIPAL) ──
+    tp_ema_fast: int = 50
+    tp_ema_slow: int = 200
+    tp_rsi_buy_min: float = 45.0
+    tp_rsi_buy_max: float = 65.0
+    tp_rsi_sell_min: float = 35.0
+    tp_rsi_sell_max: float = 55.0
+    tp_adx_min: float = 20.0
+    tp_ema_touch_atr_mult: float = 1.0            # Price dentro de 1×ATR da EMA50
+    tp_sl_atr: float = 1.5
+    tp_tp_atr: float = 2.5
+    # ── Strategy 2: Breakout Continuation ──
+    bo_ema_fast: int = 20
+    bo_ema_slow: int = 50
+    bo_lookback: int = 10                          # Máxima/mínima de 10 velas
+    bo_sl_atr: float = 1.2
+    bo_tp_atr: float = 2.0
+    # ── Strategy 3: Mean Reversion (extremos) ──
+    mr_rsi_buy: float = 25.0
+    mr_rsi_sell: float = 75.0
+    mr_bb_buy: float = 0.10                        # BB position < 10%
+    mr_bb_sell: float = 0.90                        # BB position > 90%
+    mr_adx_max: float = 25.0                        # Bloquear se ADX > 25
+    mr_sl_atr: float = 1.0
+    mr_tp_atr: float = 1.5
+    # ── Strategy 4: Volatility Expansion ──
+    ve_atr_mult: float = 1.5                        # ATR atual > média × 1.5
+    ve_sl_atr: float = 1.5
+    ve_tp_atr: float = 3.0                          # Movimentos fortes → TP maior
+
 
 
 @dataclass(frozen=True)
