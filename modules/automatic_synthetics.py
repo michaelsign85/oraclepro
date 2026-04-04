@@ -1651,8 +1651,9 @@ class AutomaticSyntheticsEngine:
             # Boom/Crash: 1.0 lote por $10K de saldo
             hard_max = max(0.20, (balance / 10000.0) * 1.0)
         elif category == "volatility":
-            # Volatility: 0.25 lote por $10K — Vol 75 com 0.38 causava -$66/trade
-            hard_max = max(0.10, (balance / 10000.0) * 0.25)
+            # V6: Relaxado (era 0.25) — $5 cap no lot sizing + SL tightening controlam risco real
+            # Vol 100 exige sym_min=1.00, com 0.25 bloqueava para saldos < $40K
+            hard_max = max(1.0, (balance / 10000.0) * 1.5)
         else:
             hard_max = max(0.10, (balance / 10000.0) * 0.30)
 
