@@ -599,10 +599,10 @@ class _AntiSpikeEngine:
         # Crash drifta UP → RSI sobe durante drift. Seguro BUY = RSI BAIXO (drift fresco pós-spike)
         # RSI no meio/extremo do drift = spike iminente, NÃO entrar
         if stype == "boom":
-            rsi_safe_min, rsi_safe_max = 30.0, 60.0     # V7.7: SELL zone: relaxed [35-55]→[30-60]
+            rsi_safe_min, rsi_safe_max = 15.0, 55.0     # V7.8: restaurado V7.3 (drift profundo RSI=15-30 é válido)
             rsi_danger_low, rsi_danger_high = 8.0, 70.0  # <8 = extremo, >70 = pós-spike UP
         else:  # crash
-            rsi_safe_min, rsi_safe_max = 40.0, 80.0      # V7.7: BUY zone: relaxed [45-65]→[40-80] (Crash RSI fica 70-85 no drift)
+            rsi_safe_min, rsi_safe_max = 45.0, 85.0      # V7.8: restaurado V7.3 (drift maduro RSI=80-85 é normal)
             rsi_danger_low, rsi_danger_high = 30.0, 92.0  # <30 = pós-spike DOWN, >92 = extremo
 
         # ── Spike distance ──
@@ -970,14 +970,11 @@ class _DriftRidingEngine:
             if ema_fast > ema_mid > ema_slow:
                 confidence -= 0.25
                 reasons.append("EMAs↑CONTRA⚠️")
-            # V7.7: RSI zona segura para SELL relaxed [35-55]→[30-60]
-            if 30 < rsi < 60:
+            # V7.8: RSI zona segura para SELL restaurado V7.3 [15-55]
+            if 15 < rsi < 55:
                 confidence += 0.20
                 reasons.append(f"RSI={rsi:.0f}ok")
-            elif rsi < 30:
-                confidence -= 0.15
-                reasons.append(f"RSI={rsi:.0f}baixo⚠️spike_perto")
-            elif rsi > 70:
+            elif rsi > 65:
                 confidence -= 0.10
                 reasons.append(f"RSI={rsi:.0f}alto⚠️")
             # Pós-spike (melhor momento)
@@ -1022,13 +1019,10 @@ class _DriftRidingEngine:
             if ema_fast < ema_mid < ema_slow:
                 confidence -= 0.25
                 reasons.append("EMAs↓CONTRA⚠️")
-            # V7.7: RSI zona segura para BUY relaxed [45-65]→[40-80] (Crash drift RSI=70-85)
-            if 40 < rsi < 80:
+            # V7.8: RSI zona segura para BUY restaurado V7.3 [45-85]
+            if 45 < rsi < 85:
                 confidence += 0.20
                 reasons.append(f"RSI={rsi:.0f}ok")
-            elif rsi > 80:
-                confidence -= 0.15
-                reasons.append(f"RSI={rsi:.0f}alto⚠️spike_perto")
             elif rsi < 30:
                 confidence -= 0.10
                 reasons.append(f"RSI={rsi:.0f}baixo⚠️")
@@ -1132,16 +1126,8 @@ class _DriftRidingEngine:
         if regime in ("LOW_ACTIVITY", "SIDEWAYS"):
             return ("NO_TRADE", None, f"SC_regime={regime}", 0.0)
 
-        # ── REQUISITO 3 (V7.3): RSI deve estar em zona extrema ──
-        # Boom: RSI < 35 (drift esticou preço para baixo, spike UP provável)
-        # Crash: RSI > 65 (drift esticou preço para cima, spike DOWN provável)
-        # Sem isso, SpikeCatcher re-entra após spike quando RSI já normalizou
-        if stype == "boom" and rsi > 35:
-            return ("NO_TRADE", None,
-                    f"SC_RSI_alto: RSI={rsi:.0f}>35 (Boom precisa RSI<35 para spike)", 0.0)
-        if stype == "crash" and rsi < 65:
-            return ("NO_TRADE", None,
-                    f"SC_RSI_baixo: RSI={rsi:.0f}<65 (Crash precisa RSI>65 para spike)", 0.0)
+        # V7.8: Removido REQUISITO 3 (V7.3b) — filtro RSI obrigatório era muito restritivo
+        # SpikeCatcher já tem spike_risk + scoring suficiente para filtrar
 
         # ── SCORING: Mede o quanto o drift está esticado ──
         confidence = 0.0
