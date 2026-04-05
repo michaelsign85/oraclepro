@@ -158,11 +158,6 @@ def _compute_stochastic(df: pd.DataFrame, k_period: int = 5,
     return (k_val, d_val)
 
 
-    k_val = k_smooth.iloc[-1] if not pd.isna(k_smooth.iloc[-1]) else 50.0
-    d_val = d_line.iloc[-1] if not pd.isna(d_line.iloc[-1]) else 50.0
-    return (k_val, d_val)
-
-
 # ═══════════════════════ Helpers Avançados (v4) ═════════════════════════════
 
 def _is_spike_candle(candle, atr: float, mult: float = 3.0) -> bool:
@@ -359,6 +354,169 @@ def _compute_spike_risk(candles_since_spike: int, expected_interval: int) -> flo
     if expected_interval <= 0:
         return 0.0
     return candles_since_spike / expected_interval
+
+
+# ═══════════════════════ V7.16: Spike Catch Enhancements ═════════════════════
+
+def _detect_rsi_divergence(df: pd.DataFrame, rsi_period: int = 7,
+                           lookback: int = 20, stype: str = "boom") -> Tuple[bool, float]:
+    """
+    V7.16: Detecta divergência RSI/preço — indicador-chave para spike iminente.
+    Divide últimos N candles em 2 segmentos e compara extremos.
+    Boom (drift DOWN): Preço faz lower low, RSI faz higher low → divergência bullish
+    Crash (drift UP): Preço faz higher high, RSI faz lower high → divergência bearish
+    Retorna (has_divergence, strength 0.0-1.0)
+    """
+    if len(df) < lookback + rsi_period:
+        return (False, 0.0)
+
+    close = df["close"]
+    delta = close.diff()
+    gain = delta.where(delta > 0, 0.0).rolling(rsi_period).mean()
+    loss = (-delta.where(delta < 0, 0.0)).rolling(rsi_period).mean()
+    rs = gain / loss.replace(0, np.nan)
+    rsi_series = 100 - (100 / (1 + rs))
+
+    half = lookback // 2
+    seg1_close = close.iloc[-lookback:-half]
+    seg2_close = close.iloc[-half:]
+    seg1_rsi = rsi_series.iloc[-lookback:-half]
+    seg2_rsi = rsi_series.iloc[-half:]
+
+    if seg1_rsi.isna().all() or seg2_rsi.isna().all():
+        return (False, 0.0)
+
+    if stype == "boom":
+        # Boom drift DOWN → preço faz lower lows, RSI faz higher lows = exaustão
+        price1_low = seg1_close.min()
+        price2_low = seg2_close.min()
+        rsi1_low = seg1_rsi.min()
+        rsi2_low = seg2_rsi.min()
+        if pd.isna(rsi1_low) or pd.isna(rsi2_low):
+            return (False, 0.0)
+        if price2_low < price1_low and rsi2_low > rsi1_low:
+            strength = (rsi2_low - rsi1_low) / 50.0  # 10pt RSI diff = 0.2 strength
+            return (True, min(max(strength, 0.1), 1.0))
+
+    elif stype == "crash":
+        # Crash drift UP → preço faz higher highs, RSI faz lower highs = exaustão
+        price1_high = seg1_close.max()
+        price2_high = seg2_close.max()
+        rsi1_high = seg1_rsi.max()
+        rsi2_high = seg2_rsi.max()
+        if pd.isna(rsi1_high) or pd.isna(rsi2_high):
+            return (False, 0.0)
+        if price2_high > price1_high and rsi2_high < rsi1_high:
+            strength = (rsi1_high - rsi2_high) / 50.0
+            return (True, min(max(strength, 0.1), 1.0))
+
+    return (False, 0.0)
+
+
+def _detect_reversal_candle(df: pd.DataFrame, atr: float,
+                            stype: str) -> Tuple[bool, str]:
+    """
+    V7.16: Detecta padrões de vela reversal na última vela.
+    Pin Bar, Engolfo (Engulfing), Doji Libélula/Lápide.
+    """
+    if len(df) < 3 or atr <= 0:
+        return (False, "")
+
+    c = df.iloc[-1]
+    p = df.iloc[-2]
+    body = abs(c["close"] - c["open"])
+    full_range = c["high"] - c["low"]
+
+    if full_range < atr * 0.1:
+        return (False, "")
+
+    upper_wick = c["high"] - max(c["close"], c["open"])
+    lower_wick = min(c["close"], c["open"]) - c["low"]
+    p_body = abs(p["close"] - p["open"])
+
+    if stype == "boom":
+        # Padrões BULLISH: drift DOWN → esperamos reversão UP (spike)
+        # Pin Bar Bullish: pavio inferior longo, corpo pequeno no topo
+        if lower_wick > body * 2 and lower_wick > full_range * 0.6:
+            return (True, "PinBar↑")
+        # Engolfo Bullish: vela verde engole vermelha anterior
+        if (c["close"] > c["open"] and p["close"] < p["open"]
+                and body > p_body and c["close"] > p["open"]
+                and c["open"] <= p["close"]):
+            return (True, "Engolfo↑")
+        # Dragonfly Doji: corpo minúsculo no topo, pavio inferior gigante
+        if body < full_range * 0.1 and lower_wick > full_range * 0.7:
+            return (True, "Dragonfly")
+
+    elif stype == "crash":
+        # Padrões BEARISH: drift UP → esperamos reversão DOWN (spike)
+        # Pin Bar Bearish: pavio superior longo, corpo pequeno embaixo
+        if upper_wick > body * 2 and upper_wick > full_range * 0.6:
+            return (True, "PinBar↓")
+        # Engolfo Bearish: vela vermelha engole verde anterior
+        if (c["close"] < c["open"] and p["close"] > p["open"]
+                and body > p_body and c["open"] > p["close"]
+                and c["close"] <= p["open"]):
+            return (True, "Engolfo↓")
+        # Gravestone Doji: corpo minúsculo embaixo, pavio superior gigante
+        if body < full_range * 0.1 and upper_wick > full_range * 0.7:
+            return (True, "Gravestone")
+
+    return (False, "")
+
+
+def _detect_bb_squeeze(df: pd.DataFrame, period: int = 20,
+                       std_mult: float = 2.0) -> Tuple[bool, float]:
+    """
+    V7.16: Detecta Bollinger Band Squeeze — bandas comprimindo indica spike próximo.
+    Retorna (is_squeezing, squeeze_ratio) onde ratio < 0.80 = squeeze ativo.
+    """
+    close = df["close"]
+    std = close.rolling(period).std()
+    bb_width = 2 * std_mult * std
+
+    if len(bb_width.dropna()) < period:
+        return (False, 1.0)
+
+    current_width = bb_width.iloc[-1]
+    avg_width = bb_width.iloc[-period:].mean()
+
+    if pd.isna(current_width) or pd.isna(avg_width) or avg_width <= 0:
+        return (False, 1.0)
+
+    ratio = current_width / avg_width
+    return (ratio < 0.80, ratio)
+
+
+def _compute_stochastic_extended(df: pd.DataFrame, k_period: int = 5,
+                                 d_period: int = 3) -> Tuple[float, float, float, float]:
+    """
+    V7.16: Stochastic com valores atuais + anteriores para detecção de crossover.
+    Retorna (k_val, d_val, k_prev, d_prev).
+    """
+    if len(df) < k_period + d_period + 1:
+        return (50.0, 50.0, 50.0, 50.0)
+
+    close = df["close"]
+    lowest = df["low"].rolling(k_period).min()
+    highest = df["high"].rolling(k_period).max()
+    range_hl = highest - lowest
+    k_raw = ((close - lowest) / range_hl.replace(0, np.nan)) * 100
+    k_smooth = k_raw.rolling(d_period).mean()
+    d_line = k_smooth.rolling(d_period).mean()
+
+    k_val = k_smooth.iloc[-1] if not pd.isna(k_smooth.iloc[-1]) else 50.0
+    d_val = d_line.iloc[-1] if not pd.isna(d_line.iloc[-1]) else 50.0
+    k_prev = k_smooth.iloc[-2] if len(k_smooth) > 1 and not pd.isna(k_smooth.iloc[-2]) else 50.0
+    d_prev = d_line.iloc[-2] if len(d_line) > 1 and not pd.isna(d_line.iloc[-2]) else 50.0
+    return (k_val, d_val, k_prev, d_prev)
+
+
+def _is_european_session() -> bool:
+    """V7.16: Sessão europeia (07:00-13:00 UTC) — pico de atividade de spikes."""
+    from datetime import timezone
+    now = datetime.now(timezone.utc)
+    return 7 <= now.hour <= 13
 
 
 def _get_dynamic_tp_multiplier(regime: str, base_mult: float) -> float:
@@ -1084,14 +1242,15 @@ class _DriftRidingEngine:
 
     def evaluate_spike_catch(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
         """
-        SPIKE CATCHER: Inverte a direção do DriftRiding quando spike está overdue.
+        V7.16: SPIKE CATCHER melhorado com confluência multi-sinal.
 
-        Lógica: Se o drift está esticado (DriftRiding daria confiança alta)
-        E o spike está atrasado (spike_risk > threshold), então o spike está
-        prestes a acontecer → entrar CONTRA o drift para lucrar com o spike.
-
-        Boom (drift=DOWN, spike=UP): DriftRiding diria SELL → SpikeCatcher faz BUY
-        Crash (drift=UP, spike=DOWN): DriftRiding diria BUY → SpikeCatcher faz SELL
+        Melhorias baseadas nas melhores estratégias documentadas pela comunidade:
+        1. RSI Divergência — preço faz novo extremo, RSI não confirma (FORTE)
+        2. Stochastic Crossover — K cruzando D em zona extrema (não apenas zona)
+        3. Padrões de vela reversal — Pin Bar, Engolfo, Doji
+        4. Bollinger Band Squeeze — bandas comprimindo = spike próximo
+        5. Sessão europeia — horário de pico de spikes (07-13 UTC)
+        6. EMA50 distance como sinal positivo (preço afastado = drift esticado)
         """
         if not self.strat.spike_catch_enabled:
             return ("NO_TRADE", None, "SpikeCatch desativado", 0.0)
@@ -1114,7 +1273,8 @@ class _DriftRidingEngine:
         if atr <= 0 or pd.isna(atr):
             return ("NO_TRADE", None, "ATR inválido", 0.0)
 
-        stoch_k, stoch_d = _compute_stochastic(df, 5, 3)
+        # V7.16: Stochastic estendido com crossover detection
+        stoch_k, stoch_d, stoch_k_prev, stoch_d_prev = _compute_stochastic_extended(df, 5, 3)
         spike_found, candles_since = self._detect_recent_spike(df, atr, stype, symbol)
 
         # ── REQUISITO 1: Spike deve estar OVERDUE ──
@@ -1136,99 +1296,170 @@ class _DriftRidingEngine:
         if regime in ("LOW_ACTIVITY", "SIDEWAYS"):
             return ("NO_TRADE", None, f"SC_regime={regime}", 0.0)
 
-        # V7.8: Removido REQUISITO 3 (V7.3b) — filtro RSI obrigatório era muito restritivo
-        # SpikeCatcher já tem spike_risk + scoring suficiente para filtrar
+        # V7.16: Novos sinais
+        has_divergence, div_strength = _detect_rsi_divergence(df, self._RSI_PERIOD, 20, stype)
+        has_reversal_candle, candle_pattern = _detect_reversal_candle(df, atr, stype)
+        is_squeezing, squeeze_ratio = _detect_bb_squeeze(df)
+        is_euro_session = _is_european_session()
 
-        # ── SCORING: Mede o quanto o drift está esticado ──
+        # EMA50 distance (usa EMA34 que é nosso slow span como proxy de EMA50)
+        ema_distance_atr = abs(ind["price"] - ema_slow) / atr if atr > 0 else 0
+
+        # ── SCORING: Confluência multi-sinal ──
         confidence = 0.0
         reasons = []
 
         if stype == "boom":
-            # Drift é DOWN → spike será UP → SpikeCatcher faz BUY
             catch_direction = "BUY"
 
-            # EMAs descendentes = drift DOWN forte = spike UP iminente
+            # ── SINAL 1: EMAs descendentes (drift DOWN forte) ──
             if ema_fast < ema_mid < ema_slow:
-                confidence += 0.25
+                confidence += 0.20
                 reasons.append("EMAs↓esticado")
             elif ema_fast < ema_mid:
-                confidence += 0.15
+                confidence += 0.10
                 reasons.append("EMA5<13")
 
-            # RSI baixo = drift forçou preço para baixo = rebote provável
-            if rsi < 20:
+            # ── SINAL 2: RSI em zona extrema (com 3 níveis por info do usuário) ──
+            if rsi <= 12:
+                confidence += 0.30
+                reasons.append(f"RSI={rsi:.0f}EXTREMO↓")
+            elif rsi < 20:
                 confidence += 0.25
                 reasons.append(f"RSI={rsi:.0f}extremo↓")
-            elif rsi < 35:
+            elif rsi < 30:
                 confidence += 0.15
                 reasons.append(f"RSI={rsi:.0f}baixo")
             elif rsi > 55:
                 confidence -= 0.10
                 reasons.append(f"RSI={rsi:.0f}alto(drift fraco)")
 
-            # MACD negativo forte = momentum esgotando
+            # ── SINAL 3: RSI DIVERGÊNCIA (NOVO V7.16 - o mais poderoso) ──
+            if has_divergence:
+                confidence += 0.30
+                reasons.append(f"DIV_RSI↑(str={div_strength:.2f})")
+
+            # ── SINAL 4: Stochastic com CROSSOVER (MELHORADO V7.16) ──
+            stoch_cross_up = stoch_k_prev < stoch_d_prev and stoch_k > stoch_d
+            if stoch_k < 20 and stoch_cross_up:
+                # Crossover bullish em zona oversold = sinal forte
+                confidence += 0.25
+                reasons.append(f"Stoch={stoch_k:.0f}×D↑(cross)")
+            elif stoch_k < 20:
+                confidence += 0.10
+                reasons.append(f"Stoch={stoch_k:.0f}oversold")
+            elif stoch_cross_up and stoch_k < 40:
+                confidence += 0.15
+                reasons.append(f"Stoch={stoch_k:.0f}×D↑")
+
+            # ── SINAL 5: MACD esgotando ──
             if macd_hist < 0:
                 confidence += 0.10
                 reasons.append("MACD↓(esgotando)")
 
-            # BB na parte baixa = preço comprimido
-            if bb_pos < 0.30:
+            # ── SINAL 6: BB Squeeze (NOVO V7.16) ──
+            if is_squeezing:
                 confidence += 0.10
-                reasons.append(f"BB={bb_pos:.2f}↓")
+                reasons.append(f"BB_squeeze({squeeze_ratio:.2f})")
+            elif bb_pos < 0.20:
+                confidence += 0.10
+                reasons.append(f"BB={bb_pos:.2f}↓extremo")
 
-            # Stochastic oversold = pronto para reverter
-            if stoch_k < 20:
+            # ── SINAL 7: Padrão de vela reversal (NOVO V7.16) ──
+            if has_reversal_candle:
                 confidence += 0.15
-                reasons.append(f"Stoch={stoch_k:.0f}oversold")
+                reasons.append(f"Vela:{candle_pattern}")
+
+            # ── SINAL 8: EMA distance positiva (NOVO V7.16) ──
+            if ema_distance_atr >= 5.0:
+                confidence += 0.10
+                reasons.append(f"EMA_dist={ema_distance_atr:.1f}ATR(esticado)")
 
         elif stype == "crash":
-            # Drift é UP → spike será DOWN → SpikeCatcher faz SELL
             catch_direction = "SELL"
 
-            # EMAs ascendentes = drift UP forte = spike DOWN iminente
+            # ── SINAL 1: EMAs ascendentes (drift UP forte) ──
             if ema_fast > ema_mid > ema_slow:
-                confidence += 0.25
+                confidence += 0.20
                 reasons.append("EMAs↑esticado")
             elif ema_fast > ema_mid:
-                confidence += 0.15
+                confidence += 0.10
                 reasons.append("EMA5>13")
 
-            # RSI alto = drift forçou preço para cima = crash provável
-            if rsi > 80:
+            # ── SINAL 2: RSI em zona extrema (3 níveis: 70, 85, 95) ──
+            if rsi >= 95:
+                confidence += 0.30
+                reasons.append(f"RSI={rsi:.0f}EXTREMO↑")
+            elif rsi > 85:
                 confidence += 0.25
                 reasons.append(f"RSI={rsi:.0f}extremo↑")
-            elif rsi > 65:
+            elif rsi > 70:
                 confidence += 0.15
                 reasons.append(f"RSI={rsi:.0f}alto")
             elif rsi < 45:
                 confidence -= 0.10
                 reasons.append(f"RSI={rsi:.0f}baixo(drift fraco)")
 
-            # MACD positivo forte = momentum esgotando no topo
+            # ── SINAL 3: RSI DIVERGÊNCIA (NOVO V7.16) ──
+            if has_divergence:
+                confidence += 0.30
+                reasons.append(f"DIV_RSI↓(str={div_strength:.2f})")
+
+            # ── SINAL 4: Stochastic com CROSSOVER (MELHORADO V7.16) ──
+            stoch_cross_down = stoch_k_prev > stoch_d_prev and stoch_k < stoch_d
+            if stoch_k > 80 and stoch_cross_down:
+                confidence += 0.25
+                reasons.append(f"Stoch={stoch_k:.0f}×D↓(cross)")
+            elif stoch_k > 80:
+                confidence += 0.10
+                reasons.append(f"Stoch={stoch_k:.0f}overbought")
+            elif stoch_cross_down and stoch_k > 60:
+                confidence += 0.15
+                reasons.append(f"Stoch={stoch_k:.0f}×D↓")
+
+            # ── SINAL 5: MACD esgotando ──
             if macd_hist > 0:
                 confidence += 0.10
                 reasons.append("MACD↑(esgotando)")
 
-            # BB na parte alta = preço esticado
-            if bb_pos > 0.70:
+            # ── SINAL 6: BB Squeeze (NOVO V7.16) ──
+            if is_squeezing:
                 confidence += 0.10
-                reasons.append(f"BB={bb_pos:.2f}↑")
+                reasons.append(f"BB_squeeze({squeeze_ratio:.2f})")
+            elif bb_pos > 0.80:
+                confidence += 0.10
+                reasons.append(f"BB={bb_pos:.2f}↑extremo")
 
-            # Stochastic overbought = pronto para cair
-            if stoch_k > 80:
+            # ── SINAL 7: Padrão de vela reversal (NOVO V7.16) ──
+            if has_reversal_candle:
                 confidence += 0.15
-                reasons.append(f"Stoch={stoch_k:.0f}overbought")
+                reasons.append(f"Vela:{candle_pattern}")
+
+            # ── SINAL 8: EMA distance positiva (NOVO V7.16) ──
+            if ema_distance_atr >= 5.0:
+                confidence += 0.10
+                reasons.append(f"EMA_dist={ema_distance_atr:.1f}ATR(esticado)")
 
         else:
             return ("NO_TRADE", None, f"Tipo desconhecido: {stype}", 0.0)
 
-        # Bonus: spike_risk alto = mais certeza
-        if spike_risk > 1.5:
+        # ── BONUS comuns ──
+        # Spike risk alto = mais certeza
+        if spike_risk > 2.0:
+            confidence += 0.15
+            reasons.append(f"SR={spike_risk:.1f}(muito_alto)")
+        elif spike_risk > 1.5:
             confidence += 0.10
             reasons.append(f"SR={spike_risk:.1f}(alto)")
 
+        # Sessão europeia = pico de spikes
+        if is_euro_session:
+            confidence += 0.05
+            reasons.append("Sessão_EU")
+
         reason_str = ", ".join(reasons) if reasons else "sem sinais"
-        full_reason = f"SPIKE_CATCH({stype.upper()}→{catch_direction}): {reason_str} | SR={spike_risk:.2f}, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
+        full_reason = (f"SPIKE_CATCH({stype.upper()}→{catch_direction}): {reason_str}"
+                       f" | SR={spike_risk:.2f}, Stoch={stoch_k:.0f}/{stoch_d:.0f}")
 
         min_conf = self.strat.spike_catch_min_confidence
         if confidence >= min_conf:
