@@ -46,6 +46,7 @@ class SyntheticDecision:
     entryReason: Optional[str] = None
     stopLoss: Optional[float] = None
     takeProfit: Optional[float] = None
+    entryATR: float = 0.0      # V7.15: ATR no momento da entrada (para trailing baseado em ATR)
 
 
 # ═════════════════════════════ Helpers ════════════════════════════════════════
@@ -1397,12 +1398,32 @@ class VolatilityEngine:
         atr_avg_50 = atr_series.rolling(50).mean()
 
         # MACD (para confirmação)
-        ema_f = close.ewm(span=8, adjust=False).mean()
-        ema_s = close.ewm(span=21, adjust=False).mean()
-        macd_hist = (ema_f - ema_s) - (ema_f - ema_s).ewm(span=5, adjust=False).mean()
+        ema_f = close.ewm(span=12, adjust=False).mean()
+        ema_s = close.ewm(span=26, adjust=False).mean()
+        macd_line = ema_f - ema_s
+        macd_signal = macd_line.ewm(span=9, adjust=False).mean()
+        macd_hist = macd_line - macd_signal
 
         price = close.iloc[-1]
         atr = atr_series.iloc[-1] if not pd.isna(atr_series.iloc[-1]) else 0.0
+
+        # V7.15: MACD crossover detection para entrada em reversão
+        macd_hist_curr = macd_hist.iloc[-1] if not pd.isna(macd_hist.iloc[-1]) else 0.0
+        macd_hist_prev = macd_hist.iloc[-2] if len(macd_hist) > 1 and not pd.isna(macd_hist.iloc[-2]) else 0.0
+        # Crossover bullish: hist era negativo, agora positivo (MACD cruzou acima signal)
+        macd_cross_up = macd_hist_prev < 0 and macd_hist_curr > 0
+        # Crossover bearish: hist era positivo, agora negativo
+        macd_cross_down = macd_hist_prev > 0 and macd_hist_curr < 0
+
+        # V7.15: RSI history para detectar saída de zona extrema
+        rsi_curr = rsi_series.iloc[-1] if not pd.isna(rsi_series.iloc[-1]) else 50.0
+        rsi_prev = rsi_series.iloc[-2] if len(rsi_series) > 1 and not pd.isna(rsi_series.iloc[-2]) else 50.0
+        rsi_min_5 = rsi_series.iloc[-5:].min() if len(rsi_series) >= 5 else rsi_curr
+        rsi_max_5 = rsi_series.iloc[-5:].max() if len(rsi_series) >= 5 else rsi_curr
+        if pd.isna(rsi_min_5):
+            rsi_min_5 = rsi_curr
+        if pd.isna(rsi_max_5):
+            rsi_max_5 = rsi_curr
 
         return {
             "price": price,
@@ -1410,7 +1431,10 @@ class VolatilityEngine:
             "ema200": ema200.iloc[-1],
             "ema20": ema20.iloc[-1],
             "ema50_bo": ema50_bo.iloc[-1],
-            "rsi": rsi_series.iloc[-1] if not pd.isna(rsi_series.iloc[-1]) else 50.0,
+            "rsi": rsi_curr,
+            "rsi_prev": rsi_prev,
+            "rsi_min_5": rsi_min_5,
+            "rsi_max_5": rsi_max_5,
             "atr": atr,
             "adx": adx,
             "bb_pos": bb_position.iloc[-1] if not pd.isna(bb_position.iloc[-1]) else 0.5,
@@ -1422,11 +1446,99 @@ class VolatilityEngine:
             "high_10_prev": high_10.iloc[-2] if len(high_10) > 1 and not pd.isna(high_10.iloc[-2]) else price,
             "low_10_prev": low_10.iloc[-2] if len(low_10) > 1 and not pd.isna(low_10.iloc[-2]) else price,
             "atr_avg_50": atr_avg_50.iloc[-1] if not pd.isna(atr_avg_50.iloc[-1]) else atr,
-            "macd_hist": macd_hist.iloc[-1] if not pd.isna(macd_hist.iloc[-1]) else 0.0,
+            "macd_hist": macd_hist_curr,
+            "macd_hist_prev": macd_hist_prev,
+            "macd_cross_up": macd_cross_up,
+            "macd_cross_down": macd_cross_down,
             "close_prev": close.iloc[-2] if len(close) > 1 else price,
         }
 
-    # ── Strategy 1: TREND PULLBACK (PRINCIPAL) ─────────────────────────
+    # ── Strategy 0: REVERSAL (V7.15 — PRIORIDADE MÁXIMA) ──────────────
+
+    def _eval_reversal(self, ind: dict) -> Tuple[Optional[str], str, float]:
+        """
+        V7.15: Reversal — Entrada em reversão de zona extrema.
+        BUY: RSI estava <25 nas últimas 5 velas + MACD crossover bullish + RSI subindo
+        SELL: RSI estava >75 nas últimas 5 velas + MACD crossover bearish + RSI descendo
+        Prioridade máxima: captura fundo/topo com confirmação de momentum.
+        """
+        rsi = ind["rsi"]
+        rsi_prev = ind["rsi_prev"]
+        rsi_min_5 = ind["rsi_min_5"]
+        rsi_max_5 = ind["rsi_max_5"]
+        macd_cross_up = ind["macd_cross_up"]
+        macd_cross_down = ind["macd_cross_down"]
+        macd_hist = ind["macd_hist"]
+        macd_hist_prev = ind["macd_hist_prev"]
+        price = ind["price"]
+        ema50 = ind["ema50"]
+
+        # ── BUY REVERSAL: Saída de oversold ──
+        # RSI esteve <= 25 recentemente (últimas 5 velas M5)
+        if rsi_min_5 <= 25:
+            # RSI atual deve estar subindo e entre 20-50 (saindo do fundo, não reentrada no topo)
+            if 20 <= rsi <= 50 and rsi > rsi_prev:
+                # MACD confirma: crossover bullish OU melhorando (ficando menos negativo)
+                macd_improving = macd_hist > macd_hist_prev
+                if macd_cross_up or macd_improving:
+                    conf = 0.0
+                    reasons = []
+                    conf += 0.30
+                    reasons.append(f"RSI_min5={rsi_min_5:.0f}≤25(oversold)")
+                    conf += 0.25
+                    reasons.append(f"RSI={rsi:.0f}↑(subindo de {rsi_prev:.0f})")
+                    if macd_cross_up:
+                        conf += 0.25
+                        reasons.append("MACD_CROSS↑")
+                    else:
+                        conf += 0.15
+                        reasons.append(f"MACD_improving({macd_hist:.1f}>{macd_hist_prev:.1f})")
+                    # Bônus: preço ainda abaixo da EMA50 (compra barata)
+                    if price < ema50:
+                        conf += 0.10
+                        reasons.append("Price<EMA50(desconto)")
+                    # Bônus: MACD cruzou E está melhorando
+                    if macd_cross_up and macd_improving:
+                        conf += 0.05
+                        reasons.append("MACD_double_confirm")
+                    return ("BUY", f"REVERSAL: {', '.join(reasons)}", conf)
+                return (None, f"REV_BUY: RSI_min5={rsi_min_5:.0f}≤25 mas MACD não confirma(hist={macd_hist:.1f})", 0.0)
+            if rsi > 50:
+                return (None, f"REV_BUY: RSI_min5={rsi_min_5:.0f}≤25 mas RSI={rsi:.0f}>50(tarde demais)", 0.0)
+            return (None, f"REV_BUY: RSI_min5={rsi_min_5:.0f}≤25 RSI={rsi:.0f} prev={rsi_prev:.0f}(ainda caindo)", 0.0)
+
+        # ── SELL REVERSAL: Saída de overbought ──
+        if rsi_max_5 >= 75:
+            if 50 <= rsi <= 80 and rsi < rsi_prev:
+                macd_declining = macd_hist < macd_hist_prev
+                if macd_cross_down or macd_declining:
+                    conf = 0.0
+                    reasons = []
+                    conf += 0.30
+                    reasons.append(f"RSI_max5={rsi_max_5:.0f}≥75(overbought)")
+                    conf += 0.25
+                    reasons.append(f"RSI={rsi:.0f}↓(descendo de {rsi_prev:.0f})")
+                    if macd_cross_down:
+                        conf += 0.25
+                        reasons.append("MACD_CROSS↓")
+                    else:
+                        conf += 0.15
+                        reasons.append(f"MACD_declining({macd_hist:.1f}<{macd_hist_prev:.1f})")
+                    if price > ema50:
+                        conf += 0.10
+                        reasons.append("Price>EMA50(prêmio)")
+                    if macd_cross_down and macd_declining:
+                        conf += 0.05
+                        reasons.append("MACD_double_confirm")
+                    return ("SELL", f"REVERSAL: {', '.join(reasons)}", conf)
+                return (None, f"REV_SELL: RSI_max5={rsi_max_5:.0f}≥75 mas MACD não confirma(hist={macd_hist:.1f})", 0.0)
+            if rsi < 50:
+                return (None, f"REV_SELL: RSI_max5={rsi_max_5:.0f}≥75 mas RSI={rsi:.0f}<50(tarde demais)", 0.0)
+            return (None, f"REV_SELL: RSI_max5={rsi_max_5:.0f}≥75 RSI={rsi:.0f} prev={rsi_prev:.0f}(ainda subindo)", 0.0)
+
+        return (None, f"REV: RSI_min5={rsi_min_5:.0f}>25, RSI_max5={rsi_max_5:.0f}<75 (sem extremo recente)", 0.0)
+
+    # ── Strategy 1: TREND PULLBACK ─────────────────────────────────────
 
     def _eval_trend_pullback(self, ind: dict) -> Tuple[Optional[str], str, float]:
         """
@@ -1714,13 +1826,19 @@ class VolatilityEngine:
 
     def _select_strategy_by_regime(self, regime: str, ind: dict) -> Tuple[str, Optional[str], str, float]:
         """
-        Seleciona e executa a melhor estratégia para o regime atual.
+        V7.15: Seleciona e executa a melhor estratégia para o regime atual.
+        REVERSAL é tentado em TODOS os regimes (prioridade máxima).
         STRONG_TREND → Trend Pullback
         HIGH_VOLATILITY (ATR > 1.5× avg) → Breakout → Vol Expansion
         NORMAL_TREND → Trend Pullback → Breakout
         SIDEWAYS → Mean Reversion
         """
         results = []
+
+        # V7.15: REVERSAL — prioridade máxima em qualquer regime
+        direction, reason, conf = self._eval_reversal(ind)
+        if direction:
+            results.append(("VOL_REVERSAL", direction, reason, conf))
 
         if regime in ("STRONG_TREND", "NORMAL_TREND"):
             # Tentar Trend Pullback primeiro (principal)
@@ -1768,6 +1886,8 @@ class VolatilityEngine:
         if not results:
             # Coleta detalhes de cada estratégia para log
             details = []
+            _, rev_r, _ = self._eval_reversal(ind)
+            details.append(rev_r[:40])
             _, tp_r, _ = self._eval_trend_pullback(ind)
             details.append(tp_r[:40])
             _, bo_r, _ = self._eval_breakout(ind)
@@ -1848,17 +1968,18 @@ class VolatilityEngine:
                     f"Vol conf_baixa: {strategy} {direction} conf={confidence:.2f}<{min_conf} | {reason}",
                     confidence)
 
-        # V7.4b: Filtro RSI overbought/oversold para Volatility indices
-        # Vol 100 tem "Constant Volatility 100%" — RSI 70 é normal em uptrend
-        # Sobrecompra real em synthetics = RSI > 80
+        # V7.15: Filtro RSI overbought/oversold para Volatility indices
+        # V7.4b original: 80/20. V7.15: 70/30 (evitar entrar em zona de exaustão)
+        # Exceção: VOL_REVERSAL SELL pode operar com RSI alto (está vendendo do topo)
+        #          VOL_REVERSAL BUY pode operar com RSI baixo (está comprando do fundo)
         rsi = ind["rsi"]
-        if direction == "BUY" and rsi > 80:
+        if direction == "BUY" and rsi > 70 and strategy != "VOL_REVERSAL":
             return ("NO_TRADE", None,
-                    f"Vol RSI_OVERBOUGHT: {strategy} BUY bloqueado RSI={rsi:.0f}>80",
+                    f"Vol RSI_OVERBOUGHT: {strategy} BUY bloqueado RSI={rsi:.0f}>70",
                     confidence)
-        if direction == "SELL" and rsi < 20:
+        if direction == "SELL" and rsi < 30 and strategy != "VOL_REVERSAL":
             return ("NO_TRADE", None,
-                    f"Vol RSI_OVERSOLD: {strategy} SELL bloqueado RSI={rsi:.0f}<20",
+                    f"Vol RSI_OVERSOLD: {strategy} SELL bloqueado RSI={rsi:.0f}<30",
                     confidence)
 
         return (strategy, direction, reason, confidence)
@@ -1867,7 +1988,11 @@ class VolatilityEngine:
                         df: pd.DataFrame = None, strategy: str = "") -> Tuple[float, float]:
         """SL/TP per-strategy (V7)."""
         # SL/TP por estratégia
-        if strategy == "VOL_TREND_PULLBACK":
+        if strategy == "VOL_REVERSAL":
+            # V7.15: Reversal — SL apertado (entrada precisa), TP largo (captura o move)
+            sl_dist = atr * 2.5   # SL: 2.5×ATR (protege contra falso fundo)
+            tp_dist = atr * 8.0   # TP: 8×ATR (captura reversão completa ~20-30pts Vol100)
+        elif strategy == "VOL_TREND_PULLBACK":
             sl_dist = atr * self.strat.tp_sl_atr
             tp_dist = atr * self.strat.tp_tp_atr
         elif strategy == "VOL_BREAKOUT":
@@ -2621,6 +2746,7 @@ class AutomaticSyntheticsEngine:
             entryReason=reason,
             stopLoss=sl,
             takeProfit=tp,
+            entryATR=atr,
         )
 
     def get_active_symbols(self) -> List[str]:

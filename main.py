@@ -328,6 +328,12 @@ class TradingEngine:
             )
             self._last_trade_time[symbol] = time.time()
 
+            # V7.15: Armazenar ATR de entrada para trailing baseado em ATR
+            if not hasattr(self, '_entry_atr'):
+                self._entry_atr = {}
+            if decision.entryATR > 0:
+                self._entry_atr[symbol] = decision.entryATR
+
             self.orchestrator.on_signal({
                 "symbol": symbol,
                 "direction": decision.direction,
@@ -916,34 +922,33 @@ class TradingEngine:
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Faixa 0 (BREAKEVEN): lucro > 0.03% (~10 pts Vol75)
-                    # Ativa CEDO — acima do spread → trava 25% (≈ breakeven)
-                    micro_threshold = pos.price_open * 0.0003
-                    if current_pnl_pts > micro_threshold:
+                    # V7.15: Faixas de trailing baseadas em ATR (não mais %)
+                    # Resolvem o problema de % ser muito apertado para Vol 100 (0.03%=0.2pts)
+                    # ATR padrão ~5pts Vol100, ~120pts Vol75 — faixas escalam corretamente
+                    entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, pos.price_open * 0.007)
+
+                    # Faixa 0 (BREAKEVEN): lucro > 0.5×ATR → trava 25%
+                    if current_pnl_pts > entry_atr * 0.5:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
                                                  min_dist, digits, is_buy, lock_pct=0.25)
 
-                    # Faixa 1: lucro > 0.06% (~21 pts Vol75) → trava 40%
-                    be_threshold = pos.price_open * 0.0006
-                    if current_pnl_pts > be_threshold:
+                    # Faixa 1: lucro > 1×ATR → trava 40%
+                    if current_pnl_pts > entry_atr * 1.0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
                                                  min_dist, digits, is_buy, lock_pct=0.40)
 
-                    # Faixa 2: lucro > 0.15% (~52 pts Vol75) → trava 55%
-                    mid_threshold = pos.price_open * 0.0015
-                    if current_pnl_pts > mid_threshold:
+                    # Faixa 2: lucro > 2×ATR → trava 55%
+                    if current_pnl_pts > entry_atr * 2.0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
                                                  min_dist, digits, is_buy, lock_pct=0.55)
 
-                    # Faixa 3: lucro > 0.3% (~104 pts Vol75) → trava 70%
-                    good_threshold = pos.price_open * 0.003
-                    if current_pnl_pts > good_threshold:
+                    # Faixa 3: lucro > 3.5×ATR → trava 70%
+                    if current_pnl_pts > entry_atr * 3.5:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
                                                  min_dist, digits, is_buy, lock_pct=0.70)
 
-                    # Faixa 4: lucro > 0.6% (~207 pts Vol75) → trava 80%
-                    big_threshold = pos.price_open * 0.006
-                    if current_pnl_pts > big_threshold:
+                    # Faixa 4: lucro > 6×ATR → trava 80%
+                    if current_pnl_pts > entry_atr * 6.0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
                                                  min_dist, digits, is_buy, lock_pct=0.80)
 
