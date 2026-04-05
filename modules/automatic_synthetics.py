@@ -2578,13 +2578,37 @@ class AutomaticSyntheticsEngine:
                 blockReason=reason
             )
 
+        # ── V7.15d: Hard cap em losses consecutivos por símbolo ──────────
+        # Crash 1000 abriu 6 SPIKE_CATCH seguidos, todos loss ($-5.65 total).
+        # Drift-trap exige cruzar EMA50, mas em drift forte o preço fica no
+        # mesmo lado indefinidamente. Cap hard: max 3 losses → pausa de 30 min.
+        consec_losses = self._consecutive_losses.get(symbol, 0)
+        if consec_losses >= 3:
+            # Verificar se já passou tempo suficiente desde último trade
+            last_time = self._last_trade_time.get(symbol)
+            if last_time:
+                pause_minutes = 30  # 30 min pausa após 3 losses consecutivos
+                elapsed = (datetime.utcnow() - last_time).total_seconds()
+                if elapsed < pause_minutes * 60:
+                    remaining = pause_minutes - elapsed / 60
+                    return SyntheticDecision(
+                        allowed=False, symbol=symbol, category=category,
+                        selectedStrategy=strategy, confidenceScore=confidence,
+                        blockReason=f"LOSS_CAP: {consec_losses} losses consecutivos, pausa {remaining:.0f}min restantes"
+                    )
+                else:
+                    # Pausa expirou: resetar contagem para dar 3 novas chances
+                    self._consecutive_losses[symbol] = 0
+                    self._loss_ema50.pop(symbol, None)
+                    self._loss_price.pop(symbol, None)
+                    consec_losses = 0
+
         # ── V7.11: Drift-Trap Protection ──────────────────────────────
         # Após 2+ losses consecutivos, exigir que o preço tenha CRUZADO a EMA50
         # para o outro lado. Impede re-entrada no mesmo drift que já causou loss.
         # Boom 300: 4 BUY SpikeCatcher consecutivos perderam $6.52 porque o drift
         # DOWN continuava e o spike UP nunca veio — cooldown expirava, sinais
         # permaneciam iguais, e o bot re-entrava no mesmo cenário falho.
-        consec_losses = self._consecutive_losses.get(symbol, 0)
         if consec_losses >= 2 and symbol in self._loss_ema50:
             loss_ema50 = self._loss_ema50[symbol]
             loss_price = self._loss_price.get(symbol, 0.0)
