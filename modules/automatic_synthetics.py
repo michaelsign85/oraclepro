@@ -167,24 +167,27 @@ def _compute_stochastic(df: pd.DataFrame, k_period: int = 5,
 
 def _is_spike_candle(candle, atr: float, mult: float = 3.0) -> bool:
     """
-    Detecção de spike melhorada: considera corpo, range e wicks.
-    Spike se QUALQUER condição:
-      - (High-Low) > mult × ATR
-      - upper wick > 2 × ATR
-      - lower wick > 2 × ATR
-      - body > mult × ATR
+    V7.15e: Detecção de spike — apenas range E corpo grandes.
+    Spike requer AMBAS condições (AND, não OR):
+      - (High-Low) > mult × ATR (range grande)
+      - body > mult × 0.6 × ATR (corpo significativo, não só pavio)
+    OU condição extrema (spike inequívoco):
+      - body > mult × ATR (corpo sozinho maior que mult×ATR)
+    Removido: wick isolado > 2×ATR causava falsos positivos em velas normais
+    de drift com pavios grandes, bloqueando entradas por horas.
     """
     if atr <= 0:
         return False
     body = abs(candle["close"] - candle["open"])
     full_range = candle["high"] - candle["low"]
-    upper_wick = candle["high"] - max(candle["close"], candle["open"])
-    lower_wick = min(candle["close"], candle["open"]) - candle["low"]
 
-    return (full_range > mult * atr
-            or upper_wick > 2.0 * atr
-            or lower_wick > 2.0 * atr
-            or body > mult * atr)
+    # Spike inequívoco: corpo > mult × ATR
+    if body > mult * atr:
+        return True
+    # Spike provável: range grande + corpo significativo
+    if full_range > mult * atr and body > mult * 0.6 * atr:
+        return True
+    return False
 
 
 def _detect_last_spike_enhanced(df: pd.DataFrame, atr: float,
