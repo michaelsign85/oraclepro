@@ -1993,9 +1993,29 @@ class VolatilityEngine:
         """SL/TP per-strategy (V7)."""
         # SL/TP por estratégia
         if strategy == "VOL_REVERSAL":
-            # V7.15: Reversal — SL apertado (entrada precisa), TP largo (captura o move)
-            sl_dist = atr * 2.5   # SL: 2.5×ATR (protege contra falso fundo)
-            tp_dist = atr * 8.0   # TP: 8×ATR (captura reversão completa ~20-30pts Vol100)
+            # V7.15c: Reversal — SL 2.5×ATR, TP = Bollinger Band oposta (alvo natural)
+            sl_dist = atr * 2.5
+            # Calcular BB do df para TP dinâmico
+            tp_dist = atr * 5.0  # fallback se BB indisponível
+            if df is not None and len(df) >= 20:
+                close = df["close"]
+                sma20 = close.rolling(20).mean()
+                std20 = close.rolling(20).std()
+                bb_upper = sma20 + 2 * std20
+                bb_lower = sma20 - 2 * std20
+                bb_mid = sma20
+                if direction == "SELL" and not pd.isna(bb_lower.iloc[-1]):
+                    # SELL reversal: TP = BB lower (onde preço tende a reverter)
+                    bb_tp_dist = price - bb_lower.iloc[-1]
+                    if bb_tp_dist > atr * 1.5:  # mínimo 1.5×ATR
+                        tp_dist = bb_tp_dist
+                elif direction == "BUY" and not pd.isna(bb_upper.iloc[-1]):
+                    # BUY reversal: TP = BB upper
+                    bb_tp_dist = bb_upper.iloc[-1] - price
+                    if bb_tp_dist > atr * 1.5:
+                        tp_dist = bb_tp_dist
+            # Cap: máximo 5×ATR (evita TP irreal em mercado muito expandido)
+            tp_dist = min(tp_dist, atr * 5.0)
         elif strategy == "VOL_TREND_PULLBACK":
             sl_dist = atr * self.strat.tp_sl_atr
             tp_dist = atr * self.strat.tp_tp_atr
