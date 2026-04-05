@@ -1451,6 +1451,12 @@ class VolatilityEngine:
 
         # BUY setup
         if ema50 > ema200:
+            # V7.12: MACD momentum guard — MACD negativo forte = queda real, NÃO pullback
+            # Vol 75 fez BUY com EMA50>200 mas MACD=-98 (crash em andamento)
+            if ind["macd_hist"] < 0 and ind.get("macd_hist_prev", 0) < ind["macd_hist"]:
+                pass  # MACD negativo mas melhorando → pode ser pullback válido
+            elif ind["macd_hist"] < 0 and price < ema50:
+                return (None, f"TP_BUY: MACD={ind['macd_hist']:.1f}<0 + Price<EMA50 (queda, não pullback)", 0.0)
             if self.strat.tp_rsi_buy_min <= rsi <= self.strat.tp_rsi_buy_max:
                 # Price deve estar tocando EMA50 por baixo (pullback de alta)
                 if price >= ema50 - atr * self.strat.tp_ema_touch_atr_mult:
@@ -1477,6 +1483,11 @@ class VolatilityEngine:
 
         # SELL setup
         if ema50 < ema200:
+            # V7.12: MACD momentum guard — MACD positivo forte = alta real, NÃO pullback
+            if ind["macd_hist"] > 0 and ind.get("macd_hist_prev", 0) > ind["macd_hist"]:
+                pass  # MACD positivo mas caindo → pode ser pullback válido
+            elif ind["macd_hist"] > 0 and price > ema50:
+                return (None, f"TP_SELL: MACD={ind['macd_hist']:.1f}>0 + Price>EMA50 (alta, não pullback)", 0.0)
             if self.strat.tp_rsi_sell_min <= rsi <= self.strat.tp_rsi_sell_max:
                 if price <= ema50 + atr * self.strat.tp_ema_touch_atr_mult:
                     conf = 0.0
@@ -1518,6 +1529,9 @@ class VolatilityEngine:
 
         # BUY breakout: preço fechou acima da máxima de 10 velas
         if price > high_10_prev and ema20 > ema50_bo:
+            # V7.12: MACD momentum guard — não comprar breakout com momentum negativo
+            if ind["macd_hist"] < 0 and price < ind["ema50"]:
+                return (None, f"BO_BUY: MACD={ind['macd_hist']:.1f}<0 + P<EMA50 (falso breakout)", 0.0)
             conf = 0.0
             reasons = []
             conf += 0.35
@@ -1538,6 +1552,9 @@ class VolatilityEngine:
 
         # SELL breakout: preço fechou abaixo da mínima de 10 velas
         if price < low_10_prev and ema20 < ema50_bo:
+            # V7.12: MACD momentum guard — não vender breakout com momentum positivo
+            if ind["macd_hist"] > 0 and price > ind["ema50"]:
+                return (None, f"BO_SELL: MACD={ind['macd_hist']:.1f}>0 + P>EMA50 (falso breakout)", 0.0)
             conf = 0.0
             reasons = []
             conf += 0.35
