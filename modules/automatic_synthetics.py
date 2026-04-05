@@ -2170,15 +2170,15 @@ class AutomaticSyntheticsEngine:
                 logger.info("[Synthetics] %s CAP SCALP: max_lot=%.4f (SL=%.2f, $/lot=%.2f, max$=%.2f)",
                             symbol, max_lot_for_loss, sl_dist, loss_per_lot, max_loss_usd)
 
-        # V7.8: Volatility — cap lote proporcional ao saldo (0.20%, era 0.15%)
-        # 0.15% era $10.39 para $6926 → broker min SL forçava $12.28 > cap → bloqueava Vol 75
+        # V7.14: Volatility — cap lote proporcional ao saldo (0.30%, era 0.20%)
+        # 0.20% era $13.82 → guard_final com broker min SL bloqueava Vol 75
         elif category == "volatility" and sl_dist > 0:
-            max_loss_usd = max(12.0, balance * 0.0020)  # 0.20% do saldo, mín $12
+            max_loss_usd = max(15.0, balance * 0.0030)  # V7.14: 0.30% do saldo, mín $15
             loss_per_lot = self._calc_loss_per_lot(symbol, "BUY", price_now, sl_dist)
             if loss_per_lot > 0:
                 max_lot_for_loss = max_loss_usd / loss_per_lot
                 lot_size = min(lot_size, max_lot_for_loss)
-                logger.info("[Synthetics] %s VOL CAP $%.1f (0.20%%bal): max_lot=%.4f (SL=%.2f, $/lot=%.2f)",
+                logger.info("[Synthetics] %s VOL CAP $%.1f (0.30%%bal): max_lot=%.4f (SL=%.2f, $/lot=%.2f)",
                             symbol, max_loss_usd, max_lot_for_loss, sl_dist, loss_per_lot)
 
         # Primeiro aplica limites, depois floor para volume_step (garante alinhamento)
@@ -2201,9 +2201,9 @@ class AutomaticSyntheticsEngine:
                     logger.warning("[Synthetics] %s BLOQUEADO: sym_min (%.2f) causaria $%.2f de perda > $%.2f max",
                                    symbol, sym_min, loss_at_min, scalp_max * 2)
                     return 0.0
-            # V7.8: VOLATILITY — Se sym_min com SL causa perda > cap proporcional, BLOQUEIA
+            # V7.14: VOLATILITY — Se sym_min com SL causa perda > cap proporcional, BLOQUEIA
             if category == "volatility" and sl_dist > 0:
-                vol_max = max(12.0, balance * 0.0020)  # mesmo cap da Camada 5 (0.20%)
+                vol_max = max(15.0, balance * 0.0030)  # V7.14: mesmo cap (0.30%)
                 loss_at_min = sym_min * self._calc_loss_per_lot(symbol, "BUY", price_now, sl_dist)
                 if loss_at_min > vol_max:
                     logger.warning(
@@ -2576,10 +2576,12 @@ class AutomaticSyntheticsEngine:
         # Usa order_calc_profit para cálculo exato
         if category == "volatility" and info and lot > 0:
             _acct = mt5.account_info()
-            vol_max_loss = max(12.0, _acct.balance * 0.0020) if _acct else 15.0  # V7.8: 0.15%→0.20%
+            vol_max_loss = max(15.0, _acct.balance * 0.0030) if _acct else 20.0  # V7.14: 0.20%→0.30% (min $15)
             stops_level = getattr(info, 'trade_stops_level', 0)
             point = getattr(info, 'point', 0)
-            min_sl_dist_broker = max(stops_level * 3, 10) * point
+            # V7.14: stops_level×3 era excessivo (323pts vs SL calc 206pts)
+            # Broker exige stops_level×1, usar ×1.5 como margem de segurança
+            min_sl_dist_broker = max(stops_level * 1.5, 10) * point
             actual_sl_dist = abs(price - sl)
             effective_sl_dist = max(actual_sl_dist, min_sl_dist_broker)
             loss_per_lot = self._calc_loss_per_lot(symbol, direction, price, effective_sl_dist)

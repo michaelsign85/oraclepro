@@ -902,7 +902,7 @@ class TradingEngine:
                 else:
                     vol_profit_usd = pos.profit
                     _acct_info = mt5.account_info()
-                    vol_max_loss = max(12.0, _acct_info.balance * 0.002) if _acct_info else 15.0  # 0.2% bal, min $12
+                    vol_max_loss = max(15.0, _acct_info.balance * 0.003) if _acct_info else 20.0  # V7.14: 0.3% bal, min $15
 
                     # Regra 0: MAX LOSS — backup do SL server-side (só corta se SL falhar)
                     if vol_profit_usd <= -vol_max_loss:
