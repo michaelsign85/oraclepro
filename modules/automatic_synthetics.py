@@ -756,17 +756,16 @@ class _AntiSpikeEngine:
         ema50_val = ema50.iloc[-1]
         ema200_val = ema200.iloc[-1]
 
-        # ── RSI zones type-specific ──
-        # V7.16c: Apertado significativamente após análise de 56 trades.
-        # Problema: Crash BUY em RSI 85 → spike DOWN pegou. Danger era 92 (muito permissivo).
-        # Boom SELL em RSI 15 → spike UP pegou. Danger era 8 (muito permissivo).
-        # Nova lógica: Safe zone = drift FRESCO, Danger = spike PROVÁVEL
+        # ── RSI zones type-specific (V7.4: reduzido para drift FRESCO apenas) ──
+        # Boom drifta DOWN → RSI cai durante drift. Seguro SELL = RSI ALTO (drift fresco pós-spike)
+        # Crash drifta UP → RSI sobe durante drift. Seguro BUY = RSI BAIXO (drift fresco pós-spike)
+        # RSI no meio/extremo do drift = spike iminente, NÃO entrar
         if stype == "boom":
-            rsi_safe_min, rsi_safe_max = 22.0, 50.0      # V7.16c: 15-55 → 22-50 (drift fresco apenas)
-            rsi_danger_low, rsi_danger_high = 15.0, 65.0  # V7.16c: 8/70 → 15/65 (bloqueia mais cedo)
+            rsi_safe_min, rsi_safe_max = 15.0, 55.0     # V7.8: restaurado V7.3 (drift profundo RSI=15-30 é válido)
+            rsi_danger_low, rsi_danger_high = 8.0, 70.0  # <8 = extremo, >70 = pós-spike UP
         else:  # crash
-            rsi_safe_min, rsi_safe_max = 50.0, 78.0      # V7.16c: 45-85 → 50-78 (para antes do perigo)
-            rsi_danger_low, rsi_danger_high = 35.0, 82.0  # V7.16c: 30/92 → 35/82 (bloqueia MUITO mais cedo)
+            rsi_safe_min, rsi_safe_max = 45.0, 85.0      # V7.8: restaurado V7.3 (drift maduro RSI=80-85 é normal)
+            rsi_danger_low, rsi_danger_high = 30.0, 92.0  # <30 = pós-spike DOWN, >92 = extremo
 
         # ── Spike distance ──
         candles_since_spike = self._detect_last_spike(df, atr, stype, symbol)
@@ -1715,10 +1714,8 @@ class VolatilityEngine:
             rsi_recovering = (rsi > rsi_prev) or (rsi > rsi_min_5 + 5)
             # V7.15b: Range 15-50 (era 20-50) para capturar reversões mais cedo
             if 15 <= rsi <= 50 and rsi_recovering:
-                # V7.16b: MACD confirma: crossover OU melhora SIGNIFICATIVA (>5% do ATR normalizado)
-                # Antes: qualquer macd_hist > macd_hist_prev (até +0.01) passava
-                macd_delta = macd_hist - macd_hist_prev
-                macd_improving = macd_delta > abs(macd_hist_prev) * 0.10 if macd_hist_prev != 0 else macd_delta > 0
+                # MACD confirma: crossover bullish OU melhorando (ficando menos negativo)
+                macd_improving = macd_hist > macd_hist_prev
                 if macd_cross_up or macd_improving:
                     conf = 0.0
                     reasons = []
@@ -1751,9 +1748,7 @@ class VolatilityEngine:
             # V7.15b: RSI descendo = rsi < rsi_prev (cross-candle) OU rsi < rsi_max_5 - 5 (intra-candle)
             rsi_declining = (rsi < rsi_prev) or (rsi < rsi_max_5 - 5)
             if 50 <= rsi <= 85 and rsi_declining:
-                # V7.16b: MACD declínio SIGNIFICATIVO (não apenas -0.01)
-                macd_delta = macd_hist_prev - macd_hist
-                macd_declining = macd_delta > abs(macd_hist_prev) * 0.10 if macd_hist_prev != 0 else macd_hist < macd_hist_prev
+                macd_declining = macd_hist < macd_hist_prev
                 if macd_cross_down or macd_declining:
                     conf = 0.0
                     reasons = []
@@ -2078,10 +2073,9 @@ class VolatilityEngine:
         """
         results = []
 
-        # V7.16b: REVERSAL — prioridade máxima mas com min_confidence 0.55
-        # (evita entradas fracas que substituem TrendPullback/Breakout melhores)
+        # V7.15: REVERSAL — prioridade máxima em qualquer regime
         direction, reason, conf = self._eval_reversal(ind)
-        if direction and conf >= 0.55:
+        if direction:
             results.append(("VOL_REVERSAL", direction, reason, conf))
 
         if regime in ("STRONG_TREND", "NORMAL_TREND"):

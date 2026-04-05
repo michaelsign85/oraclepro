@@ -325,9 +325,9 @@ class BoomCrashStrategyConfig:
     # ── SpikeCatcher: ganhar COM os spikes (direção INVERTIDA) ──
     spike_catch_enabled: bool = True           # Ativar SpikeCatcher
     spike_catch_min_risk: float = 1.5          # SpikeRisk mínimo para ativar (era 1.0, entrava fácil demais)
-    spike_catch_min_confidence: float = 0.80   # V7.16c: 0.65→0.80 (só entra com confluência forte: divergência+crossover+padrão)
+    spike_catch_min_confidence: float = 0.65   # Confiança mínima do drift (era 0.50, muito permissivo)
     spike_catch_target_usd: float = 3.00       # Alvo: $3 (spike dá move grande)
-    spike_catch_max_loss_usd: float = 1.50     # V7.16c: $2→$1.50 (reduz loss por tentativa)
+    spike_catch_max_loss_usd: float = 2.00     # Stop: $2 (drift contra por pouco)
     spike_catch_max_seconds: int = 300         # Máximo 5 minutos (spike vem rápido ou não vem)
     spike_catch_trail_trigger_usd: float = 1.50  # Trailing a partir de $1.50
     spike_catch_trail_lock_pct: float = 0.50   # Travar 50% do pico
