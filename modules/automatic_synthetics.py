@@ -1457,10 +1457,10 @@ class VolatilityEngine:
 
     def _eval_reversal(self, ind: dict) -> Tuple[Optional[str], str, float]:
         """
-        V7.15: Reversal — Entrada em reversão de zona extrema.
+        V7.15b: Reversal — Entrada em reversão de zona extrema.
         BUY: RSI estava <25 nas últimas 5 velas + MACD crossover bullish + RSI subindo
         SELL: RSI estava >75 nas últimas 5 velas + MACD crossover bearish + RSI descendo
-        Prioridade máxima: captura fundo/topo com confirmação de momentum.
+        V7.15b fix: Aceita RSI>=15 (era 20) + detecta recuperação intra-vela via rsi > rsi_min_5+5
         """
         rsi = ind["rsi"]
         rsi_prev = ind["rsi_prev"]
@@ -1476,8 +1476,10 @@ class VolatilityEngine:
         # ── BUY REVERSAL: Saída de oversold ──
         # RSI esteve <= 25 recentemente (últimas 5 velas M5)
         if rsi_min_5 <= 25:
-            # RSI atual deve estar subindo e entre 20-50 (saindo do fundo, não reentrada no topo)
-            if 20 <= rsi <= 50 and rsi > rsi_prev:
+            # V7.15b: RSI subindo = rsi > rsi_prev (cross-candle) OU rsi > rsi_min_5 + 5 (intra-candle recovery)
+            rsi_recovering = (rsi > rsi_prev) or (rsi > rsi_min_5 + 5)
+            # V7.15b: Range 15-50 (era 20-50) para capturar reversões mais cedo
+            if 15 <= rsi <= 50 and rsi_recovering:
                 # MACD confirma: crossover bullish OU melhorando (ficando menos negativo)
                 macd_improving = macd_hist > macd_hist_prev
                 if macd_cross_up or macd_improving:
@@ -1486,7 +1488,7 @@ class VolatilityEngine:
                     conf += 0.30
                     reasons.append(f"RSI_min5={rsi_min_5:.0f}≤25(oversold)")
                     conf += 0.25
-                    reasons.append(f"RSI={rsi:.0f}↑(subindo de {rsi_prev:.0f})")
+                    reasons.append(f"RSI={rsi:.0f}↑(de min={rsi_min_5:.0f},prev={rsi_prev:.0f})")
                     if macd_cross_up:
                         conf += 0.25
                         reasons.append("MACD_CROSS↑")
@@ -1502,14 +1504,16 @@ class VolatilityEngine:
                         conf += 0.05
                         reasons.append("MACD_double_confirm")
                     return ("BUY", f"REVERSAL: {', '.join(reasons)}", conf)
-                return (None, f"REV_BUY: RSI_min5={rsi_min_5:.0f}≤25 mas MACD não confirma(hist={macd_hist:.1f})", 0.0)
+                return (None, f"REV_BUY: RSI_min5={rsi_min_5:.0f}≤25 RSI={rsi:.0f}↑ mas MACD não confirma(hist={macd_hist:.1f})", 0.0)
             if rsi > 50:
                 return (None, f"REV_BUY: RSI_min5={rsi_min_5:.0f}≤25 mas RSI={rsi:.0f}>50(tarde demais)", 0.0)
-            return (None, f"REV_BUY: RSI_min5={rsi_min_5:.0f}≤25 RSI={rsi:.0f} prev={rsi_prev:.0f}(ainda caindo)", 0.0)
+            return (None, f"REV_BUY: RSI_min5={rsi_min_5:.0f}≤25 RSI={rsi:.0f} prev={rsi_prev:.0f} min5={rsi_min_5:.0f}(aguardando recuperação)", 0.0)
 
         # ── SELL REVERSAL: Saída de overbought ──
         if rsi_max_5 >= 75:
-            if 50 <= rsi <= 80 and rsi < rsi_prev:
+            # V7.15b: RSI descendo = rsi < rsi_prev (cross-candle) OU rsi < rsi_max_5 - 5 (intra-candle)
+            rsi_declining = (rsi < rsi_prev) or (rsi < rsi_max_5 - 5)
+            if 50 <= rsi <= 85 and rsi_declining:
                 macd_declining = macd_hist < macd_hist_prev
                 if macd_cross_down or macd_declining:
                     conf = 0.0
@@ -1517,7 +1521,7 @@ class VolatilityEngine:
                     conf += 0.30
                     reasons.append(f"RSI_max5={rsi_max_5:.0f}≥75(overbought)")
                     conf += 0.25
-                    reasons.append(f"RSI={rsi:.0f}↓(descendo de {rsi_prev:.0f})")
+                    reasons.append(f"RSI={rsi:.0f}↓(de max={rsi_max_5:.0f},prev={rsi_prev:.0f})")
                     if macd_cross_down:
                         conf += 0.25
                         reasons.append("MACD_CROSS↓")
@@ -1531,10 +1535,10 @@ class VolatilityEngine:
                         conf += 0.05
                         reasons.append("MACD_double_confirm")
                     return ("SELL", f"REVERSAL: {', '.join(reasons)}", conf)
-                return (None, f"REV_SELL: RSI_max5={rsi_max_5:.0f}≥75 mas MACD não confirma(hist={macd_hist:.1f})", 0.0)
+                return (None, f"REV_SELL: RSI_max5={rsi_max_5:.0f}≥75 RSI={rsi:.0f}↓ mas MACD não confirma(hist={macd_hist:.1f})", 0.0)
             if rsi < 50:
                 return (None, f"REV_SELL: RSI_max5={rsi_max_5:.0f}≥75 mas RSI={rsi:.0f}<50(tarde demais)", 0.0)
-            return (None, f"REV_SELL: RSI_max5={rsi_max_5:.0f}≥75 RSI={rsi:.0f} prev={rsi_prev:.0f}(ainda subindo)", 0.0)
+            return (None, f"REV_SELL: RSI_max5={rsi_max_5:.0f}≥75 RSI={rsi:.0f} prev={rsi_prev:.0f} max5={rsi_max_5:.0f}(aguardando queda)", 0.0)
 
         return (None, f"REV: RSI_min5={rsi_min_5:.0f}>25, RSI_max5={rsi_max_5:.0f}<75 (sem extremo recente)", 0.0)
 
