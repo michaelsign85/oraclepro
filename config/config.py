@@ -275,7 +275,7 @@ class BoomCrashStrategyConfig:
     # Regra: ~50-60% do intervalo esperado entre spikes
     min_candles_after_spike_300: int = 3      # 300: spikes ~cada 1-5v M5, esperar 3
     min_candles_after_spike_500: int = 6      # 500: spikes ~cada 8-10v M5, esperar 6
-    min_candles_after_spike_1000: int = 12    # 1000: spikes ~cada 17-20v M5, esperar 12
+    min_candles_after_spike_1000: int = 8     # V7.13: 12→8 (12v=1h era muito restritivo, bloqueava Boom 1000)
     # Spike probability filter
     max_consecutive_same_dir: int = 10        # >10 velas contra-drift = spike provável
     max_ema_distance_atr: float = 15.0         # Preço > 15 ATR da EMA50 = anômalo (drift normal = 5-12 ATR)

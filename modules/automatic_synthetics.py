@@ -1528,7 +1528,10 @@ class VolatilityEngine:
         low_10_prev = ind["low_10_prev"]
 
         # BUY breakout: preço fechou acima da máxima de 10 velas
-        if price > high_10_prev and ema20 > ema50_bo:
+        # V7.13: Margem mínima de 0.1×ATR para evitar micro-breakouts (678.61>678.59 = ruído)
+        atr_bo = ind["atr"]
+        min_margin = atr_bo * 0.1 if atr_bo > 0 else 0
+        if price > high_10_prev + min_margin and ema20 > ema50_bo:
             # V7.12: MACD momentum guard — não comprar breakout com momentum negativo
             if ind["macd_hist"] < 0 and price < ind["ema50"]:
                 return (None, f"BO_BUY: MACD={ind['macd_hist']:.1f}<0 + P<EMA50 (falso breakout)", 0.0)
@@ -1551,7 +1554,7 @@ class VolatilityEngine:
             return ("BUY", f"BREAKOUT: {', '.join(reasons)}", conf)
 
         # SELL breakout: preço fechou abaixo da mínima de 10 velas
-        if price < low_10_prev and ema20 < ema50_bo:
+        if price < low_10_prev - min_margin and ema20 < ema50_bo:
             # V7.12: MACD momentum guard — não vender breakout com momentum positivo
             if ind["macd_hist"] > 0 and price > ind["ema50"]:
                 return (None, f"BO_SELL: MACD={ind['macd_hist']:.1f}>0 + P>EMA50 (falso breakout)", 0.0)
