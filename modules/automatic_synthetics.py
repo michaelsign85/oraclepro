@@ -756,16 +756,17 @@ class _AntiSpikeEngine:
         ema50_val = ema50.iloc[-1]
         ema200_val = ema200.iloc[-1]
 
-        # ── RSI zones type-specific (V7.4: reduzido para drift FRESCO apenas) ──
-        # Boom drifta DOWN → RSI cai durante drift. Seguro SELL = RSI ALTO (drift fresco pós-spike)
-        # Crash drifta UP → RSI sobe durante drift. Seguro BUY = RSI BAIXO (drift fresco pós-spike)
-        # RSI no meio/extremo do drift = spike iminente, NÃO entrar
+        # ── RSI zones type-specific ──
+        # V7.16c: Apertado significativamente após análise de 56 trades.
+        # Problema: Crash BUY em RSI 85 → spike DOWN pegou. Danger era 92 (muito permissivo).
+        # Boom SELL em RSI 15 → spike UP pegou. Danger era 8 (muito permissivo).
+        # Nova lógica: Safe zone = drift FRESCO, Danger = spike PROVÁVEL
         if stype == "boom":
-            rsi_safe_min, rsi_safe_max = 15.0, 55.0     # V7.8: restaurado V7.3 (drift profundo RSI=15-30 é válido)
-            rsi_danger_low, rsi_danger_high = 8.0, 70.0  # <8 = extremo, >70 = pós-spike UP
+            rsi_safe_min, rsi_safe_max = 22.0, 50.0      # V7.16c: 15-55 → 22-50 (drift fresco apenas)
+            rsi_danger_low, rsi_danger_high = 15.0, 65.0  # V7.16c: 8/70 → 15/65 (bloqueia mais cedo)
         else:  # crash
-            rsi_safe_min, rsi_safe_max = 45.0, 85.0      # V7.8: restaurado V7.3 (drift maduro RSI=80-85 é normal)
-            rsi_danger_low, rsi_danger_high = 30.0, 92.0  # <30 = pós-spike DOWN, >92 = extremo
+            rsi_safe_min, rsi_safe_max = 50.0, 78.0      # V7.16c: 45-85 → 50-78 (para antes do perigo)
+            rsi_danger_low, rsi_danger_high = 35.0, 82.0  # V7.16c: 30/92 → 35/82 (bloqueia MUITO mais cedo)
 
         # ── Spike distance ──
         candles_since_spike = self._detect_last_spike(df, atr, stype, symbol)
