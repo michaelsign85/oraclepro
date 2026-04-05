@@ -1714,8 +1714,10 @@ class VolatilityEngine:
             rsi_recovering = (rsi > rsi_prev) or (rsi > rsi_min_5 + 5)
             # V7.15b: Range 15-50 (era 20-50) para capturar reversões mais cedo
             if 15 <= rsi <= 50 and rsi_recovering:
-                # MACD confirma: crossover bullish OU melhorando (ficando menos negativo)
-                macd_improving = macd_hist > macd_hist_prev
+                # V7.16b: MACD confirma: crossover OU melhora SIGNIFICATIVA (>5% do ATR normalizado)
+                # Antes: qualquer macd_hist > macd_hist_prev (até +0.01) passava
+                macd_delta = macd_hist - macd_hist_prev
+                macd_improving = macd_delta > abs(macd_hist_prev) * 0.10 if macd_hist_prev != 0 else macd_delta > 0
                 if macd_cross_up or macd_improving:
                     conf = 0.0
                     reasons = []
@@ -1748,7 +1750,9 @@ class VolatilityEngine:
             # V7.15b: RSI descendo = rsi < rsi_prev (cross-candle) OU rsi < rsi_max_5 - 5 (intra-candle)
             rsi_declining = (rsi < rsi_prev) or (rsi < rsi_max_5 - 5)
             if 50 <= rsi <= 85 and rsi_declining:
-                macd_declining = macd_hist < macd_hist_prev
+                # V7.16b: MACD declínio SIGNIFICATIVO (não apenas -0.01)
+                macd_delta = macd_hist_prev - macd_hist
+                macd_declining = macd_delta > abs(macd_hist_prev) * 0.10 if macd_hist_prev != 0 else macd_hist < macd_hist_prev
                 if macd_cross_down or macd_declining:
                     conf = 0.0
                     reasons = []
@@ -2073,9 +2077,10 @@ class VolatilityEngine:
         """
         results = []
 
-        # V7.15: REVERSAL — prioridade máxima em qualquer regime
+        # V7.16b: REVERSAL — prioridade máxima mas com min_confidence 0.55
+        # (evita entradas fracas que substituem TrendPullback/Breakout melhores)
         direction, reason, conf = self._eval_reversal(ind)
-        if direction:
+        if direction and conf >= 0.55:
             results.append(("VOL_REVERSAL", direction, reason, conf))
 
         if regime in ("STRONG_TREND", "NORMAL_TREND"):
