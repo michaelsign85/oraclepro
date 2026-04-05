@@ -1580,8 +1580,20 @@ class VolatilityEngine:
             atr_ratio = ind["atr"] / atr_avg
             return (None, f"MR: ATR_expandido={atr_ratio:.1f}×(>1.3) crash_em_andamento", 0.0)
 
+        # V7.9b: Filtro de tendência — MR NÃO deve operar contra EMAs
+        # Mean Reversion em SIDEWAYS fazia SELL contra uptrend nascente (ADX ainda baixo)
+        # Se EMAs mostram tendência clara, MR só opera NA DIREÇÃO da tendência
+        ema50 = ind["ema50"]
+        ema200 = ind["ema200"]
+        price = ind["price"]
+        ema_trend_up = ema50 > ema200 and price > ema50
+        ema_trend_down = ema50 < ema200 and price < ema50
+
         # BUY: RSI oversold + BB lower
         if rsi < self.strat.mr_rsi_buy and bb_pos < self.strat.mr_bb_buy:
+            # Bloquear BUY contra downtrend clara
+            if ema_trend_down:
+                return (None, f"MR: RSI={rsi:.0f} BB={bb_pos:.2f} BUY bloqueado(EMA50<200,P<EMA50)", 0.0)
             conf = 0.0
             reasons = []
             conf += 0.35
@@ -1600,6 +1612,9 @@ class VolatilityEngine:
 
         # SELL: RSI overbought + BB upper
         if rsi > self.strat.mr_rsi_sell and bb_pos > self.strat.mr_bb_sell:
+            # Bloquear SELL contra uptrend clara
+            if ema_trend_up:
+                return (None, f"MR: RSI={rsi:.0f} BB={bb_pos:.2f} SELL bloqueado(EMA50>200,P>EMA50)", 0.0)
             conf = 0.0
             reasons = []
             conf += 0.35
