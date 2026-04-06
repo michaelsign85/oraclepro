@@ -393,11 +393,15 @@ class TradingEngine:
 
             # ── 1. Tendência no HTF de confirmação ───────────────────────
             htf_trend = "NEUTRAL"
+            htf_rsi = None
+            htf_bb_pct = None
             try:
                 rates_htf = mt5_mod.copy_rates_from_pos(symbol, htf, 0, 100)
                 if rates_htf is not None and len(rates_htf) >= 60:
                     df_htf = pd.DataFrame(rates_htf)
                     close_htf = df_htf["close"]
+                    high_htf = df_htf["high"]
+                    low_htf = df_htf["low"]
                     ema20 = close_htf.ewm(span=20, adjust=False).mean()
                     ema50 = close_htf.ewm(span=50, adjust=False).mean()
 
@@ -410,8 +414,43 @@ class TradingEngine:
                         htf_trend = "UP"
                     elif ema_gap_pct > min_gap and ema20.iloc[-1] < ema50.iloc[-1] and slope < 0:
                         htf_trend = "DOWN"
+
+                    # ── 1.5 RSI e BB no HTF (H1) ────────────────────────────
+                    # RSI 14 no H1
+                    delta = close_htf.diff()
+                    gain = delta.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
+                    loss = (-delta.clip(upper=0)).ewm(alpha=1/14, adjust=False).mean()
+                    rs = gain / loss.replace(0, 1e-10)
+                    htf_rsi = float(100 - (100 / (1 + rs.iloc[-1])))
+
+                    # BB position no H1 (0=lower, 1=upper)
+                    bb_mid = close_htf.rolling(20).mean()
+                    bb_std = close_htf.rolling(20).std()
+                    bb_upper_htf = bb_mid.iloc[-1] + 2 * bb_std.iloc[-1]
+                    bb_lower_htf = bb_mid.iloc[-1] - 2 * bb_std.iloc[-1]
+                    bb_width_htf = bb_upper_htf - bb_lower_htf
+                    if bb_width_htf > 0:
+                        htf_bb_pct = (close_htf.iloc[-1] - bb_lower_htf) / bb_width_htf
+
             except Exception:
                 pass
+
+            # ── 1.6 Bloquear sinais em extremos do HTF ──────────────────
+            if htf_rsi is not None and htf_bb_pct is not None:
+                # BUY bloqueado se H1 overbought (RSI>68) E preço no topo da BB (>80%)
+                if direction == "BUY" and htf_rsi > 68 and htf_bb_pct > 0.80:
+                    logger.info(
+                        "[%s] BUY BLOQUEADO — HTF sobrecomprado (RSI_H1=%.1f, BB_H1=%.0f%%)",
+                        symbol, htf_rsi, htf_bb_pct * 100,
+                    )
+                    return "BLOCK"
+                # SELL bloqueado se H1 oversold (RSI<32) E preço no fundo da BB (<20%)
+                if direction == "SELL" and htf_rsi < 32 and htf_bb_pct < 0.20:
+                    logger.info(
+                        "[%s] SELL BLOQUEADO — HTF sobrevendido (RSI_H1=%.1f, BB_H1=%.0f%%)",
+                        symbol, htf_rsi, htf_bb_pct * 100,
+                    )
+                    return "BLOCK"
 
             # ── 2. RSI do timeframe operacional ──────────────────────────
             rsi_val = None
