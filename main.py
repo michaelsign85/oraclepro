@@ -191,7 +191,9 @@ class TradingEngine:
             last_bar = df.index[-1]
             from datetime import datetime as _dt
             data_age_min = (_dt.utcnow() - last_bar.to_pydatetime()).total_seconds() / 60
-            if data_age_min > 15:  # M5: mais de 15 min = 3 candles atrasado
+            _stale_limits = {"M1": 5, "M5": 15, "M15": 45, "M30": 90, "H1": 180, "H4": 480}
+            max_age = _stale_limits.get(self._settings.trading.timeframe, 15)
+            if data_age_min > max_age:
                 logger.warning(
                     "[%s] ⚠️ DADOS STALE (%.0f min). Pulando para evitar decisões com dados velhos.",
                     symbol, data_age_min,

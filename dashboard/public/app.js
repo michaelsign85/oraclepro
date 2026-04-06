@@ -62,89 +62,150 @@ function switchTab(tabEl, contentId) {
 
 // ═══════════════════════════ Presets de Estratégia ═══════════════════════════
 
+let activeProfile = "pro"; // perfil ativo (persistido em settings.json)
+let presetMacroTimeframe = null; // macro_timeframe do preset ativo
+
 const PRESETS = {
     conservador: {
         label: "🛡️ Conservador",
         badgeClass: "badge-success",
-        description: "Trend Following em H1. Poucos trades de alta qualidade, SL 2× ATR, R:R 2:1. Máx 3 posições. Para preservação de capital.",
-        symbols: ["XAUUSD", "EURUSD", "GBPUSD"],
+        description: "Trend Following em H1. Poucos trades de altíssima qualidade, SL 1.5× ATR, R:R 2:1. Máx 3 posições. Para preservação de capital.",
+        symbols: ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "BTCUSD"],
         trading: {
             timeframe: "H1",
-            lot_size: 0.01,
+            lot_size: 0.10,
             deviation: 10,
             max_positions_per_symbol: 1,
             max_positions_total: 3,
             allowed_hours: { start: "09:00", end: "17:00" },
         },
-        ai: { adaptive: { trend_threshold: 0.7 } },
+        ai: { adaptive: { trend_threshold: 0.50, macro_timeframe: "H4", macro_trend_filter: true } },
         risk: {
-            max_risk_per_trade_pct: 1,
+            max_risk_per_trade_pct: 1.0,
             max_daily_loss_pct: 3,
             atr_sl_multiplier: 1.5,
             atr_tp_multiplier: 3.0,
             breakeven_enabled: true,
-            breakeven_activation_pct: 0.8,
-            trailing_stop: { enabled: true, activation_pct: 1.2, step_pct: 0.4 },
+            breakeven_activation_pct: 1.0,
+            trailing_stop: { enabled: true, activation_pct: 1.5, step_pct: 0.4 },
         },
-        thresholds: { prob_offset: 0.08, min_confidence: 0.45, ranging_confidence: 0.55, min_rr: 2.0 },
+        thresholds: { prob_offset: 0.06, min_confidence: 0.40, ranging_confidence: 0.50, min_rr: 2.0 },
     },
     moderado: {
         label: "⚖️ Moderado",
         badgeClass: "badge-warning",
-        description: "Swing em M5. Equilíbrio entre frequência e qualidade. SL 2× ATR, R:R 1.4:1. 1 posição/símbolo, máx 6.",
-        symbols: ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "BTCUSD"],
+        description: "Swing Trading em M15. Equilíbrio entre frequência e qualidade. SL 1.8× ATR, R:R 1.5:1. Máx 5 posições.",
+        symbols: ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "BTCUSD"],
         trading: {
-            timeframe: "M5",
-            lot_size: 0.02,
+            timeframe: "M15",
+            lot_size: 0.10,
             deviation: 10,
             max_positions_per_symbol: 1,
-            max_positions_total: 6,
+            max_positions_total: 5,
             allowed_hours: { start: "08:00", end: "22:00" },
         },
-        ai: { adaptive: { trend_threshold: 0.45 } },
+        ai: { adaptive: { trend_threshold: 0.30, macro_timeframe: "H1", macro_trend_filter: true } },
         risk: {
             max_risk_per_trade_pct: 1.5,
             max_daily_loss_pct: 4,
-            atr_sl_multiplier: 2.0,
+            atr_sl_multiplier: 1.8,
             atr_tp_multiplier: 3.0,
             breakeven_enabled: true,
-            breakeven_activation_pct: 0.8,
-            trailing_stop: { enabled: true, activation_pct: 1.2, step_pct: 0.4 },
+            breakeven_activation_pct: 1.0,
+            trailing_stop: { enabled: true, activation_pct: 1.5, step_pct: 0.4 },
         },
-        thresholds: { prob_offset: 0.04, min_confidence: 0.42, ranging_confidence: 0.52, min_rr: 1.4 },
+        thresholds: { prob_offset: 0.04, min_confidence: 0.30, ranging_confidence: 0.35, min_rr: 1.5 },
     },
     agressivo: {
         label: "🔥 Agressivo",
         badgeClass: "badge-danger",
-        description: "Scalping M5. Trades frequentes com filtros de qualidade. SL 1.8× ATR, R:R 1.2:1. 2 posições/símbolo, máx 8. Para Demo/capital de risco apenas!",
-        symbols: ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "BTCUSD", "ETHUSD"],
+        description: "Scalping em M5. Trades frequentes com filtros de qualidade. SL 1.8× ATR, R:R 1.2:1. 2 posições/símbolo, máx 8. Configuração otimizada e testada.",
+        symbols: ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "BTCUSD"],
         trading: {
             timeframe: "M5",
-            lot_size: 0.01,
+            lot_size: 0.10,
             deviation: 10,
             max_positions_per_symbol: 2,
             max_positions_total: 8,
-            allowed_hours: { start: "00:05", end: "23:55" },
+            allowed_hours: { start: "09:05", end: "03:55" },
         },
-        ai: { adaptive: { trend_threshold: 0.15 } },
+        ai: { adaptive: { trend_threshold: 0.15, macro_timeframe: "H1", macro_trend_filter: true } },
         risk: {
             max_risk_per_trade_pct: 1.5,
             max_daily_loss_pct: 5,
             atr_sl_multiplier: 1.8,
             atr_tp_multiplier: 2.5,
             breakeven_enabled: true,
-            breakeven_activation_pct: 0.8,
-            trailing_stop: { enabled: true, activation_pct: 1.2, step_pct: 0.3 },
+            breakeven_activation_pct: 1.0,
+            trailing_stop: { enabled: true, activation_pct: 1.5, step_pct: 0.4 },
         },
-        thresholds: { prob_offset: 0.03, min_confidence: 0.38, ranging_confidence: 0.45, min_rr: 1.2 },
+        thresholds: { prob_offset: 0.03, min_confidence: 0.18, ranging_confidence: 0.22, min_rr: 1.2 },
     },
 };
 
+// ═══════════════════════════ Lock / Unlock Fields ═══════════════════════════
+
+// IDs dos campos que SÃO editáveis mesmo em modo preset (não-Pro)
+const ALWAYS_EDITABLE = [
+    "trading_lot_size",
+    "mt5_account", "mt5_password", "mt5_server", "mt5_path", "mt5_timeout_ms",
+];
+
+function lockFieldsForPreset() {
+    document.querySelectorAll("#page-settings input, #page-settings select").forEach(el => {
+        if (ALWAYS_EDITABLE.includes(el.id)) return;
+        el.disabled = true;
+        el.style.opacity = "0.6";
+    });
+    // Show lock notice
+    let notice = document.getElementById("presetLockNotice");
+    if (!notice) {
+        notice = document.createElement("div");
+        notice.id = "presetLockNotice";
+        notice.style.cssText = "padding:10px 16px;background:rgba(255,193,7,0.1);border:1px solid var(--warning);border-radius:8px;margin-top:10px;font-size:12px;color:var(--warning);";
+        notice.innerHTML = "🔒 <b>Campos bloqueados</b> — Neste perfil apenas a <b>lotagem</b> e <b>conexão MT5</b> são editáveis. Use o modo <b>🧪 Pro</b> para controle total.";
+        document.getElementById("presetDescription").parentNode.appendChild(notice);
+    }
+    notice.style.display = "block";
+}
+
+function unlockAllFields() {
+    document.querySelectorAll("#page-settings input, #page-settings select").forEach(el => {
+        el.disabled = false;
+        el.style.opacity = "1";
+    });
+    const notice = document.getElementById("presetLockNotice");
+    if (notice) notice.style.display = "none";
+}
+
 function applyPreset(presetName) {
+    // ── Pro mode: just unlock everything ──
+    if (presetName === "pro") {
+        activeProfile = "pro";
+        presetMacroTimeframe = null;
+        unlockAllFields();
+
+        const badge = document.getElementById("currentPresetBadge");
+        badge.textContent = "🧪 Pro";
+        badge.className = "badge badge-primary";
+
+        const desc = document.getElementById("presetDescription");
+        desc.textContent = "Controle total. Todos os parâmetros são editáveis: IA, Gestão de Risco, Timeframes, etc.";
+        desc.style.display = "block";
+
+        highlightPresetButton("pro");
+        toast("Modo Pro ativado! Todos os campos desbloqueados.", "success");
+        return;
+    }
+
+    // ── Standard presets ──
     const preset = PRESETS[presetName];
     if (!preset) return;
 
     if (!confirm(`Aplicar o perfil "${preset.label}"?\n\n${preset.description}\n\nIsso vai alterar Símbolos, Trading, IA e Gestão de Risco.\nClique em "Salvar Tudo" depois para confirmar.`)) return;
+
+    activeProfile = presetName;
+    presetMacroTimeframe = preset.ai.adaptive.macro_timeframe;
 
     // Símbolos — seleciona apenas os do preset
     if (preset.symbols) {
@@ -193,13 +254,20 @@ function applyPreset(presetName) {
     desc.textContent = preset.description;
     desc.style.display = "block";
 
-    // Highlight active button
-    ["presetConservador", "presetModerado", "presetAgressivo"].forEach(id => {
-        document.getElementById(id).style.opacity = "0.5";
-    });
-    document.getElementById("preset" + presetName.charAt(0).toUpperCase() + presetName.slice(1)).style.opacity = "1";
+    highlightPresetButton(presetName);
+    lockFieldsForPreset();
 
     toast(`Perfil "${preset.label}" aplicado! Clique em "Salvar Tudo" para confirmar.`, "success");
+}
+
+function highlightPresetButton(name) {
+    ["presetConservador", "presetModerado", "presetAgressivo", "presetPro"].forEach(id => {
+        const btn = document.getElementById(id);
+        if (btn) btn.style.opacity = "0.5";
+    });
+    const capitalName = name.charAt(0).toUpperCase() + name.slice(1);
+    const activeBtn = document.getElementById("preset" + capitalName);
+    if (activeBtn) activeBtn.style.opacity = "1";
 }
 
 // ═══════════════════════════ Settings CRUD ═══════════════════════════════════
@@ -380,10 +448,40 @@ function populateForm(cfg) {
     }
 
     // Broker Profiles (mantém config existente no save)
+
+    // ── Detectar e restaurar perfil de estratégia ──
+    const savedProfile = cfg.strategy_profile || "pro";
+    activeProfile = savedProfile;
+    presetMacroTimeframe = (cfg.ai && cfg.ai.adaptive && cfg.ai.adaptive.macro_timeframe) || "H1";
+
+    const badge = document.getElementById("currentPresetBadge");
+    const desc = document.getElementById("presetDescription");
+
+    if (savedProfile === "pro" || !PRESETS[savedProfile]) {
+        activeProfile = "pro";
+        badge.textContent = "🧪 Pro";
+        badge.className = "badge badge-primary";
+        desc.textContent = "Controle total. Todos os parâmetros são editáveis.";
+        desc.style.display = "block";
+        unlockAllFields();
+    } else {
+        const preset = PRESETS[savedProfile];
+        badge.textContent = preset.label;
+        badge.className = `badge ${preset.badgeClass}`;
+        desc.textContent = preset.description;
+        desc.style.display = "block";
+        lockFieldsForPreset();
+    }
+    highlightPresetButton(activeProfile);
 }
 
 function collectForm() {
+    // macro_timeframe: usa o do preset ativo, ou preserva o existente
+    const macroTF = presetMacroTimeframe || (currentSettings && currentSettings.ai && currentSettings.ai.adaptive && currentSettings.ai.adaptive.macro_timeframe) || "H1";
+    const macroFilter = (currentSettings && currentSettings.ai && currentSettings.ai.adaptive && currentSettings.ai.adaptive.macro_trend_filter !== undefined) ? currentSettings.ai.adaptive.macro_trend_filter : true;
+
     return {
+        strategy_profile: activeProfile,
         mt5: {
             account: getNum("mt5_account"),
             password: getVal("mt5_password"),
@@ -430,6 +528,8 @@ function collectForm() {
                 macd_slow: getNum("ai_adaptive_macd_slow"),
                 macd_signal: getNum("ai_adaptive_macd_signal"),
                 regime_lookback: getNum("ai_adaptive_regime_lookback"),
+                macro_trend_filter: macroFilter,
+                macro_timeframe: macroTF,
             },
             signal_thresholds: {
                 prob_offset: getFloat("ai_signal_prob_offset"),
