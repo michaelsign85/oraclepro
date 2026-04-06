@@ -462,6 +462,38 @@ class TradingEngine:
                     )
                     return "BLOCK"
 
+                # (D) M15 trend confirmation — camada intermediária
+                m15_trend = "NEUTRAL"
+                try:
+                    rates_m15 = mt5_mod.copy_rates_from_pos(
+                        symbol, mt5_mod.TIMEFRAME_M15, 0, 60
+                    )
+                    if rates_m15 is not None and len(rates_m15) >= 30:
+                        df_m15 = pd.DataFrame(rates_m15)
+                        close_m15 = df_m15["close"]
+                        ema8_m15 = close_m15.ewm(span=8, adjust=False).mean()
+                        ema21_m15 = close_m15.ewm(span=21, adjust=False).mean()
+                        slope_m15 = ema8_m15.iloc[-1] - ema8_m15.iloc[-3]
+                        gap_m15 = abs(ema8_m15.iloc[-1] - ema21_m15.iloc[-1]) / close_m15.iloc[-1]
+                        if gap_m15 > 0.0002 and ema8_m15.iloc[-1] > ema21_m15.iloc[-1] and slope_m15 > 0:
+                            m15_trend = "UP"
+                        elif gap_m15 > 0.0002 and ema8_m15.iloc[-1] < ema21_m15.iloc[-1] and slope_m15 < 0:
+                            m15_trend = "DOWN"
+                except Exception:
+                    m15_trend = htf_trend  # fallback: usa H1 se M15 falhar
+
+                # Bloqueia se M15 contradiz a direção da trade
+                m15_contra = (
+                    (direction == "BUY" and m15_trend == "DOWN")
+                    or (direction == "SELL" and m15_trend == "UP")
+                )
+                if m15_contra:
+                    logger.info(
+                        "[USDJPY] ❌ Blocked: M15_CONTRA_TREND — %s contra M15=%s",
+                        direction, m15_trend,
+                    )
+                    return "BLOCK"
+
                 # (B) RSI Dead Zone 45-55 → zona sem convicção
                 if rsi_val is not None and 45 <= rsi_val <= 55:
                     logger.info(
@@ -502,8 +534,8 @@ class TradingEngine:
                     return "BLOCK"
 
                 logger.info(
-                    "[USDJPY] ✅ Passed surgical filter: HTF=%s, RSI=%.1f, Momentum=OK",
-                    htf_trend, rsi_val or 50,
+                    "[USDJPY] ✅ Passed surgical filter: HTF=%s, M15=%s, RSI=%.1f, Momentum=OK",
+                    htf_trend, m15_trend, rsi_val or 50,
                 )
 
             # ── 3. Decisão ───────────────────────────────────────────────
