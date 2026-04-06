@@ -184,6 +184,17 @@ class TradingEngine:
                 logger.warning("[%s] Sem dados. Pulando.", symbol)
                 return
 
+            # ── Proteção contra dados stale ──────────────────────────────
+            last_bar = df.index[-1]
+            from datetime import datetime as _dt
+            data_age_min = (_dt.utcnow() - last_bar.to_pydatetime()).total_seconds() / 60
+            if data_age_min > 15:  # M5: mais de 15 min = 3 candles atrasado
+                logger.warning(
+                    "[%s] ⚠️ DADOS STALE (%.0f min). Pulando para evitar decisões com dados velhos.",
+                    symbol, data_age_min,
+                )
+                return
+
             # Pipeline de pré-processamento
             df_clean = self.pipeline.clean(df)
             df_enriched = self.pipeline.add_indicators(df_clean)

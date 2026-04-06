@@ -174,6 +174,12 @@ class DataCollector:
         # Garantir que o símbolo está subscrito para receber dados em tempo real
         mt5.symbol_select(broker_symbol, True)
 
+        # Timeframe → máximo de idade aceitável (em minutos)
+        _STALE_LIMITS = {
+            "M1": 5, "M5": 15, "M15": 30, "M30": 60,
+            "H1": 120, "H4": 480, "D1": 1560, "W1": 10800,
+        }
+
         if date_from is None:
             rates = mt5.copy_rates_from_pos(broker_symbol, tf, 0, bars)
         else:
@@ -187,6 +193,42 @@ class DataCollector:
         df["time"] = pd.to_datetime(df["time"], unit="s")
         df.set_index("time", inplace=True)
         df.rename(columns={"real_volume": "volume"}, inplace=True, errors="ignore")
+
+        # ── Detecção de dados stale ──────────────────────────────────
+        last_bar_time = df.index[-1]
+        now_utc = datetime.utcnow()
+        age_minutes = (now_utc - last_bar_time.to_pydatetime()).total_seconds() / 60
+        stale_limit = _STALE_LIMITS.get(tf_key, 60)
+
+        if age_minutes > stale_limit:
+            logger.warning(
+                "⚠️  DADOS STALE [%s %s] — Último candle: %s (%.0f min atrás, limite: %d min). "
+                "Possível feed desconectado no MT5.",
+                logical, tf_key, last_bar_time.strftime("%Y-%m-%d %H:%M"),
+                age_minutes, stale_limit,
+            )
+            # Tentar forçar refresh: desativar e reativar o símbolo
+            mt5.symbol_select(broker_symbol, False)
+            mt5.symbol_select(broker_symbol, True)
+            # Retry única
+            rates2 = mt5.copy_rates_from_pos(broker_symbol, tf, 0, bars)
+            if rates2 is not None and len(rates2) > 0:
+                df2 = pd.DataFrame(rates2)
+                df2["time"] = pd.to_datetime(df2["time"], unit="s")
+                df2.set_index("time", inplace=True)
+                df2.rename(columns={"real_volume": "volume"}, inplace=True, errors="ignore")
+                new_age = (now_utc - df2.index[-1].to_pydatetime()).total_seconds() / 60
+                if new_age < age_minutes:
+                    logger.info("[%s] Dados atualizados após re-subscribe (era %.0fmin, agora %.0fmin)",
+                                logical, age_minutes, new_age)
+                    df = df2
+                    age_minutes = new_age
+                else:
+                    logger.warning("[%s] Re-subscribe NÃO resolveu. Dados ainda com %.0fmin de atraso.",
+                                   logical, new_age)
+        else:
+            logger.debug("[%s %s] Último candle: %s (%.1f min atrás ✓)",
+                         logical, tf_key, last_bar_time.strftime("%H:%M"), age_minutes)
 
         if broker_symbol != logical:
             logger.debug("[%s] Dados buscados como '%s' (mapeamento broker)", logical, broker_symbol)
