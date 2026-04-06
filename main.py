@@ -146,6 +146,9 @@ class TradingEngine:
                 # ── 5. Trailing Stop em TODAS as posições abertas ────────────
                 self.risk.apply_trailing_stop()
 
+                # ── 5b. Smart Position Monitor (gestão ativa com IA) ─────────
+                self.risk.smart_position_monitor()
+
                 # ── 6. Monitorar posições sintéticas (trailing + spike protection) ─
                 if self._settings.automatic_synthetics.enabled:
                     self._monitor_synthetic_positions()
