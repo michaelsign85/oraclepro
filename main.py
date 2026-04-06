@@ -452,6 +452,60 @@ class TradingEngine:
                     logger.debug("[%s] BLOCK SELL — Preço (%.5f) muito colado na BB Inferior (%.5f)", symbol, close_price, bb_lower)
                     return "BLOCK"
 
+            # ── 2.7 Filtro Cirúrgico USDJPY ─────────────────────────────
+            if symbol == "USDJPY":
+                # (A) HTF NEUTRAL = sem tendência clara → bloqueia
+                if htf_trend == "NEUTRAL":
+                    logger.info(
+                        "[USDJPY] ❌ Blocked: HTF_NEUTRAL — sem tendência clara no %s",
+                        htf_label,
+                    )
+                    return "BLOCK"
+
+                # (B) RSI Dead Zone 45-55 → zona sem convicção
+                if rsi_val is not None and 45 <= rsi_val <= 55:
+                    logger.info(
+                        "[USDJPY] ❌ Blocked: RSI_NEUTRAL_ZONE (RSI=%.1f)",
+                        rsi_val,
+                    )
+                    return "BLOCK"
+
+                # (C) Momentum confirmation — MACD hist ou impulse candle
+                momentum_ok = False
+                try:
+                    if "macd_hist" in df_m1.columns and len(df_m1) >= 3:
+                        macd_h = df_m1["macd_hist"].iloc[-1]
+                        macd_h_prev = df_m1["macd_hist"].iloc[-2]
+                        if direction == "BUY" and macd_h > 0 and macd_h > macd_h_prev:
+                            momentum_ok = True
+                        elif direction == "SELL" and macd_h < 0 and macd_h < macd_h_prev:
+                            momentum_ok = True
+
+                    # Fallback: impulse candle (body > 60% do range, alinhado à direção)
+                    if not momentum_ok and len(df_m1) >= 1:
+                        last = df_m1.iloc[-1]
+                        body = abs(last["close"] - last["open"])
+                        wick = last["high"] - last["low"]
+                        if wick > 0 and body / wick > 0.6:
+                            if direction == "BUY" and last["close"] > last["open"]:
+                                momentum_ok = True
+                            elif direction == "SELL" and last["close"] < last["open"]:
+                                momentum_ok = True
+                except Exception:
+                    momentum_ok = True  # em caso de erro, não bloqueia
+
+                if not momentum_ok:
+                    logger.info(
+                        "[USDJPY] ❌ Blocked: WEAK_MOMENTUM — sem confirmação para %s",
+                        direction,
+                    )
+                    return "BLOCK"
+
+                logger.info(
+                    "[USDJPY] ✅ Passed surgical filter: HTF=%s, RSI=%.1f, Momentum=OK",
+                    htf_trend, rsi_val or 50,
+                )
+
             # ── 3. Decisão ───────────────────────────────────────────────
             aligned = (
                 (direction == "BUY" and htf_trend in ("UP", "NEUTRAL"))
