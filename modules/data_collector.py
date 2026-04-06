@@ -90,6 +90,19 @@ class DataCollector:
                 account_info.login,
             )
 
+        # ── Subscrever todos os símbolos no MarketWatch ─────────────
+        all_symbols = list(self._cfg.trading.symbols)
+        if hasattr(self._cfg, 'automatic_gold') and self._cfg.automatic_gold.enabled:
+            gold_sym = self._cfg.automatic_gold.symbol
+            if gold_sym not in all_symbols:
+                all_symbols.append(gold_sym)
+        for sym in all_symbols:
+            broker_sym = self.resolve_symbol(sym)
+            if not mt5.symbol_select(broker_sym, True):
+                logger.warning("Falha ao subscrever %s (%s) no MarketWatch", sym, broker_sym)
+            else:
+                logger.info("Símbolo subscrito no MarketWatch: %s", broker_sym)
+
         self._connected = True
         return True
 
@@ -157,6 +170,9 @@ class DataCollector:
         tf = _TF_MAP.get(tf_key)
         if tf is None:
             raise ValueError(f"Timeframe inválido: {tf_key}")
+
+        # Garantir que o símbolo está subscrito para receber dados em tempo real
+        mt5.symbol_select(broker_symbol, True)
 
         if date_from is None:
             rates = mt5.copy_rates_from_pos(broker_symbol, tf, 0, bars)
