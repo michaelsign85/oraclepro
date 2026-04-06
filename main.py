@@ -1068,6 +1068,7 @@ class TradingEngine:
                 try:
                     self.risk.apply_breakeven()
                     self.risk.apply_trailing_stop()
+                    self.risk.smart_position_monitor()
                     self._check_early_exit()  # Consulta IA para ver reversões
                     # Monitor rápido de sintéticos (trailing + spike protection)
                     if synth_enabled:

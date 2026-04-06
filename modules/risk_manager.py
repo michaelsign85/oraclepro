@@ -618,6 +618,10 @@ class RiskManager:
 
                 # Só monitora posições em lucro (profit_dist > 0)
                 if profit_dist <= 0 or dollar_profit <= 0:
+                    logger.debug(
+                        "\U0001f9e0 SPM [%s #%d %s] Em prejuízo ($%.2f) — aguardando",
+                        "BUY" if is_buy else "SELL", pos.ticket, pos.symbol, dollar_profit,
+                    )
                     continue
 
                 # ATR para referência
@@ -640,6 +644,11 @@ class RiskManager:
                 _, activation_mult, _ = self._get_symbol_trail_params(pos.symbol)
                 trailing_threshold = atr * activation_mult
                 if profit_dist >= trailing_threshold:
+                    logger.debug(
+                        "\U0001f9e0 SPM [%s #%d %s] Trailing normal ativo ($%.2f, %.0f%% ATR) — não interferir",
+                        "BUY" if is_buy else "SELL", pos.ticket, pos.symbol,
+                        dollar_profit, (profit_dist / atr * 100),
+                    )
                     continue  # Trailing normal já cuida — não interferir
 
                 # ── Calcular indicadores de momentum ────────────────────
@@ -705,7 +714,19 @@ class RiskManager:
                     )
                     self._executor.close_position(pos.ticket, pos.symbol)
                     continue
-
+                elif momentum_against:
+                    logger.info(
+                        "\U0001f9e0 SPM [%s #%d %s] Momentum CONTRA mas lucro baixo ($%.2f, %.0f%% ATR < 30%%) — monitorando",
+                        "BUY" if is_buy else "SELL", pos.ticket, pos.symbol,
+                        dollar_profit, (profit_dist / atr * 100),
+                    )
+                else:
+                    logger.info(
+                        "\U0001f9e0 SPM [%s #%d %s] $%.2f lucro (%.0f%% ATR) | RSI=%.0f MACD=%.4f | Momentum OK — mantendo",
+                        "BUY" if is_buy else "SELL", pos.ticket, pos.symbol,
+                        dollar_profit, (profit_dist / atr * 100),
+                        rsi_now, macd_now,
+                    )
                 # ── Micro-Trail: proteger lucros pequenos ───────────────
                 # Se lucro >= 0.4× ATR mas < trailing threshold → micro trail
                 breakeven_mult, _, _ = self._get_symbol_trail_params(pos.symbol)
