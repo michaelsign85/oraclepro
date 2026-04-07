@@ -746,9 +746,12 @@ class TradingEngine:
                         elif pos.profit < -3.0 and tech_strength >= 0.60:
                             reversal = True
                             reason = f"Corte de perda — reversão forte (Força: {tech_strength:.2f}, Lucro: ${pos.profit:.2f})"
-                    elif current_high >= bb_upper and pos.profit > 0:
-                        reversal = True
-                        reason = f"Bollinger Superior tocada ({current_high:.5f} >= {bb_upper:.5f})"
+                    elif current_high >= bb_upper and pos.profit > 1.00:
+                        # BB + RSI overbought = reversão provável
+                        rsi_ee = df_enriched["rsi"].iloc[-1] if "rsi" in df_enriched.columns else 50
+                        if rsi_ee >= 70:
+                            reversal = True
+                            reason = f"BB Superior + RSI overbought (RSI={rsi_ee:.0f}, High={current_high:.5f})"
                 elif pos.type == mt5.ORDER_TYPE_SELL:
                     if tech_direction == "BUY" and tech_strength >= 0.45:
                         if pos.profit > 0:
@@ -757,12 +760,15 @@ class TradingEngine:
                         elif pos.profit < -3.0 and tech_strength >= 0.60:
                             reversal = True
                             reason = f"Corte de perda — reversão forte (Força: {tech_strength:.2f}, Lucro: ${pos.profit:.2f})"
-                    elif current_low <= bb_lower and pos.profit > 0:
-                        reversal = True
-                        reason = f"Bollinger Inferior tocada ({current_low:.5f} <= {bb_lower:.5f})"
+                    elif current_low <= bb_lower and pos.profit > 1.00:
+                        # BB + RSI oversold = reversão provável
+                        rsi_ee = df_enriched["rsi"].iloc[-1] if "rsi" in df_enriched.columns else 50
+                        if rsi_ee <= 30:
+                            reversal = True
+                            reason = f"BB Inferior + RSI oversold (RSI={rsi_ee:.0f}, Low={current_low:.5f})"
 
                 # ── Camada 2: Smart Profit Guard (perda de momentum) ─────
-                if not reversal and pos.profit >= 1.50:
+                if not reversal and pos.profit >= 3.00:
                     spg_close, spg_reason = self._smart_profit_guard(
                         pos, df_enriched, tech_direction, tech_strength
                     )

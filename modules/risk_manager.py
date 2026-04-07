@@ -702,8 +702,8 @@ class RiskManager:
                         momentum_against = True
                         exit_reason = f"EMA8>EMA21 + RSI forte ({rsi_now:.0f})"
 
-                # ── Ação: Fecha se lucro >= 0.3× ATR E momentum contra ──
-                min_profit_to_exit = atr * 0.3  # Pelo menos 30% do ATR em lucro
+                # ── Ação: Fecha se lucro >= 0.7× ATR E momentum contra ──
+                min_profit_to_exit = atr * 0.7  # Pelo menos 70% do ATR (cobrir comissão)
                 if momentum_against and profit_dist >= min_profit_to_exit:
                     logger.info(
                         "🧠 SPM EXIT %s #%d %s — Fechando com $%.2f lucro | Motivo: %s | "
@@ -731,11 +731,11 @@ class RiskManager:
                 # Se lucro >= 0.4× ATR mas < trailing threshold → micro trail
                 breakeven_mult, _, _ = self._get_symbol_trail_params(pos.symbol)
                 be_threshold = atr * breakeven_mult
-                micro_trail_threshold = atr * 0.4
+                micro_trail_threshold = atr * 0.8
 
                 if profit_dist >= micro_trail_threshold and profit_dist < trailing_threshold:
-                    # Trail a 60% do lucro (conservador)
-                    lock_pct = 0.50
+                    # Trail conservador — trava 35% do lucro para dar espaço ao trade
+                    lock_pct = 0.35
                     if is_buy:
                         micro_sl = round(pos.price_open + profit_dist * lock_pct, digits)
                         max_allowed = round(current - min_dist, digits)
