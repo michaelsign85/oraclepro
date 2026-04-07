@@ -148,6 +148,7 @@ const PRESETS = {
 // IDs dos campos que SÃO editáveis mesmo em modo preset (não-Pro)
 const ALWAYS_EDITABLE = [
     "trading_lot_size",
+    "trading_hours_start", "trading_hours_end",
     "mt5_account", "mt5_password", "mt5_server", "mt5_path", "mt5_timeout_ms",
 ];
 
