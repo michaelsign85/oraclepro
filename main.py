@@ -462,6 +462,7 @@ class TradingEngine:
 
             # ── 2.6 RSI Directional Filter (forex genérico, exceto USDJPY/XAUUSD) ─
             if symbol not in ("USDJPY", "XAUUSD") and rsi_val is not None:
+                # Contra-momentum: evitar operar contra a força dominante
                 if direction == "SELL" and rsi_val > 60:
                     logger.info(
                         "[%s] ❌ BLOCK SELL — RSI alto (%.1f > 60) indica bounce/recuperação",
@@ -471,6 +472,19 @@ class TradingEngine:
                 if direction == "BUY" and rsi_val < 40:
                     logger.info(
                         "[%s] ❌ BLOCK BUY — RSI baixo (%.1f < 40) indica pressão vendedora",
+                        symbol, rsi_val,
+                    )
+                    return "BLOCK"
+                # Overbought/Oversold: evitar comprar no topo ou vender no fundo
+                if direction == "BUY" and rsi_val > 75:
+                    logger.info(
+                        "[%s] ❌ BLOCK BUY — RSI overbought (%.1f > 75) mercado exausto",
+                        symbol, rsi_val,
+                    )
+                    return "BLOCK"
+                if direction == "SELL" and rsi_val < 25:
+                    logger.info(
+                        "[%s] ❌ BLOCK SELL — RSI oversold (%.1f < 25) mercado exausto",
                         symbol, rsi_val,
                     )
                     return "BLOCK"

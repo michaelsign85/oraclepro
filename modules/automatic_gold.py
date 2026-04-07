@@ -267,13 +267,16 @@ class AutomaticGoldEngine:
                     return ("RANGE_BOUNCE", "SELL",
                             f"RSI overbought ({rsi:.0f}) + BB superior ({bb_pos:.2f})")
 
-            # Em RANGE, se IA tem sinal forte e RSI não contradiz
-            if ai_direction == "BUY" and rsi < 60 and bb_pos < 0.65:
-                return ("AI_CONFIRMED", "BUY",
-                        f"IA diz BUY em RANGE, RSI={rsi:.0f}, BB={bb_pos:.2f}")
-            if ai_direction == "SELL" and rsi > 40 and bb_pos > 0.35:
-                return ("AI_CONFIRMED", "SELL",
-                        f"IA diz SELL em RANGE, RSI={rsi:.0f}, BB={bb_pos:.2f}")
+            # Em RANGE, se IA tem sinal forte e RSI/MACD não contradiz
+            # RSI entre 25-60 (não oversold extremo) + MACD não fortemente contra
+            if ai_direction == "BUY" and 25 < rsi < 60 and bb_pos < 0.65:
+                if macd_hist > -0.5:  # MACD não em crash
+                    return ("AI_CONFIRMED", "BUY",
+                            f"IA diz BUY em RANGE, RSI={rsi:.0f}, BB={bb_pos:.2f}, MACD_H={macd_hist:.2f}")
+            if ai_direction == "SELL" and 40 < rsi < 75 and bb_pos > 0.35:
+                if macd_hist < 0.5:  # MACD não em rally
+                    return ("AI_CONFIRMED", "SELL",
+                            f"IA diz SELL em RANGE, RSI={rsi:.0f}, BB={bb_pos:.2f}, MACD_H={macd_hist:.2f}")
 
             # RANGE sem IA: usar MACD + EMA crossover como fallback técnico
             if ai_direction is None:
