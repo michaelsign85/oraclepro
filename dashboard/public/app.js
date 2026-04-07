@@ -94,7 +94,7 @@ const PRESETS = {
     moderado: {
         label: "⚖️ Moderado",
         badgeClass: "badge-warning",
-        description: "Swing Trading em M15. Equilíbrio entre frequência e qualidade. SL 1.8× ATR, R:R 1.5:1. Máx 5 posições.",
+        description: "Swing Trading em M15. Equilíbrio entre frequência e qualidade. SL 1.8× ATR, R:R 1.7:1. Máx 5 posições. Cooldown automático de 45min.",
         symbols: ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "BTCUSD"],
         trading: {
             timeframe: "M15",
@@ -104,7 +104,7 @@ const PRESETS = {
             max_positions_total: 5,
             allowed_hours: { start: "08:00", end: "22:00" },
         },
-        ai: { adaptive: { trend_threshold: 0.30, macro_timeframe: "H1", macro_trend_filter: true } },
+        ai: { adaptive: { trend_threshold: 0.25, macro_timeframe: "H1", macro_trend_filter: true } },
         risk: {
             max_risk_per_trade_pct: 1.5,
             max_daily_loss_pct: 4,
@@ -112,9 +112,9 @@ const PRESETS = {
             atr_tp_multiplier: 3.0,
             breakeven_enabled: true,
             breakeven_activation_pct: 1.0,
-            trailing_stop: { enabled: true, activation_pct: 1.5, step_pct: 0.4 },
+            trailing_stop: { enabled: true, activation_pct: 1.2, step_pct: 0.3 },
         },
-        thresholds: { prob_offset: 0.04, min_confidence: 0.30, ranging_confidence: 0.35, min_rr: 1.5 },
+        thresholds: { prob_offset: 0.04, min_confidence: 0.25, ranging_confidence: 0.32, min_rr: 1.5 },
     },
     agressivo: {
         label: "🔥 Agressivo",

@@ -65,7 +65,13 @@ class TradingEngine:
         # Controle anti-overtrading
         self._last_trade_time: dict[str, float] = {}    # symbol → timestamp
         self._last_direction: dict[str, str] = {}       # symbol → "BUY"/"SELL"
-        self._cooldown_seconds = 900  # 15 min cooldown — 3 candles M5 (alinhado com AutoGold)
+        self._cooldown_seconds = 900  # base cooldown (auto-ajustado por timeframe)
+
+    @property
+    def _effective_cooldown(self) -> int:
+        """Cooldown dinâmico: ~2 candles do timeframe ativo."""
+        tf_intervals = {"M1": 120, "M5": 900, "M15": 2700, "M30": 3600, "H1": 7200, "H4": 28800}
+        return tf_intervals.get(self._settings.trading.timeframe, 900)
 
     # ── Inicialização ────────────────────────────────────────────────────────
 
@@ -178,7 +184,7 @@ class TradingEngine:
         try:
             # ── Cooldown: evita overtrading no mesmo símbolo ─────────────
             last_time = self._last_trade_time.get(symbol, 0)
-            if time.time() - last_time < self._cooldown_seconds:
+            if time.time() - last_time < self._effective_cooldown:
                 return  # silencioso — aguardar cooldown
 
             # Coletar dados
@@ -464,37 +470,40 @@ class TradingEngine:
                     )
                     return "BLOCK"
 
-                # (D) M15 trend confirmation — camada intermediária
-                m15_trend = "NEUTRAL"
-                try:
-                    rates_m15 = mt5_mod.copy_rates_from_pos(
-                        symbol, mt5_mod.TIMEFRAME_M15, 0, 60
-                    )
-                    if rates_m15 is not None and len(rates_m15) >= 30:
-                        df_m15 = pd.DataFrame(rates_m15)
-                        close_m15 = df_m15["close"]
-                        ema8_m15 = close_m15.ewm(span=8, adjust=False).mean()
-                        ema21_m15 = close_m15.ewm(span=21, adjust=False).mean()
-                        slope_m15 = ema8_m15.iloc[-1] - ema8_m15.iloc[-3]
-                        gap_m15 = abs(ema8_m15.iloc[-1] - ema21_m15.iloc[-1]) / close_m15.iloc[-1]
-                        if gap_m15 > 0.0002 and ema8_m15.iloc[-1] > ema21_m15.iloc[-1] and slope_m15 > 0:
-                            m15_trend = "UP"
-                        elif gap_m15 > 0.0002 and ema8_m15.iloc[-1] < ema21_m15.iloc[-1] and slope_m15 < 0:
-                            m15_trend = "DOWN"
-                except Exception:
-                    m15_trend = htf_trend  # fallback: usa H1 se M15 falhar
+                # (D) M15 trend confirmation — só útil quando trading em M5 ou M1
+                #     Se trading é M15+, o df_m1 JÁ É dados M15 → skip
+                _skip_m15_filter = self._settings.trading.timeframe in ("M15", "M30", "H1", "H4", "D1")
+                m15_trend = htf_trend  # default: herda H1
+                if not _skip_m15_filter:
+                    try:
+                        rates_m15 = mt5_mod.copy_rates_from_pos(
+                            symbol, mt5_mod.TIMEFRAME_M15, 0, 60
+                        )
+                        if rates_m15 is not None and len(rates_m15) >= 30:
+                            df_m15 = pd.DataFrame(rates_m15)
+                            close_m15 = df_m15["close"]
+                            ema8_m15 = close_m15.ewm(span=8, adjust=False).mean()
+                            ema21_m15 = close_m15.ewm(span=21, adjust=False).mean()
+                            slope_m15 = ema8_m15.iloc[-1] - ema8_m15.iloc[-3]
+                            gap_m15 = abs(ema8_m15.iloc[-1] - ema21_m15.iloc[-1]) / close_m15.iloc[-1]
+                            if gap_m15 > 0.0002 and ema8_m15.iloc[-1] > ema21_m15.iloc[-1] and slope_m15 > 0:
+                                m15_trend = "UP"
+                            elif gap_m15 > 0.0002 and ema8_m15.iloc[-1] < ema21_m15.iloc[-1] and slope_m15 < 0:
+                                m15_trend = "DOWN"
+                    except Exception:
+                        m15_trend = htf_trend
 
-                # Bloqueia se M15 contradiz a direção da trade
-                m15_contra = (
-                    (direction == "BUY" and m15_trend == "DOWN")
-                    or (direction == "SELL" and m15_trend == "UP")
-                )
-                if m15_contra:
-                    logger.info(
-                        "[USDJPY] ❌ Blocked: M15_CONTRA_TREND — %s contra M15=%s",
-                        direction, m15_trend,
+                    # Bloqueia se M15 contradiz a direção da trade
+                    m15_contra = (
+                        (direction == "BUY" and m15_trend == "DOWN")
+                        or (direction == "SELL" and m15_trend == "UP")
                     )
-                    return "BLOCK"
+                    if m15_contra:
+                        logger.info(
+                            "[USDJPY] ❌ Blocked: M15_CONTRA_TREND — %s contra M15=%s",
+                            direction, m15_trend,
+                        )
+                        return "BLOCK"
 
                 # (B) RSI Dead Zone 45-55 → zona sem convicção
                 if rsi_val is not None and 45 <= rsi_val <= 55:
