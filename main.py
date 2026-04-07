@@ -900,9 +900,14 @@ class TradingEngine:
         if not hasattr(self, "_last_aira_check"):
             self._last_aira_check: dict[str, float] = {}
 
-        # Timer: só roda a cada candle
+        # Timer: roda a cada 60s (rápido para reagir, leve para não sobrecarregar)
+        # O pipeline completo (LSTM+Técnica) é pesado — 10s seria excessivo,
+        # mas 60s permite cortar perdas antes de 1 candle inteiro passar.
+        recheck_interval = 60
+
+        # Mínimo de tempo aberta antes de AIRA agir (2 candles)
         _tf_sec = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600}
-        recheck_interval = _tf_sec.get(self._settings.trading.timeframe, 300)
+        min_open_time = _tf_sec.get(self._settings.trading.timeframe, 300) * 2
 
         positions = self.executor.get_open_positions()
         if not positions:
@@ -918,7 +923,7 @@ class TradingEngine:
                 continue
 
             # Skip posições abertas há menos de 2 candles (dar tempo ao trade)
-            if (now - pos.time) < recheck_interval * 2:
+            if (now - pos.time) < min_open_time:
                 continue
 
             # Skip sintéticos (têm monitor próprio)
