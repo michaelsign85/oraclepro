@@ -775,14 +775,11 @@ class TradingEngine:
                             reversal = True
                             reason = f"Corte de perda — reversão forte (Força: {tech_strength:.2f}, Lucro: ${pos.profit:.2f})"
                     elif current_high >= bb_upper and pos.profit > 1.00:
-                        # BB Superior tocada em BUY = zona de exaustão
+                        # BB + RSI overbought = reversão provável
                         rsi_ee = df_enriched["rsi"].iloc[-1] if "rsi" in df_enriched.columns else 50
                         if rsi_ee >= 70:
                             reversal = True
                             reason = f"BB Superior + RSI overbought (RSI={rsi_ee:.0f}, High={current_high:.5f})"
-                        elif rsi_ee >= 60 and pos.profit > 3.00:
-                            reversal = True
-                            reason = f"BB Superior + lucro bom (RSI={rsi_ee:.0f}, P&L=${pos.profit:.2f})"
                 elif pos.type == mt5.ORDER_TYPE_SELL:
                     if tech_direction == "BUY" and tech_strength >= 0.45:
                         if pos.profit > 0:
@@ -792,14 +789,11 @@ class TradingEngine:
                             reversal = True
                             reason = f"Corte de perda — reversão forte (Força: {tech_strength:.2f}, Lucro: ${pos.profit:.2f})"
                     elif current_low <= bb_lower and pos.profit > 1.00:
-                        # BB Inferior tocada em SELL = zona de exaustão
+                        # BB + RSI oversold = reversão provável
                         rsi_ee = df_enriched["rsi"].iloc[-1] if "rsi" in df_enriched.columns else 50
                         if rsi_ee <= 30:
                             reversal = True
                             reason = f"BB Inferior + RSI oversold (RSI={rsi_ee:.0f}, Low={current_low:.5f})"
-                        elif rsi_ee <= 40 and pos.profit > 3.00:
-                            reversal = True
-                            reason = f"BB Inferior + lucro bom (RSI={rsi_ee:.0f}, P&L=${pos.profit:.2f})"
 
                 # ── Camada 2: Smart Profit Guard (perda de momentum) ─────
                 if not reversal and pos.profit >= 3.00:
