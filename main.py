@@ -463,19 +463,20 @@ class TradingEngine:
             # ── 2.6 RSI Directional Filter (forex genérico, exceto USDJPY/XAUUSD) ─
             if symbol not in ("USDJPY", "XAUUSD") and rsi_val is not None:
                 # Contra-momentum: evitar operar contra a força dominante
-                if direction == "SELL" and rsi_val > 60:
+                # MAS permitir em extremos (RSI < 25 ou > 75) = oportunidade de reversão
+                if direction == "SELL" and 60 < rsi_val <= 75:
                     logger.info(
                         "[%s] ❌ BLOCK SELL — RSI alto (%.1f > 60) indica bounce/recuperação",
                         symbol, rsi_val,
                     )
                     return "BLOCK"
-                if direction == "BUY" and rsi_val < 40:
+                if direction == "BUY" and 25 <= rsi_val < 40:
                     logger.info(
-                        "[%s] ❌ BLOCK BUY — RSI baixo (%.1f < 40) indica pressão vendedora",
+                        "[%s] ❌ BLOCK BUY — RSI baixo (%.1f, zona 25-40) indica pressão vendedora",
                         symbol, rsi_val,
                     )
                     return "BLOCK"
-                # Overbought/Oversold: evitar comprar no topo ou vender no fundo
+                # Overbought/Oversold extremo: evitar comprar no topo ou vender no fundo
                 if direction == "BUY" and rsi_val > 75:
                     logger.info(
                         "[%s] ❌ BLOCK BUY — RSI overbought (%.1f > 75) mercado exausto",
@@ -488,6 +489,18 @@ class TradingEngine:
                         symbol, rsi_val,
                     )
                     return "BLOCK"
+                # RSI < 25 + BUY = reversão oversold → passa para os outros filtros
+                if direction == "BUY" and rsi_val < 25:
+                    logger.info(
+                        "[%s] ✅ RSI extremo oversold (%.1f < 25) — BUY reversal permitido, validando demais filtros",
+                        symbol, rsi_val,
+                    )
+                # RSI > 75 + SELL = reversão overbought → passa para os outros filtros
+                if direction == "SELL" and rsi_val > 75:
+                    logger.info(
+                        "[%s] ✅ RSI extremo overbought (%.1f > 75) — SELL reversal permitido, validando demais filtros",
+                        symbol, rsi_val,
+                    )
 
             # ── 2.7 Filtro Cirúrgico USDJPY ─────────────────────────────
             if symbol == "USDJPY":
