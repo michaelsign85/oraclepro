@@ -460,6 +460,21 @@ class TradingEngine:
                     logger.debug("[%s] BLOCK SELL — Preço (%.5f) muito colado na BB Inferior (%.5f)", symbol, close_price, bb_lower)
                     return "BLOCK"
 
+            # ── 2.6 RSI Directional Filter (forex genérico, exceto USDJPY/XAUUSD) ─
+            if symbol not in ("USDJPY", "XAUUSD") and rsi_val is not None:
+                if direction == "SELL" and rsi_val > 60:
+                    logger.info(
+                        "[%s] ❌ BLOCK SELL — RSI alto (%.1f > 60) indica bounce/recuperação",
+                        symbol, rsi_val,
+                    )
+                    return "BLOCK"
+                if direction == "BUY" and rsi_val < 40:
+                    logger.info(
+                        "[%s] ❌ BLOCK BUY — RSI baixo (%.1f < 40) indica pressão vendedora",
+                        symbol, rsi_val,
+                    )
+                    return "BLOCK"
+
             # ── 2.7 Filtro Cirúrgico USDJPY ─────────────────────────────
             if symbol == "USDJPY":
                 # (A) HTF NEUTRAL = sem tendência clara → bloqueia
@@ -523,17 +538,7 @@ class TradingEngine:
                             momentum_ok = True
                         elif direction == "SELL" and macd_h < 0 and macd_h < macd_h_prev:
                             momentum_ok = True
-
-                    # Fallback: impulse candle (body > 60% do range, alinhado à direção)
-                    if not momentum_ok and len(df_m1) >= 1:
-                        last = df_m1.iloc[-1]
-                        body = abs(last["close"] - last["open"])
-                        wick = last["high"] - last["low"]
-                        if wick > 0 and body / wick > 0.6:
-                            if direction == "BUY" and last["close"] > last["open"]:
-                                momentum_ok = True
-                            elif direction == "SELL" and last["close"] < last["open"]:
-                                momentum_ok = True
+                    # Sem fallback: MACD deve confirmar a direção, sem exceções
                 except Exception:
                     momentum_ok = True  # em caso de erro, não bloqueia
 
@@ -874,6 +879,144 @@ class TradingEngine:
 
         return False, ""
 
+    # ── AI Position Re-Analyzer (AIRA) ──────────────────────────────────────
+
+    def _ai_position_reanalyze(self) -> None:
+        """
+        AI Position Re-Analyzer (AIRA) — Reavalia posições abertas com pipeline
+        completo (LSTM + Técnica + Regime).
+
+        Executa a cada candle (M5=5min, M15=15min). Para cada posição:
+        - Gera novo sinal IA completo para o símbolo
+        - Se a IA CONTRADIZ a posição com confiança suficiente → fecha
+        - Se a IA CONCORDA → mantém (trade saudável)
+
+        Decisões:
+        - WIN  + IA contrária (conf >= 0.20) → Fecha para proteger lucro
+        - LOSS + IA contrária (conf >= 0.30) → Corte inteligente antes do SL
+        - IA concorda ou NEUTRAL → Mantém posição
+        """
+        now = time.time()
+        if not hasattr(self, "_last_aira_check"):
+            self._last_aira_check: dict[str, float] = {}
+
+        # Timer: só roda a cada candle
+        _tf_sec = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600}
+        recheck_interval = _tf_sec.get(self._settings.trading.timeframe, 300)
+
+        positions = self.executor.get_open_positions()
+        if not positions:
+            return
+
+        import MetaTrader5 as mt5
+
+        for pos in positions:
+            sym = pos.symbol
+
+            # Skip se verificado recentemente
+            if (now - self._last_aira_check.get(sym, 0)) < recheck_interval:
+                continue
+
+            # Skip posições abertas há menos de 2 candles (dar tempo ao trade)
+            if (now - pos.time) < recheck_interval * 2:
+                continue
+
+            # Skip sintéticos (têm monitor próprio)
+            if any(s in sym for s in ("Boom", "Crash", "Volatility")):
+                continue
+
+            self._last_aira_check[sym] = now
+
+            try:
+                # ── Pipeline completo: fetch → indicators → LSTM → sinal ──
+                df = self.collector.fetch_ohlcv(symbol=sym, bars=500)
+                if df.empty or len(df) < 60:
+                    continue
+
+                df_clean = self.pipeline.clean(df)
+                df_enriched = self.pipeline.add_indicators(df_clean)
+                df_normalized = self.pipeline.normalize(df_enriched, fit=True)
+
+                features = [f for f in self._settings.ai.lstm.features
+                            if f in df_normalized.columns]
+                X, _ = self.pipeline.create_sequences(
+                    df_normalized, features,
+                    seq_length=self._settings.ai.lstm.sequence_length,
+                )
+                if len(X) == 0:
+                    continue
+
+                X_latest = X[-1:].copy()
+
+                signal = self.brain.generate_signal(
+                    df=df_enriched,
+                    X_latest=X_latest,
+                    headlines=None,
+                    symbol=sym,
+                )
+
+                is_buy = pos.type == mt5.ORDER_TYPE_BUY
+                pos_dir = "BUY" if is_buy else "SELL"
+
+                # ── Verificar se IA contradiz ─────────────────────────────
+                ai_contradicts = (
+                    (is_buy and signal.direction == "SELL")
+                    or (not is_buy and signal.direction == "BUY")
+                )
+
+                if not ai_contradicts:
+                    logger.debug(
+                        "[AIRA] [%s] IA=%s (conf=%.2f) concorda com %s #%d (P&L: $%.2f) — mantendo",
+                        sym, signal.direction, signal.confidence, pos_dir, pos.ticket, pos.profit,
+                    )
+                    continue
+
+                # ── IA contradiz — decidir se fecha ──────────────────────
+                should_close = False
+                reason = ""
+
+                if pos.profit > 0.50:
+                    # Em lucro > $0.50 (acima da comissão) → proteger
+                    if signal.confidence >= 0.20:
+                        should_close = True
+                        reason = (
+                            f"AIRA Profit Protect: IA={signal.direction} "
+                            f"(conf={signal.confidence:.2f}), P&L=${pos.profit:.2f}"
+                        )
+
+                elif pos.profit < -0.50:
+                    # Em perda → corte inteligente se IA tem convicção
+                    if signal.confidence >= 0.30:
+                        should_close = True
+                        reason = (
+                            f"AIRA Smart Cut: IA={signal.direction} "
+                            f"(conf={signal.confidence:.2f}), P&L=${pos.profit:.2f} "
+                            f"— cortando antes do SL"
+                        )
+
+                if should_close:
+                    logger.warning(
+                        "[%s] 🧠 %s [Pos: %s #%d]",
+                        sym, reason, pos_dir, pos.ticket,
+                    )
+                    close_res = self.executor.close_position(pos.ticket)
+                    if close_res:
+                        self._last_trade_time[sym] = time.time() + 90
+                        self.orchestrator.on_error(
+                            f"AIRA fechou posição em {sym}",
+                            {"symbol": sym, "ticket": pos.ticket, "reason": reason},
+                        )
+                else:
+                    logger.info(
+                        "[AIRA] [%s] IA=%s (conf=%.2f) contradiz %s, mas P&L=$%.2f "
+                        "abaixo do threshold — mantendo #%d",
+                        sym, signal.direction, signal.confidence, pos_dir,
+                        pos.profit, pos.ticket,
+                    )
+
+            except Exception as exc:
+                logger.error("[AIRA] Erro ao reanalisar %s: %s", sym, exc)
+
     # ── Monitor Boom/Crash — Saída Rápida Pós-Spike ─────────────────────────
 
     def _monitor_synthetic_positions(self) -> None:
@@ -1173,6 +1316,7 @@ class TradingEngine:
                     self.risk.apply_trailing_stop()
                     self.risk.smart_position_monitor()
                     self._check_early_exit()  # Consulta IA para ver reversões
+                    self._ai_position_reanalyze()  # AIRA: reanálise completa a cada candle
                     # Monitor rápido de sintéticos (trailing + spike protection)
                     if synth_enabled:
                         self._monitor_synthetic_positions()
