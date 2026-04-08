@@ -766,8 +766,6 @@ class TradingEngine:
                 # ── Camada 1: Early Exit Original (reversão forte) ───────
                 # Para reversão de tendência: só fecha se posição em lucro OU
                 # se perda > $3 com reversão muito forte (>= 0.60) para cortar perdas
-                rsi_ee = df_enriched["rsi"].iloc[-1] if "rsi" in df_enriched.columns else 50
-
                 if pos.type == mt5.ORDER_TYPE_BUY:
                     if tech_direction == "SELL" and tech_strength >= 0.45:
                         if pos.profit > 0:
@@ -778,6 +776,7 @@ class TradingEngine:
                             reason = f"Corte de perda — reversão forte (Força: {tech_strength:.2f}, Lucro: ${pos.profit:.2f})"
                     elif current_high >= bb_upper and pos.profit > 1.00:
                         # BB + RSI overbought = reversão provável
+                        rsi_ee = df_enriched["rsi"].iloc[-1] if "rsi" in df_enriched.columns else 50
                         if rsi_ee >= 70:
                             reversal = True
                             reason = f"BB Superior + RSI overbought (RSI={rsi_ee:.0f}, High={current_high:.5f})"
@@ -791,31 +790,10 @@ class TradingEngine:
                             reason = f"Corte de perda — reversão forte (Força: {tech_strength:.2f}, Lucro: ${pos.profit:.2f})"
                     elif current_low <= bb_lower and pos.profit > 1.00:
                         # BB + RSI oversold = reversão provável
+                        rsi_ee = df_enriched["rsi"].iloc[-1] if "rsi" in df_enriched.columns else 50
                         if rsi_ee <= 30:
                             reversal = True
                             reason = f"BB Inferior + RSI oversold (RSI={rsi_ee:.0f}, Low={current_low:.5f})"
-
-                # ── Camada 1.5: Smart Loss Limiter (SLL) — corte urgente ─
-                # Roda a cada 10s no early exit loop. Não espera AIRA (60s).
-                # Exige loss significativo + RSI claramente contra a posição.
-                if not reversal and pos.profit < -15.0:
-                    is_buy_sll = pos.type == mt5.ORDER_TYPE_BUY
-                    rsi_contra = (
-                        (is_buy_sll and rsi_ee < 35)      # BUY mas RSI bearish
-                        or (not is_buy_sll and rsi_ee > 65)  # SELL mas RSI bullish
-                    )
-                    if rsi_contra:
-                        # Confirmar com técnica oposta (mesmo fraca)
-                        tech_contra = (
-                            (is_buy_sll and tech_direction == "SELL")
-                            or (not is_buy_sll and tech_direction == "BUY")
-                        )
-                        if tech_contra:
-                            reversal = True
-                            reason = (
-                                f"SLL Urgente: P&L=${pos.profit:.2f}, RSI={rsi_ee:.0f}, "
-                                f"Técnica={tech_direction}({tech_strength:.2f}) — cortando loss"
-                            )
 
                 # ── Camada 2: Smart Profit Guard (perda de momentum) ─────
                 if not reversal and pos.profit >= 3.00:
@@ -927,11 +905,9 @@ class TradingEngine:
         - Se a IA CONTRADIZ a posição com confiança suficiente → fecha
         - Se a IA CONCORDA → mantém (trade saudável)
 
-        Decisões (Smart Loss Limiter — thresholds progressivos):
-        - WIN  > $0.50 + IA contrária (conf >= 0.20) → Fecha para proteger lucro
-        - LOSS > $5    + IA contrária (conf >= 0.25) → Corte precoce
-        - LOSS > $10   + IA contrária (conf >= 0.20) → Corte agressivo
-        - LOSS > $20   + IA contrária (conf >= 0.15) → Corte urgente (quase certeza)
+        Decisões:
+        - WIN  + IA contrária (conf >= 0.20) → Fecha para proteger lucro
+        - LOSS + IA contrária (conf >= 0.30) → Corte inteligente antes do SL
         - IA concorda ou NEUTRAL → Mantém posição
         """
         now = time.time()
@@ -943,8 +919,9 @@ class TradingEngine:
         # mas 60s permite cortar perdas antes de 1 candle inteiro passar.
         recheck_interval = 60
 
-        # Mínimo de tempo aberta antes de AIRA agir (dinâmico por loss)
+        # Mínimo de tempo aberta antes de AIRA agir (2 candles)
         _tf_sec = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600}
+        min_open_time = _tf_sec.get(self._settings.trading.timeframe, 300) * 2
 
         positions = self.executor.get_open_positions()
         if not positions:
@@ -960,10 +937,7 @@ class TradingEngine:
                 continue
 
             # Skip posições abertas há menos de 2 candles (dar tempo ao trade)
-            # Exceção: se loss > $10, reduz para 1 candle (reagir mais rápido)
-            candle_sec = _tf_sec.get(self._settings.trading.timeframe, 300)
-            min_wait = candle_sec if pos.profit < -10.0 else candle_sec * 2
-            if (now - pos.time) < min_wait:
+            if (now - pos.time) < min_open_time:
                 continue
 
             # Skip sintéticos (têm monitor próprio)
@@ -1029,29 +1003,9 @@ class TradingEngine:
                             f"(conf={signal.confidence:.2f}), P&L=${pos.profit:.2f}"
                         )
 
-                elif pos.profit < -20.0:
-                    # Loss grande → corte urgente, threshold mínimo
-                    if signal.confidence >= 0.15:
-                        should_close = True
-                        reason = (
-                            f"AIRA Urgent Cut: IA={signal.direction} "
-                            f"(conf={signal.confidence:.2f}), P&L=${pos.profit:.2f} "
-                            f"— loss crítico, cortando"
-                        )
-
-                elif pos.profit < -10.0:
-                    # Loss médio → corte agressivo
-                    if signal.confidence >= 0.20:
-                        should_close = True
-                        reason = (
-                            f"AIRA Aggressive Cut: IA={signal.direction} "
-                            f"(conf={signal.confidence:.2f}), P&L=${pos.profit:.2f} "
-                            f"— cortando antes de piorar"
-                        )
-
-                elif pos.profit < -5.0:
-                    # Loss leve → corte se IA tem boa confiança
-                    if signal.confidence >= 0.25:
+                elif pos.profit < -0.50:
+                    # Em perda → corte inteligente se IA tem convicção
+                    if signal.confidence >= 0.30:
                         should_close = True
                         reason = (
                             f"AIRA Smart Cut: IA={signal.direction} "
