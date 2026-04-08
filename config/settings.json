@@ -1,5 +1,4 @@
 {
-    "strategy_profile": "agressivo",
     "mt5": {
         "account": 25306836,
         "password": "34uCsP;%[;?M",
@@ -180,8 +179,8 @@
             "bb_period": 20,
             "stoch_period": 8,
             "momentum_period": 8,
-            "signal_net_threshold": 0.12,
-            "min_confidence": 0.40,
+            "signal_net_threshold": 0.08,
+            "min_confidence": 0.35,
             "ranging_confidence": 0.42,
             "atr_sl_multiplier": 1.5,
             "atr_tp_multiplier": 2.8,
