@@ -66,12 +66,27 @@ class TradingEngine:
         self._last_trade_time: dict[str, float] = {}    # symbol → timestamp
         self._last_direction: dict[str, str] = {}       # symbol → "BUY"/"SELL"
         self._cooldown_seconds = 900  # base cooldown (auto-ajustado por timeframe)
+        self._last_trade_result: dict[str, str] = {}    # symbol → "win"/"loss"
+        self._consecutive_losses: dict[str, int] = {}   # symbol → count
 
     @property
     def _effective_cooldown(self) -> int:
-        """Cooldown dinâmico: ~2 candles do timeframe ativo."""
+        """Cooldown adaptativo: base do timeframe + penalidade por losses."""
         tf_intervals = {"M1": 120, "M5": 900, "M15": 2700, "M30": 3600, "H1": 7200, "H4": 28800}
         return tf_intervals.get(self._settings.trading.timeframe, 900)
+
+    def _get_adaptive_cooldown(self, symbol: str) -> int:
+        """Cooldown adaptativo por símbolo: win→base, loss→2×base, 3+losses→4×base."""
+        base = self._effective_cooldown
+        last_result = self._last_trade_result.get(symbol, "none")
+        consec = self._consecutive_losses.get(symbol, 0)
+        if consec >= 3:
+            return base * 4   # 3+ losses: 60 min em M5
+        if last_result == "loss":
+            return base * 2   # 1-2 losses: 30 min em M5
+        if last_result == "win":
+            return base        # win: cooldown normal (15 min)
+        return base
 
     # ── Inicialização ────────────────────────────────────────────────────────
 
@@ -158,6 +173,9 @@ class TradingEngine:
                 # ── 5c. AI Position Re-Analyzer (AIRA) ──────────────────────
                 self._ai_position_reanalyze()
 
+                # ── 5d. Rastrear resultados para cooldown adaptativo ─────────
+                self._track_closed_trades()
+
                 # ── 6. Monitorar posições sintéticas (trailing + spike protection) ─
                 if self._settings.automatic_synthetics.enabled:
                     self._monitor_synthetic_positions()
@@ -180,14 +198,60 @@ class TradingEngine:
 
                 time.sleep(self._settings.resilience.retry_delay_seconds)
 
+    # ── Rastrear fechamentos para cooldown adaptativo ────────────────────────
+
+    def _track_closed_trades(self) -> None:
+        """Verifica histórico recente e atualiza _last_trade_result / _consecutive_losses."""
+        import MetaTrader5 as mt5
+        from datetime import datetime, timedelta
+
+        try:
+            # Consultar deals fechados nos últimos 30 min
+            now = datetime.utcnow()
+            since = now - timedelta(minutes=30)
+            deals = mt5.history_deals_get(since, now)
+            if not deals:
+                return
+
+            # Filtrar apenas fechamentos (entry == 1 = saída)
+            if not hasattr(self, "_tracked_deals"):
+                self._tracked_deals: set = set()
+
+            for deal in deals:
+                if deal.entry != 1:  # 1 = deal de saída (close)
+                    continue
+                if deal.deal in self._tracked_deals:
+                    continue
+                self._tracked_deals.add(deal.deal)
+
+                sym = deal.symbol
+                if deal.profit >= 0:
+                    self._last_trade_result[sym] = "win"
+                    self._consecutive_losses[sym] = 0
+                else:
+                    self._last_trade_result[sym] = "loss"
+                    self._consecutive_losses[sym] = self._consecutive_losses.get(sym, 0) + 1
+                    logger.info(
+                        "[%s] Loss registrado (%.2f). Losses consecutivos: %d → cooldown aumentado.",
+                        sym, deal.profit, self._consecutive_losses[sym],
+                    )
+
+            # Limpar deals antigos para não acumular memória
+            if len(self._tracked_deals) > 500:
+                self._tracked_deals = set(list(self._tracked_deals)[-200:])
+
+        except Exception:
+            pass  # Não interromper loop por falha no tracking
+
     # ── Processar um símbolo ─────────────────────────────────────────────────
 
     def _process_symbol(self, symbol: str, cycle: int) -> None:
         """Executa o ciclo completo de análise e decisão para um símbolo."""
         try:
-            # ── Cooldown: evita overtrading no mesmo símbolo ─────────────
+            # ── Cooldown adaptativo: mais tempo após losses ─────────────
             last_time = self._last_trade_time.get(symbol, 0)
-            if time.time() - last_time < self._effective_cooldown:
+            adaptive_cd = self._get_adaptive_cooldown(symbol)
+            if time.time() - last_time < adaptive_cd:
                 return  # silencioso — aguardar cooldown
 
             # Coletar dados
@@ -282,6 +346,41 @@ class TradingEngine:
 
             # Executar se sinal válido + filtro de qualidade
             if signal.direction in ("BUY", "SELL"):
+                # ── Smart Position Scaling: 2ª posição só se 1ª em lucro ──
+                import MetaTrader5 as _mt5_check
+                _broker_sym = self._settings.resolve_broker_symbol(symbol)
+                _existing = _mt5_check.positions_get(symbol=_broker_sym)
+                if _existing and len(_existing) > 0:
+                    # Já tem posição aberta — verificar condições para add
+                    _same_dir = [p for p in _existing if
+                                 (p.type == 0 and signal.direction == "BUY") or
+                                 (p.type == 1 and signal.direction == "SELL")]
+                    _contra = [p for p in _existing if
+                               (p.type == 0 and signal.direction == "SELL") or
+                               (p.type == 1 and signal.direction == "BUY")]
+
+                    if _contra:
+                        logger.info(
+                            "[%s] %s BLOQUEADO — posição %s aberta em direção oposta.",
+                            symbol, signal.direction,
+                            "BUY" if _contra[0].type == 0 else "SELL",
+                        )
+                        return
+
+                    if _same_dir:
+                        # Só permite add se TODAS as posições existentes estão em lucro
+                        _all_profit = all(p.profit >= 0 for p in _same_dir)
+                        if not _all_profit:
+                            logger.info(
+                                "[%s] %s ADD BLOQUEADO — posição existente em prejuízo (aguardando confirmação).",
+                                symbol, signal.direction,
+                            )
+                            return
+                        logger.info(
+                            "[%s] %s ADD permitido — %d posição(ões) em lucro confirmam tendência.",
+                            symbol, signal.direction, len(_same_dir),
+                        )
+
                 # ── Filtro MACD: confirmar momentum no timeframe operacional ──
                 if "macd_hist" in df_enriched.columns and len(df_enriched) >= 2:
                     _macd_h = df_enriched["macd_hist"].iloc[-1]
