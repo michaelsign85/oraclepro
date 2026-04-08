@@ -611,15 +611,7 @@ class RiskManager:
                 profit_dist = (current - pos.price_open) if is_buy else (pos.price_open - current)
                 dollar_profit = getattr(pos, 'profit', 0.0)
 
-                # Só monitora posições em lucro (profit_dist > 0)
-                if profit_dist <= 0 or dollar_profit <= 0:
-                    logger.debug(
-                        "\U0001f9e0 SPM [%s #%d %s] Em prejuízo ($%.2f) — aguardando",
-                        "BUY" if is_buy else "SELL", pos.ticket, pos.symbol, dollar_profit,
-                    )
-                    continue
-
-                # ATR para referência
+                # ATR para referência (necessário tanto para lucro quanto para perda)
                 rates = mt5.copy_rates_from_pos(pos.symbol, tf, 0, 60)
                 if rates is None or len(rates) < 30:
                     continue
@@ -634,6 +626,138 @@ class RiskManager:
                 atr = float(atr_raw.iloc[-1])
                 if atr <= 0:
                     continue
+
+                # ════════════════════════════════════════════════════════
+                # ── SPM LOSS MONITOR — Posições em prejuízo ────────────
+                # ════════════════════════════════════════════════════════
+                if profit_dist <= 0 or dollar_profit <= 0:
+                    loss_dist = abs(profit_dist)
+                    loss_pct_atr = (loss_dist / atr * 100) if atr > 0 else 0
+                    pos_dir = "BUY" if is_buy else "SELL"
+                    import time as _time
+                    pos_age_sec = _time.time() - pos.time
+
+                    # Cooldown: 10 min (600s) — posição precisa de tempo para se desenvolver
+                    if pos_age_sec < 600:
+                        logger.info(
+                            "🧠 SPM LOSS [%s #%d %s] $%.2f (%.0f%% ATR) — cooldown (%.0fs/600s)",
+                            pos_dir, pos.ticket, pos.symbol,
+                            dollar_profit, loss_pct_atr, pos_age_sec,
+                        )
+                        continue
+
+                    # Perda mínima: < 30% ATR = drawdown normal, ignorar
+                    if loss_pct_atr < 30:
+                        logger.info(
+                            "🧠 SPM LOSS [%s #%d %s] $%.2f (%.0f%% ATR) — perda pequena, monitorando",
+                            pos_dir, pos.ticket, pos.symbol,
+                            dollar_profit, loss_pct_atr,
+                        )
+                        continue
+
+                    # Regime check: RANGING = não cortar (whipsaw risk)
+                    ema8 = float(close.ewm(span=8, adjust=False).mean().iloc[-1])
+                    ema21 = float(close.ewm(span=21, adjust=False).mean().iloc[-1])
+                    delta = close.diff()
+                    gain = delta.where(delta > 0, 0.0).rolling(7).mean()
+                    loss_s = (-delta.where(delta < 0, 0.0)).rolling(7).mean()
+                    rs = gain / loss_s.replace(0, np.nan)
+                    rsi = 100 - (100 / (1 + rs))
+                    rsi_now = float(rsi.iloc[-1]) if not pd.isna(rsi.iloc[-1]) else 50.0
+                    rsi_prev = float(rsi.iloc[-3]) if not pd.isna(rsi.iloc[-3]) else 50.0
+
+                    ema_fast = close.ewm(span=8, adjust=False).mean()
+                    ema_slow = close.ewm(span=21, adjust=False).mean()
+                    macd_line = ema_fast - ema_slow
+                    macd_signal = macd_line.ewm(span=5, adjust=False).mean()
+                    macd_hist = macd_line - macd_signal
+                    macd_now = float(macd_hist.iloc[-1])
+                    macd_prev = float(macd_hist.iloc[-2])
+
+                    # Detectar regime RANGING: EMA8 ≈ EMA21 + RSI entre 40-60
+                    ema_gap_pct = abs(ema8 - ema21) / close.iloc[-1] if close.iloc[-1] > 0 else 0
+                    is_ranging = (ema_gap_pct < 0.0003 and 40 <= rsi_now <= 60)
+
+                    if is_ranging:
+                        logger.info(
+                            "🧠 SPM LOSS [%s #%d %s] $%.2f (%.0f%% ATR) — RANGING detectado, aguardando reversão à média",
+                            pos_dir, pos.ticket, pos.symbol,
+                            dollar_profit, loss_pct_atr,
+                        )
+                        continue
+
+                    # Contar sinais de momentum contra a posição
+                    loss_signals = 0
+                    loss_details = []
+
+                    if is_buy:
+                        if rsi_now < 35 and rsi_now < rsi_prev - 2:
+                            loss_signals += 1
+                            loss_details.append(f"RSI caindo ({rsi_prev:.0f}→{rsi_now:.0f})")
+                        if macd_now < macd_prev < 0:
+                            loss_signals += 1
+                            loss_details.append(f"MACD negativo acelerando ({macd_now:.5f})")
+                        if ema8 < ema21:
+                            loss_signals += 1
+                            loss_details.append(f"EMA8<EMA21")
+                    else:
+                        if rsi_now > 65 and rsi_now > rsi_prev + 2:
+                            loss_signals += 1
+                            loss_details.append(f"RSI subindo ({rsi_prev:.0f}→{rsi_now:.0f})")
+                        if macd_now > macd_prev > 0:
+                            loss_signals += 1
+                            loss_details.append(f"MACD positivo acelerando ({macd_now:.5f})")
+                        if ema8 > ema21:
+                            loss_signals += 1
+                            loss_details.append(f"EMA8>EMA21")
+
+                    # Thresholds progressivos (tempo + ATR)
+                    should_cut = False
+                    cut_reason = ""
+
+                    # Emergência: loss >= 70% ATR + 1 sinal = fechar
+                    if loss_pct_atr >= 70 and loss_signals >= 1:
+                        should_cut = True
+                        cut_reason = f"EMERGÊNCIA: {loss_pct_atr:.0f}% ATR + {loss_signals}/3 sinais"
+
+                    # 20+ min aberta: loss >= 55% ATR + 2 sinais
+                    elif pos_age_sec >= 1200 and loss_pct_atr >= 55 and loss_signals >= 2:
+                        should_cut = True
+                        cut_reason = f"PROLONGADA ({pos_age_sec/60:.0f}min): {loss_pct_atr:.0f}% ATR + {loss_signals}/3 sinais"
+
+                    # 10-20 min aberta: loss >= 60% ATR + 2 sinais
+                    elif loss_pct_atr >= 60 and loss_signals >= 2:
+                        should_cut = True
+                        cut_reason = f"CORTE: {loss_pct_atr:.0f}% ATR + {loss_signals}/3 sinais ({pos_age_sec/60:.0f}min)"
+
+                    if should_cut:
+                        logger.warning(
+                            "🧠 SPM LOSS EXIT %s #%d %s — Fechando com $%.2f loss | %s | Sinais: %s",
+                            pos_dir, pos.ticket, pos.symbol,
+                            dollar_profit, cut_reason, ", ".join(loss_details),
+                        )
+                        self._executor.close_position(pos.ticket, pos.symbol)
+                        continue
+                    elif loss_signals >= 2:
+                        logger.warning(
+                            "🧠 SPM LOSS WARN [%s #%d %s] $%.2f (%.0f%% ATR, %.0fmin) | "
+                            "%d/3 sinais: %s — abaixo do threshold, monitorando",
+                            pos_dir, pos.ticket, pos.symbol,
+                            dollar_profit, loss_pct_atr, pos_age_sec / 60,
+                            loss_signals, ", ".join(loss_details),
+                        )
+                    else:
+                        logger.info(
+                            "🧠 SPM LOSS [%s #%d %s] $%.2f (%.0f%% ATR, %.0fmin) | "
+                            "RSI=%.0f MACD=%.5f | %d/3 sinais — mantendo",
+                            pos_dir, pos.ticket, pos.symbol,
+                            dollar_profit, loss_pct_atr, pos_age_sec / 60,
+                            rsi_now, macd_now, loss_signals,
+                        )
+                    continue
+                # ════════════════════════════════════════════════════════
+                # ── SPM PROFIT MONITOR — Posições em lucro (original) ──
+                # ════════════════════════════════════════════════════════
 
                 # Verificar se trailing normal já está ativo
                 _, activation_mult, _ = self._get_symbol_trail_params(pos.symbol)
