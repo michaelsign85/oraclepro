@@ -380,16 +380,16 @@ class TradingEngine:
         self, direction: str, df_m1: pd.DataFrame, symbol: str
     ) -> str:
         """
-        Filtro de confirmação multi-timeframe adaptativo ao perfil.
+        Filtro de confirmação dual-timeframe: H1 (macro) + M15 (intermediário).
 
-        Escolhe o HTF de confirmação baseado no timeframe de trading:
-          M1  → confirma com M5  (rápido, não bloqueia demais)
-          M5  → confirma com M15
-          M15 → confirma com H1
-          H1  → confirma com H4
-
-        Só bloqueia contra tendência FORTE no HTF (EMA gap > 0.05%).
-        RSI em zona de reversão (35/65) permite scalps contra-tendência.
+        Lógica de decisão:
+          - H1 + M15 alinhados → ALLOW
+          - H1 NEUTRAL + M15 alinhado → ALLOW
+          - H1 alinhado + M15 NEUTRAL → ALLOW
+          - H1 NEUTRAL + M15 contra → BLOCK (caso GBPUSD)
+          - H1 contra + M15 alinhado → RSI reversal check
+          - H1 contra + M15 contra → BLOCK definitivo
+          - RSI em zona extrema (35/65) permite scalps contra-tendência
 
         Retorna: "ALLOW" | "REVERSAL" | "BLOCK"
         """
@@ -416,7 +416,7 @@ class TradingEngine:
             htf = tf_map.get(macro_tf_str, mt5_mod.TIMEFRAME_H1)
             htf_label = macro_tf_str
 
-            # ── 1. Tendência no HTF de confirmação ───────────────────────
+            # ── 1. Tendência no HTF de confirmação (H1) ─────────────────
             htf_trend = "NEUTRAL"
             try:
                 rates_htf = mt5_mod.copy_rates_from_pos(symbol, htf, 0, 100)
@@ -431,13 +431,40 @@ class TradingEngine:
                     slope = ema20.iloc[-1] - ema20.iloc[-3]
                     ema_gap_pct = abs(ema20.iloc[-1] - ema50.iloc[-1]) / close_htf.iloc[-1]
 
-                    # Gap ajustado para bloquear mais ruídos no M5. Requer confirmação em tendência consolidada de H1
-                    min_gap = 0.0003
+                    # Gap reduzido para detectar tendências H1 mais cedo
+                    min_gap = 0.0002
                     if ema_gap_pct > min_gap and ema20.iloc[-1] > ema50.iloc[-1] and slope > 0:
                         htf_trend = "UP"
                     elif ema_gap_pct > min_gap and ema20.iloc[-1] < ema50.iloc[-1] and slope < 0:
                         htf_trend = "DOWN"
 
+            except Exception:
+                pass
+
+            # ── 1.5 Tendência no M15 (confirmação intermediária) ─────────
+            m15_trend = "NEUTRAL"
+            try:
+                rates_m15 = mt5_mod.copy_rates_from_pos(symbol, mt5_mod.TIMEFRAME_M15, 0, 60)
+                if rates_m15 is not None and len(rates_m15) >= 30:
+                    df_m15 = pd.DataFrame(rates_m15)
+                    close_m15 = df_m15["close"]
+
+                    ema8_m15 = close_m15.ewm(span=8, adjust=False).mean()
+                    ema21_m15 = close_m15.ewm(span=21, adjust=False).mean()
+
+                    slope_m15 = ema8_m15.iloc[-1] - ema8_m15.iloc[-3]
+                    gap_m15_pct = abs(ema8_m15.iloc[-1] - ema21_m15.iloc[-1]) / close_m15.iloc[-1]
+
+                    min_gap_m15 = 0.00015
+                    if gap_m15_pct > min_gap_m15 and ema8_m15.iloc[-1] > ema21_m15.iloc[-1] and slope_m15 > 0:
+                        m15_trend = "UP"
+                    elif gap_m15_pct > min_gap_m15 and ema8_m15.iloc[-1] < ema21_m15.iloc[-1] and slope_m15 < 0:
+                        m15_trend = "DOWN"
+
+                    logger.debug(
+                        "[%s] M15 trend: %s (EMA8/21 gap=%.5f%%, slope=%.6f)",
+                        symbol, m15_trend, gap_m15_pct * 100, slope_m15,
+                    )
             except Exception:
                 pass
 
@@ -463,37 +490,94 @@ class TradingEngine:
                     logger.debug("[%s] BLOCK SELL — Preço (%.5f) muito colado na BB Inferior (%.5f)", symbol, close_price, bb_lower)
                     return "BLOCK"
 
-            # ── 3. Decisão ───────────────────────────────────────────────
-            aligned = (
+            # ── 3. Decisão dual-timeframe (H1 + M15) ────────────────────
+            h1_aligned = (
                 (direction == "BUY" and htf_trend in ("UP", "NEUTRAL"))
                 or (direction == "SELL" and htf_trend in ("DOWN", "NEUTRAL"))
             )
+            m15_aligned = (
+                (direction == "BUY" and m15_trend in ("UP", "NEUTRAL"))
+                or (direction == "SELL" and m15_trend in ("DOWN", "NEUTRAL"))
+            )
+            h1_contra = (
+                (direction == "BUY" and htf_trend == "DOWN")
+                or (direction == "SELL" and htf_trend == "UP")
+            )
+            m15_contra = (
+                (direction == "BUY" and m15_trend == "DOWN")
+                or (direction == "SELL" and m15_trend == "UP")
+            )
 
-            if aligned:
+            # Ambos alinhados ou neutros → ALLOW
+            if h1_aligned and m15_aligned:
                 logger.debug(
-                    "[%s] %s alinhado com %s (%s) → ALLOW",
-                    symbol, direction, htf_label, htf_trend,
+                    "[%s] %s alinhado com %s (%s) + M15 (%s) → ALLOW",
+                    symbol, direction, htf_label, htf_trend, m15_trend,
                 )
                 return "ALLOW"
 
-            # Contra-tendência: permite se RSI estiver em zona de reversão
-            if rsi_val is not None:
-                if direction == "BUY" and rsi_val <= 35:  # era 30 — modo agressivo M1
-                    logger.debug(
-                        "[%s] BUY contra %s (%s) mas RSI=%.1f (oversold) → REVERSAL",
-                        symbol, htf_label, htf_trend, rsi_val,
-                    )
-                    return "REVERSAL"
-                if direction == "SELL" and rsi_val >= 65:  # era 70 — modo agressivo M1
-                    logger.debug(
-                        "[%s] SELL contra %s (%s) mas RSI=%.1f (overbought) → REVERSAL",
-                        symbol, htf_label, htf_trend, rsi_val,
-                    )
-                    return "REVERSAL"
+            # H1 neutro mas M15 contra → BLOCK (caso GBPUSD: H1 não detectou, M15 mostra)
+            if htf_trend == "NEUTRAL" and m15_contra:
+                if rsi_val is not None:
+                    if direction == "BUY" and rsi_val <= 35:
+                        logger.debug(
+                            "[%s] BUY contra M15 (%s) mas RSI=%.1f (oversold) → REVERSAL",
+                            symbol, m15_trend, rsi_val,
+                        )
+                        return "REVERSAL"
+                    if direction == "SELL" and rsi_val >= 65:
+                        logger.debug(
+                            "[%s] SELL contra M15 (%s) mas RSI=%.1f (overbought) → REVERSAL",
+                            symbol, m15_trend, rsi_val,
+                        )
+                        return "REVERSAL"
+                logger.info(
+                    "[%s] %s REJEITADO — M15 contra (%s), H1 neutro, RSI=%.1f",
+                    symbol, direction, m15_trend, rsi_val or 50,
+                )
+                return "BLOCK"
 
+            # H1 contra + M15 contra → BLOCK definitivo (sem RSI override)
+            if h1_contra and m15_contra:
+                logger.info(
+                    "[%s] %s REJEITADO — H1 (%s) E M15 (%s) ambos contra. BLOCK definitivo.",
+                    symbol, direction, htf_trend, m15_trend,
+                )
+                return "BLOCK"
+
+            # H1 contra mas M15 alinhado → RSI reversal check (M15 dá suporte)
+            if h1_contra and m15_aligned:
+                if rsi_val is not None:
+                    if direction == "BUY" and rsi_val <= 35:
+                        logger.debug(
+                            "[%s] BUY contra %s (%s) mas M15 (%s) + RSI=%.1f → REVERSAL",
+                            symbol, htf_label, htf_trend, m15_trend, rsi_val,
+                        )
+                        return "REVERSAL"
+                    if direction == "SELL" and rsi_val >= 65:
+                        logger.debug(
+                            "[%s] SELL contra %s (%s) mas M15 (%s) + RSI=%.1f → REVERSAL",
+                            symbol, htf_label, htf_trend, m15_trend, rsi_val,
+                        )
+                        return "REVERSAL"
+                logger.info(
+                    "[%s] %s contra %s (%s), M15 (%s) suporta mas RSI=%.1f insuficiente → BLOCK",
+                    symbol, direction, htf_label, htf_trend, m15_trend, rsi_val or 50,
+                )
+                return "BLOCK"
+
+            # Fallback: H1 alinhado mas M15 contra → permite (H1 tem prioridade)
+            if h1_aligned and m15_contra:
+                logger.debug(
+                    "[%s] %s alinhado com %s (%s) mas M15 contra (%s) → ALLOW (H1 prioridade)",
+                    symbol, direction, htf_label, htf_trend, m15_trend,
+                )
+                return "ALLOW"
+
+            # Caso residual
             logger.debug(
-                "[%s] %s contra %s forte (%s), RSI=%.1f → BLOCK",
-                symbol, direction, htf_label, htf_trend, rsi_val or 50,
+                "[%s] %s — H1=%s M15=%s RSI=%.1f → BLOCK (residual)",
+                symbol, direction, htf_trend, m15_trend, rsi_val or 50,
             )
             return "BLOCK"
 
