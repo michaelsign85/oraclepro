@@ -463,20 +463,19 @@ class TradingEngine:
             # ── 2.6 RSI Directional Filter (forex genérico, exceto USDJPY/XAUUSD) ─
             if symbol not in ("USDJPY", "XAUUSD") and rsi_val is not None:
                 # Contra-momentum: evitar operar contra a força dominante
-                # MAS permitir em extremos (RSI < 25 ou > 75) = oportunidade de reversão
-                if direction == "SELL" and 60 < rsi_val <= 75:
+                if direction == "SELL" and rsi_val > 60:
                     logger.info(
                         "[%s] ❌ BLOCK SELL — RSI alto (%.1f > 60) indica bounce/recuperação",
                         symbol, rsi_val,
                     )
                     return "BLOCK"
-                if direction == "BUY" and 25 <= rsi_val < 40:
+                if direction == "BUY" and rsi_val < 40:
                     logger.info(
-                        "[%s] ❌ BLOCK BUY — RSI baixo (%.1f, zona 25-40) indica pressão vendedora",
+                        "[%s] ❌ BLOCK BUY — RSI baixo (%.1f < 40) indica pressão vendedora",
                         symbol, rsi_val,
                     )
                     return "BLOCK"
-                # Overbought/Oversold extremo: evitar comprar no topo ou vender no fundo
+                # Overbought/Oversold: evitar comprar no topo ou vender no fundo
                 if direction == "BUY" and rsi_val > 75:
                     logger.info(
                         "[%s] ❌ BLOCK BUY — RSI overbought (%.1f > 75) mercado exausto",
@@ -489,18 +488,6 @@ class TradingEngine:
                         symbol, rsi_val,
                     )
                     return "BLOCK"
-                # RSI < 25 + BUY = reversão oversold → passa para os outros filtros
-                if direction == "BUY" and rsi_val < 25:
-                    logger.info(
-                        "[%s] ✅ RSI extremo oversold (%.1f < 25) — BUY reversal permitido, validando demais filtros",
-                        symbol, rsi_val,
-                    )
-                # RSI > 75 + SELL = reversão overbought → passa para os outros filtros
-                if direction == "SELL" and rsi_val > 75:
-                    logger.info(
-                        "[%s] ✅ RSI extremo overbought (%.1f > 75) — SELL reversal permitido, validando demais filtros",
-                        symbol, rsi_val,
-                    )
 
             # ── 2.7 Filtro Cirúrgico USDJPY ─────────────────────────────
             if symbol == "USDJPY":
@@ -753,13 +740,9 @@ class TradingEngine:
         now_ts = time.time()
         for pos in positions:
             try:
-                # ── Cooldown: ignorar posições muito recentes ────
-                # Para SLL (loss > $10): cooldown curto de 2 min
-                # Para posições normais: cooldown de 10 min
+                # ── Cooldown: ignorar posições abertas há menos de 10 min ────
                 open_time_ts = pos.time
-                age_secs = now_ts - open_time_ts
-                min_age = 120 if pos.profit < -10.0 else 600
-                if age_secs < min_age:
+                if (now_ts - open_time_ts) < 600:  # 2 candles M5
                     continue
 
                 df = self.collector.fetch_ohlcv(symbol=pos.symbol, bars=60)
@@ -815,11 +798,11 @@ class TradingEngine:
                 # ── Camada 1.5: Smart Loss Limiter (SLL) — corte urgente ─
                 # Roda a cada 10s no early exit loop. Não espera AIRA (60s).
                 # Exige loss significativo + RSI claramente contra a posição.
-                if not reversal and pos.profit < -10.0:
+                if not reversal and pos.profit < -15.0:
                     is_buy_sll = pos.type == mt5.ORDER_TYPE_BUY
                     rsi_contra = (
-                        (is_buy_sll and rsi_ee < 45)      # BUY mas RSI bearish
-                        or (not is_buy_sll and rsi_ee > 55)  # SELL mas RSI bullish
+                        (is_buy_sll and rsi_ee < 35)      # BUY mas RSI bearish
+                        or (not is_buy_sll and rsi_ee > 65)  # SELL mas RSI bullish
                     )
                     if rsi_contra:
                         # Confirmar com técnica oposta (mesmo fraca)
@@ -977,14 +960,9 @@ class TradingEngine:
                 continue
 
             # Skip posições abertas há menos de 2 candles (dar tempo ao trade)
-            # Exceção: se loss > $5, reduz para 1 candle. Loss > $15, mínimo 2 min.
+            # Exceção: se loss > $10, reduz para 1 candle (reagir mais rápido)
             candle_sec = _tf_sec.get(self._settings.trading.timeframe, 300)
-            if pos.profit < -15.0:
-                min_wait = 120  # 2 min — urgência máxima
-            elif pos.profit < -5.0:
-                min_wait = candle_sec  # 1 candle
-            else:
-                min_wait = candle_sec * 2  # 2 candles
+            min_wait = candle_sec if pos.profit < -10.0 else candle_sec * 2
             if (now - pos.time) < min_wait:
                 continue
 
