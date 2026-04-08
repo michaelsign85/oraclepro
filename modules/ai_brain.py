@@ -847,11 +847,11 @@ class AIBrain:
             confidence = 0.0
 
         # Filtro RANGING: exige confiança maior em lateralização
-        if regime == MarketRegime.RANGING and confidence < ranging_conf:
-            if tech_strength >= 0.25 and direction != "NEUTRAL":
-                confidence = max(confidence, ranging_conf)
-            else:
+        # Em RANGING, só opera se confidence >= ranging_conf (mais exigente)
+        if regime == MarketRegime.RANGING and direction != "NEUTRAL":
+            if confidence < ranging_conf:
                 direction = "NEUTRAL"
+                confidence = 0.0
 
         # Filtro final de confiança mínima
         if direction != "NEUTRAL" and confidence < min_conf:
