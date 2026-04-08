@@ -847,12 +847,12 @@ class AIBrain:
             confidence = 0.0
 
         # Filtro RANGING: exige confiança maior em lateralização
-        # Boost controlado (+0.10 max) para sinais técnicos fortes (>= 0.35)
+        # Boost controlado (+0.15 max) para sinais técnicos fortes (>= 0.35)
         # Bloqueia sinais fracos em RANGING, mas permite bons com boost moderado
         if regime == MarketRegime.RANGING and direction != "NEUTRAL":
             if confidence < ranging_conf:
                 if tech_strength >= 0.35:
-                    confidence = min(confidence + 0.10, ranging_conf)
+                    confidence = min(confidence + 0.15, ranging_conf)
                 if confidence < ranging_conf:
                     direction = "NEUTRAL"
                     confidence = 0.0
