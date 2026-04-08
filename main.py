@@ -282,6 +282,17 @@ class TradingEngine:
 
             # Executar se sinal válido + filtro de qualidade
             if signal.direction in ("BUY", "SELL"):
+                # ── Filtro MACD: confirmar momentum no timeframe operacional ──
+                if "macd_hist" in df_enriched.columns and len(df_enriched) >= 2:
+                    _macd_h = df_enriched["macd_hist"].iloc[-1]
+                    if (signal.direction == "BUY" and _macd_h < 0) or \
+                       (signal.direction == "SELL" and _macd_h > 0):
+                        logger.info(
+                            "[%s] %s REJEITADO — MACD histogram (%.5f) contrário à direção.",
+                            symbol, signal.direction, _macd_h,
+                        )
+                        return
+
                 # ── Consistência: não inverter direção rapidamente ────────
                 last_dir = self._last_direction.get(symbol)
                 if last_dir and last_dir != signal.direction:
@@ -432,7 +443,7 @@ class TradingEngine:
                     ema_gap_pct = abs(ema20.iloc[-1] - ema50.iloc[-1]) / close_htf.iloc[-1]
 
                     # Gap reduzido para detectar tendências H1 mais cedo
-                    min_gap = 0.0002
+                    min_gap = 0.00015
                     if ema_gap_pct > min_gap and ema20.iloc[-1] > ema50.iloc[-1] and slope > 0:
                         htf_trend = "UP"
                     elif ema_gap_pct > min_gap and ema20.iloc[-1] < ema50.iloc[-1] and slope < 0:

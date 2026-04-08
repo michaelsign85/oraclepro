@@ -528,7 +528,7 @@ class AdaptiveEngine:
             logger.debug("Parâmetros adaptados para TENDÊNCIA (SL=%.1f× TP=%.1f×)",
                          base["atr_sl_mult"], base["atr_tp_mult"])
         else:
-            base["atr_sl_mult"] *= 0.9
+            base["atr_sl_mult"] *= 1.15  # SL mais largo em ranging (mais ruído)
             base["atr_tp_mult"] *= 0.75
             base["trailing_enabled"] = True
             base["trailing_activation"] *= 1.5  # ativação mais larga em RANGING
@@ -833,8 +833,19 @@ class AIBrain:
                 direction = lstm_dir
                 confidence = lstm_confidence
         elif tech_direction != "NEUTRAL" and tech_strength >= 0.15:
-            direction = tech_direction
-            confidence = tech_strength * 0.8
+            # Fix: se LSTM aponta direção OPOSTA, exigir técnica muito forte
+            lstm_opposes = (
+                (adjusted_prob < sell_threshold and tech_direction == "BUY")
+                or (adjusted_prob > buy_threshold and tech_direction == "SELL")
+            )
+            if lstm_opposes and tech_strength < 0.50:
+                direction = "NEUTRAL"
+                confidence = 0.0
+                logger.info("LSTM oposto (prob=%.2f) bloqueia %s técnico (força=%.2f < 0.50)",
+                            adjusted_prob, tech_direction, tech_strength)
+            else:
+                direction = tech_direction
+                confidence = tech_strength * 0.8
         elif tech_direction != "NEUTRAL" and tech_strength >= 0.08:
             if regime in (MarketRegime.TRENDING_UP, MarketRegime.TRENDING_DOWN):
                 direction = tech_direction
