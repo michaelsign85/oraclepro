@@ -37,6 +37,9 @@ class RiskLevels:
 class RiskManager:
     """Gestão de risco proativa: cálculos dinâmicos + trailing stop."""
 
+    # Categorias com ativos de alta volatilidade que usam BB Profit Lock
+    _VOLATILE_CATEGORIES = {"metals", "crypto"}
+
     def __init__(self, settings: Settings, executor: OrderExecutor) -> None:
         self._cfg = settings.risk
         self._trading_cfg = settings.trading
@@ -44,6 +47,11 @@ class RiskManager:
         self._executor = executor
         self._daily_pnl: float = 0.0
         self._pnl_date: date = date.today()
+
+        # ── BB Profit Lock — estado por ticket ──────────────────────
+        # Rastreia interação do preço com Bollinger Bands para ativos voláteis
+        # {ticket: {"touched": bool, "beyond": bool, "touch_candle_idx": int}}
+        self._bb_state: dict[int, dict] = {}
 
     # ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -58,6 +66,15 @@ class RiskManager:
         ts = (strat.trailing_step_pct if strat and strat.trailing_step_pct is not None
               else self._cfg.trailing_stop.step_pct)
         return be, ta, ts
+
+    def _get_symbol_category(self, symbol: str) -> str:
+        """Retorna a categoria do símbolo (metals, crypto, forex, etc.)."""
+        strat = self._settings.get_symbol_strategy(symbol)
+        return getattr(strat, 'category', 'forex') if strat else 'forex'
+
+    def _is_volatile_asset(self, symbol: str) -> bool:
+        """True se o ativo é de alta volatilidade (metals ou crypto)."""
+        return self._get_symbol_category(symbol) in self._VOLATILE_CATEGORIES
 
     def _get_mt5_timeframe(self):
         """Retorna o timeframe MT5 correspondente à configuração ativa."""
@@ -578,16 +595,181 @@ class RiskManager:
             "timestamp": datetime.utcnow().isoformat(),
         }
 
+    # ── BB Profit Lock — Fechamento por toque na Bollinger Band ───────────
+
+    def _bb_profit_lock(self, positions: list) -> set:
+        """
+        Para ativos VOLÁTEIS (metals, crypto): monitora toque na Bollinger Band
+        e fecha posição quando preço retrocede da BB para garantir lucro.
+
+        Lógica:
+        1. Preço toca BB extrema → marca "touched"
+        2. Preço retrocede da BB → FECHA (lucro garantido no extremo)
+        3. Preço ULTRAPASSA BB → marca "beyond", NÃO fecha
+        4. Preço retorna à BB depois de ultrapassar → FECHA
+        5. Preço fica além da BB → trailing normal continua acompanhando
+
+        Aplica-se apenas a posições em lucro (>= 0.5× ATR) de metals/crypto.
+        Retorna set de tickets fechados (para o SPM não processar de novo).
+        """
+        import MetaTrader5 as mt5
+        import time as _time
+
+        closed_tickets: set = set()
+        open_tickets: set = set()
+        tf = self._get_mt5_timeframe()
+
+        for pos in positions:
+            try:
+                if not self._is_volatile_asset(pos.symbol):
+                    continue
+
+                # Cooldown: ignorar posições < 10 min
+                if (_time.time() - pos.time) < 600:
+                    continue
+
+                open_tickets.add(pos.ticket)
+                is_buy = pos.type == mt5.ORDER_TYPE_BUY
+
+                info = mt5.symbol_info(pos.symbol)
+                tick = mt5.symbol_info_tick(pos.symbol)
+                if tick is None or info is None:
+                    continue
+
+                digits = info.digits
+                current = tick.bid if is_buy else tick.ask
+                profit_dist = (current - pos.price_open) if is_buy else (pos.price_open - current)
+
+                # Buscar dados para BB + ATR
+                rates = mt5.copy_rates_from_pos(pos.symbol, tf, 0, 30)
+                if rates is None or len(rates) < 22:
+                    continue
+
+                df = pd.DataFrame(rates)
+                close = df["close"]
+                high = df["high"]
+                low = df["low"]
+
+                atr = float((high - low).rolling(14).mean().iloc[-1])
+                if atr <= 0:
+                    continue
+
+                # Exigir lucro mínimo de 0.5×ATR para ativar BB logic
+                if profit_dist < atr * 0.5:
+                    continue
+
+                # ── Calcular Bollinger Bands (20, 2) ─────────────────────
+                sma20 = close.rolling(20).mean()
+                std20 = close.rolling(20).std()
+                bb_upper = float(sma20.iloc[-1] + 2 * std20.iloc[-1])
+                bb_lower = float(sma20.iloc[-1] - 2 * std20.iloc[-1])
+                current_close = float(close.iloc[-1])
+                current_high = float(high.iloc[-1])
+                current_low = float(low.iloc[-1])
+
+                # Inicializar estado se necessário
+                if pos.ticket not in self._bb_state:
+                    self._bb_state[pos.ticket] = {"touched": False, "beyond": False}
+
+                state = self._bb_state[pos.ticket]
+                should_close = False
+                bb_reason = ""
+
+                if is_buy:
+                    # BUY → alvo é BB superior
+                    if current_high >= bb_upper:
+                        if not state["touched"]:
+                            state["touched"] = True
+                            logger.info(
+                                "🎯 BB LOCK BUY #%d %s — Preço tocou BB superior (%.{0}f >= %.{0}f)".format(digits),
+                                pos.ticket, pos.symbol, current_high, bb_upper,
+                            )
+
+                        # Passou além da BB? (close acima)
+                        if current_close > bb_upper:
+                            state["beyond"] = True
+                            logger.info(
+                                "🚀 BB LOCK BUY #%d %s — Preço ULTRAPASSOU BB superior (close %.{0}f > %.{0}f) — trailing continua".format(digits),
+                                pos.ticket, pos.symbol, current_close, bb_upper,
+                            )
+
+                    # Decisão de fechamento
+                    if state["touched"] and not state["beyond"]:
+                        # Tocou e NÃO ultrapassou → se retraiu, fechar
+                        if current_close < bb_upper:
+                            should_close = True
+                            bb_reason = f"Tocou BB superior e retraiu (close {current_close:.{digits}f} < BB {bb_upper:.{digits}f})"
+                    elif state["beyond"]:
+                        # Ultrapassou e voltou para dentro da BB → fechar
+                        if current_close <= bb_upper:
+                            should_close = True
+                            bb_reason = f"Voltou de além da BB superior (close {current_close:.{digits}f} <= BB {bb_upper:.{digits}f})"
+
+                else:
+                    # SELL → alvo é BB inferior
+                    if current_low <= bb_lower:
+                        if not state["touched"]:
+                            state["touched"] = True
+                            logger.info(
+                                "🎯 BB LOCK SELL #%d %s — Preço tocou BB inferior (%.{0}f <= %.{0}f)".format(digits),
+                                pos.ticket, pos.symbol, current_low, bb_lower,
+                            )
+
+                        # Passou além da BB? (close abaixo)
+                        if current_close < bb_lower:
+                            state["beyond"] = True
+                            logger.info(
+                                "🚀 BB LOCK SELL #%d %s — Preço ULTRAPASSOU BB inferior (close %.{0}f < %.{0}f) — trailing continua".format(digits),
+                                pos.ticket, pos.symbol, current_close, bb_lower,
+                            )
+
+                    # Decisão de fechamento
+                    if state["touched"] and not state["beyond"]:
+                        # Tocou e NÃO ultrapassou → se retraiu, fechar
+                        if current_close > bb_lower:
+                            should_close = True
+                            bb_reason = f"Tocou BB inferior e retraiu (close {current_close:.{digits}f} > BB {bb_lower:.{digits}f})"
+                    elif state["beyond"]:
+                        # Ultrapassou e voltou para dentro da BB → fechar
+                        if current_close >= bb_lower:
+                            should_close = True
+                            bb_reason = f"Voltou de além da BB inferior (close {current_close:.{digits}f} >= BB {bb_lower:.{digits}f})"
+
+                if should_close:
+                    dollar_profit = getattr(pos, 'profit', 0.0)
+                    logger.warning(
+                        "🎯 BB PROFIT LOCK %s #%d %s — FECHANDO com $%.2f lucro | %s | "
+                        "Lucro dist: %.{0}f (%.0f%% ATR)".format(digits),
+                        "BUY" if is_buy else "SELL", pos.ticket, pos.symbol,
+                        dollar_profit, bb_reason, profit_dist,
+                        (profit_dist / atr * 100),
+                    )
+                    self._executor.close_position(pos.ticket, pos.symbol)
+                    closed_tickets.add(pos.ticket)
+                    # Limpar estado
+                    self._bb_state.pop(pos.ticket, None)
+
+            except Exception as e:
+                logger.debug("BB Profit Lock erro #%d: %s", pos.ticket, e)
+
+        # Limpar estados de posições que já não existem
+        stale = set(self._bb_state.keys()) - open_tickets
+        for t in stale:
+            self._bb_state.pop(t, None)
+
+        return closed_tickets
+
     # ── Smart Position Monitor (SPM) — Gestão Ativa com IA ──────────────────
 
     def smart_position_monitor(self) -> None:
         """
         Monitor inteligente que avalia posições abertas a cada ciclo usando
-        indicadores técnicos em tempo real. Toma 3 tipos de decisão:
+        indicadores técnicos em tempo real. Toma 4 tipos de decisão:
 
-        1. MOMENTUM EXIT: Posição em lucro + momentum virando contra → fecha
-        2. MICRO-TRAIL: Lucro pequeno (abaixo do trailing normal) → protege SL
-        3. LOG ONLY: Registra situação para visibilidade (sem ação)
+        1. BB PROFIT LOCK: Ativos voláteis (metals/crypto) — fecha ao tocar BB e retrair
+        2. MOMENTUM EXIT: Posição em lucro + momentum virando contra → fecha
+        3. MICRO-TRAIL: Lucro pequeno (abaixo do trailing normal) → protege SL
+        4. LOG ONLY: Registra situação para visibilidade (sem ação)
         """
         import MetaTrader5 as mt5
 
@@ -595,10 +777,17 @@ class RiskManager:
         if not positions:
             return
 
+        # ── BB Profit Lock (metals/crypto) — executa ANTES do SPM ────
+        bb_closed = self._bb_profit_lock(positions)
+
         tf = self._get_mt5_timeframe()
 
         for pos in positions:
             try:
+                # Pular posições já fechadas pelo BB Profit Lock
+                if pos.ticket in bb_closed:
+                    continue
+
                 info = mt5.symbol_info(pos.symbol)
                 tick = mt5.symbol_info_tick(pos.symbol)
                 if tick is None or info is None:
