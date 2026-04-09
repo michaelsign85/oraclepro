@@ -309,6 +309,11 @@ class TradingEngine:
                 "cycle": cycle,
             })
 
+            # Armazenar confidence para uso no quality filter
+            if not hasattr(self, '_last_signal_conf'):
+                self._last_signal_conf = {}
+            self._last_signal_conf[symbol] = signal.confidence
+
             # ════════════════════════════════════════════════════════════════════
             # ── BIFURCAÇÃO DE MODO: AUTOMATIC GOLD VS MANUAL/HYBRID ─────────────
             # ════════════════════════════════════════════════════════════════════
@@ -384,13 +389,17 @@ class TradingEngine:
                 # ── Filtro MACD: confirmar momentum no timeframe operacional ──
                 if "macd_hist" in df_enriched.columns and len(df_enriched) >= 2:
                     _macd_h = df_enriched["macd_hist"].iloc[-1]
-                    if (signal.direction == "BUY" and _macd_h < 0) or \
-                       (signal.direction == "SELL" and _macd_h > 0):
-                        logger.info(
-                            "[%s] %s REJEITADO — MACD histogram (%.5f) contrário à direção.",
-                            symbol, signal.direction, _macd_h,
-                        )
-                        return
+                    # Deadzone: ignorar MACD se valor for ruído (< 5% do ATR)
+                    _atr_dz = df_enriched["atr"].iloc[-1] if "atr" in df_enriched.columns else 0
+                    _macd_deadzone = _atr_dz * 0.05 if _atr_dz > 0 else 0
+                    if abs(_macd_h) > _macd_deadzone:
+                        if (signal.direction == "BUY" and _macd_h < -_macd_deadzone) or \
+                           (signal.direction == "SELL" and _macd_h > _macd_deadzone):
+                            logger.info(
+                                "[%s] %s REJEITADO — MACD histogram (%.5f) contrário à direção (deadzone=%.5f).",
+                                symbol, signal.direction, _macd_h, _macd_deadzone,
+                            )
+                            return
 
                 # ── Consistência: não inverter direção rapidamente ────────
                 last_dir = self._last_direction.get(symbol)
@@ -754,9 +763,20 @@ class TradingEngine:
                             symbol, htf_label, htf_trend, m15_trend, rsi_val,
                         )
                         return "REVERSAL"
+
+                # Confidence alta + M15 neutro/alinhado = H1 pode estar stale pós-spike
+                # RSI neutro (40-60) + conf boa indica trade razoável, não precisa RSI extremo
+                _conf = getattr(self, '_last_signal_conf', {}).get(symbol, 0)
+                if _conf >= 0.50:
+                    logger.info(
+                        "[%s] %s contra H1 (%s) mas M15 (%s) + Conf=%.2f → ALLOW (conf alta)",
+                        symbol, direction, htf_trend, m15_trend, _conf,
+                    )
+                    return "REVERSAL"
+
                 logger.info(
-                    "[%s] %s contra %s (%s), M15 (%s) suporta mas RSI=%.1f insuficiente → BLOCK",
-                    symbol, direction, htf_label, htf_trend, m15_trend, rsi_val or 50,
+                    "[%s] %s contra %s (%s), M15 (%s) suporta mas RSI=%.1f e Conf=%.2f insuficientes → BLOCK",
+                    symbol, direction, htf_label, htf_trend, m15_trend, rsi_val or 50, _conf,
                 )
                 return "BLOCK"
 
