@@ -874,8 +874,12 @@ class RiskManager:
                     ranging_gap_threshold = 0.0008 if is_volatile else 0.0003
                     is_ranging = (ema_gap_pct < ranging_gap_threshold and 40 <= rsi_now <= 60)
 
-                    # Para voláteis: RANGING não bloqueia se perda já é significativa
-                    if is_ranging and not (is_volatile and loss_pct_atr >= 40):
+                    # RANGING não bloqueia se perda já é significativa (QUALQUER ativo)
+                    # Voláteis: override a partir de 40% ATR
+                    # Forex: override a partir de 60% ATR (mais tolerante ao ranging)
+                    # TODOS: override incondicional a 100% ATR (loss catastrófico)
+                    ranging_override_pct = 40 if is_volatile else 60
+                    if is_ranging and loss_pct_atr < ranging_override_pct:
                         logger.info(
                             "🧠 SPM LOSS [%s #%d %s] $%.2f (%.0f%% ATR) — RANGING detectado, aguardando reversão à média",
                             pos_dir, pos.ticket, pos.symbol,
@@ -887,8 +891,19 @@ class RiskManager:
                     loss_signals = 0
                     loss_details = []
 
+                    # ── HARD CUT: perda catastrófica → fechar INCONDICIONAL ──
+                    # Se perda >= 120% ATR: não importa sinais, ranging, nada → FECHA
+                    if loss_pct_atr >= 120:
+                        logger.warning(
+                            "🧠 SPM HARD CUT %s #%d %s — PERDA CATASTRÓFICA $%.2f (%.0f%% ATR, %.0fmin) — fechando incondicionalmente",
+                            pos_dir, pos.ticket, pos.symbol,
+                            dollar_profit, loss_pct_atr, pos_age_sec / 60,
+                        )
+                        self._executor.close_position(pos.ticket, pos.symbol)
+                        continue
+
                     if is_buy:
-                        if rsi_now < 35 and rsi_now < rsi_prev - 2:
+                        if rsi_now < 40 and rsi_now < rsi_prev - 2:
                             loss_signals += 1
                             loss_details.append(f"RSI caindo ({rsi_prev:.0f}→{rsi_now:.0f})")
                         if macd_now < macd_prev < 0:
@@ -898,7 +913,7 @@ class RiskManager:
                             loss_signals += 1
                             loss_details.append(f"EMA8<EMA21")
                     else:
-                        if rsi_now > 65 and rsi_now > rsi_prev + 2:
+                        if rsi_now > 60 and rsi_now > rsi_prev + 2:
                             loss_signals += 1
                             loss_details.append(f"RSI subindo ({rsi_prev:.0f}→{rsi_now:.0f})")
                         if macd_now > macd_prev > 0:
