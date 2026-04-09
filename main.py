@@ -403,6 +403,10 @@ class TradingEngine:
                         )
                         return
 
+                # ── Filtro de Spike / Volatilidade Extrema ────────────────
+                if self._volatility_spike_filter(signal.direction, df_enriched, symbol):
+                    return
+
                 filter_result = self._signal_quality_filter(
                     signal.direction, df_enriched, symbol
                 )
@@ -483,6 +487,86 @@ class TradingEngine:
 
         except Exception as exc:
             logger.error("[Synth:%s] Erro ao processar: %s", symbol, exc)
+
+    # ── Filtro de Volatilidade Extrema (Spike / Extended Move) ───────────────
+
+    def _volatility_spike_filter(
+        self, direction: str, df: pd.DataFrame, symbol: str
+    ) -> bool:
+        """
+        Bloqueia entrada quando detecta volatilidade extrema.
+
+        Evita entrar após spikes de mercado ou movimentos já exauridos.
+        Usa ATR de referência EXCLUINDO últimas velas para evitar auto-inflação.
+
+        Returns True = BLOQUEAR entrada.
+        """
+        try:
+            if "atr" not in df.columns or len(df) < 50:
+                return False
+
+            atr_recent = df["atr"].iloc[-1]
+            if atr_recent <= 0:
+                return False
+
+            # ATR de referência: média excluindo últimas 5 velas
+            # Isso impede que o próprio spike infle o ATR de comparação
+            atr_ref = df["atr"].iloc[-30:-5].mean()
+            if atr_ref <= 0:
+                atr_ref = atr_recent
+
+            # ── 1. ATR Spike: volatilidade atual muito acima do normal ──
+            atr_ratio = atr_recent / atr_ref
+            if atr_ratio > 2.0:
+                logger.info(
+                    "[%s] ⚡ %s BLOQUEADO — ATR Spike (ratio=%.2f: atual=%.5f vs ref=%.5f)",
+                    symbol, direction, atr_ratio, atr_recent, atr_ref,
+                )
+                return True
+
+            # ── 2. Spike Candle: últimas 3 velas com corpo/range extremo ──
+            for i in range(-3, 0):
+                candle = df.iloc[i]
+                body = abs(candle["close"] - candle["open"])
+                full_range = candle["high"] - candle["low"]
+
+                if body > 2.5 * atr_ref or full_range > 3.5 * atr_ref:
+                    logger.info(
+                        "[%s] ⚡ %s BLOQUEADO — Spike Candle [%d] "
+                        "(body=%.5f range=%.5f vs ATR_ref=%.5f)",
+                        symbol, direction, i, body, full_range, atr_ref,
+                    )
+                    return True
+
+            # ── 3. Extended Move: soma direcional das últimas 6 velas ───
+            directional_sum = 0.0
+            for i in range(-6, 0):
+                candle = df.iloc[i]
+                candle_body = candle["close"] - candle["open"]
+                if direction == "BUY" and candle_body > 0:
+                    directional_sum += candle_body
+                elif direction == "SELL" and candle_body < 0:
+                    directional_sum += abs(candle_body)
+
+            _VOLATILE = {"XAUUSD", "BTCUSD", "ETHUSD", "LTCUSD", "XRPUSD"}
+            ext_mult = 4.0 if symbol.upper() in _VOLATILE else 3.5
+            if directional_sum > ext_mult * atr_ref:
+                logger.info(
+                    "[%s] ⚡ %s BLOQUEADO — Move estendido "
+                    "(sum=%.5f > %.1f×ATR_ref=%.5f)",
+                    symbol, direction, directional_sum, ext_mult,
+                    ext_mult * atr_ref,
+                )
+                return True
+
+            return False
+
+        except Exception as exc:
+            logger.warning(
+                "[%s] Erro no filtro de spike: %s — permitindo sinal",
+                symbol, exc,
+            )
+            return False
 
     # ── Filtro de Qualidade Multi-Timeframe ──────────────────────────────────
 
