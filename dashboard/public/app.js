@@ -448,6 +448,24 @@ function populateForm(cfg) {
         });
     }
 
+    // Forex
+    if (cfg.forex) {
+        setChecked("forex_enabled", cfg.forex.enabled !== false);
+        setVal("forex_lot_size", cfg.forex.lot_size || cfg.trading.lot_size || 0.1);
+    } else {
+        setChecked("forex_enabled", true);
+        setVal("forex_lot_size", cfg.trading.lot_size || 0.1);
+    }
+
+    // Crypto
+    if (cfg.crypto) {
+        setChecked("crypto_enabled", cfg.crypto.enabled !== false);
+        setVal("crypto_lot_size", cfg.crypto.lot_size || cfg.trading.lot_size || 0.1);
+    } else {
+        setChecked("crypto_enabled", true);
+        setVal("crypto_lot_size", cfg.trading.lot_size || 0.1);
+    }
+
     // Broker Profiles (mantém config existente no save)
 
     // ── Detectar e restaurar perfil de estratégia ──
@@ -595,6 +613,16 @@ function collectForm() {
             tradingMode: getChecked("synth_enabled") ? "automatic_synthetics" : "manual",
             riskProfile: getVal("synth_riskProfile") || "moderado",
             active_symbols: Array.from(document.querySelectorAll(".synth-symbol:checked")).map(cb => cb.value),
+        },
+        forex: {
+            ...(currentSettings.forex || {}),
+            enabled: getChecked("forex_enabled"),
+            lot_size: getFloat("forex_lot_size") || 0.1,
+        },
+        crypto: {
+            ...(currentSettings.crypto || {}),
+            enabled: getChecked("crypto_enabled"),
+            lot_size: getFloat("crypto_lot_size") || 0.1,
         },
         broker_profiles: {
             ...(currentSettings.broker_profiles || {}),
@@ -809,6 +837,10 @@ async function checkStatus() {
         const btnStopAutoGold = document.getElementById("btnStopAutoGold");
         const btnStartSynth = document.getElementById("btnStartSynth");
         const btnStopSynth = document.getElementById("btnStopSynth");
+        const btnStartForex = document.getElementById("btnStartForex");
+        const btnStopForex = document.getElementById("btnStopForex");
+        const btnStartCrypto = document.getElementById("btnStartCrypto");
+        const btnStopCrypto = document.getElementById("btnStopCrypto");
 
         if (status.bot_running) {
             dot.classList.add("online");
@@ -819,6 +851,10 @@ async function checkStatus() {
             if (btnStartAutoGold) btnStartAutoGold.disabled = true;
             if (btnStopSynth) btnStopSynth.disabled = false;
             if (btnStartSynth) btnStartSynth.disabled = true;
+            if (btnStopForex) btnStopForex.disabled = false;
+            if (btnStartForex) btnStartForex.disabled = true;
+            if (btnStopCrypto) btnStopCrypto.disabled = false;
+            if (btnStartCrypto) btnStartCrypto.disabled = true;
 
             if (status.mode === "train") {
                 // Modo treino ativo
@@ -857,6 +893,10 @@ async function checkStatus() {
             }
             if (btnStopSynth) btnStopSynth.disabled = true;
             if (btnStartSynth) btnStartSynth.disabled = false;
+            if (btnStopForex) btnStopForex.disabled = true;
+            if (btnStartForex) btnStartForex.disabled = false;
+            if (btnStopCrypto) btnStopCrypto.disabled = true;
+            if (btnStartCrypto) btnStartCrypto.disabled = false;
         }
 
         updateBotStatusPanel(status);
@@ -1248,4 +1288,16 @@ function updateSyntheticsDisplay(synthCfg) {
     document.getElementById("synth_disp_risk").textContent = (synthCfg.riskPerTradePct || 0.5) + "%";
     document.getElementById("synth_disp_daily").textContent = (synthCfg.dailyLossLimitPct || 3) + "%";
     document.getElementById("synth_disp_positions").textContent = synthCfg.maxTotalPositions || 3;
+}
+
+// ═══════════════════════════ Forex Functions ═════════════════════════════════
+
+function toggleForexState() {
+    const enabled = document.getElementById("forex_enabled").checked;
+    toast(enabled ? "Forex ativado. Salve para aplicar." : "Forex desativado.", "success");
+}
+
+function toggleCryptoState() {
+    const enabled = document.getElementById("crypto_enabled").checked;
+    toast(enabled ? "Crypto ativado. Salve para aplicar." : "Crypto desativado.", "success");
 }

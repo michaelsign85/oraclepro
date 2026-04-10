@@ -193,6 +193,18 @@ class SimulationConfig:
 
 
 @dataclass(frozen=True)
+class ForexConfig:
+    enabled: bool = True
+    lot_size: float = 0.1
+
+
+@dataclass(frozen=True)
+class CryptoConfig:
+    enabled: bool = True
+    lot_size: float = 0.1
+
+
+@dataclass(frozen=True)
 class AutomaticGoldConfig:
     enabled: bool = False
     tradingMode: str = "manual"
@@ -477,6 +489,8 @@ class Settings:
     symbol_strategies: Dict[str, SymbolStrategyConfig] = field(default_factory=dict)
     broker_profiles: BrokerProfilesConfig = field(default_factory=BrokerProfilesConfig)
     automatic_synthetics: AutomaticSyntheticsConfig = field(default_factory=AutomaticSyntheticsConfig)
+    forex: ForexConfig = field(default_factory=ForexConfig)
+    crypto: CryptoConfig = field(default_factory=CryptoConfig)
 
     def get_symbol_strategy(self, symbol: str) -> Optional[SymbolStrategyConfig]:
         """Retorna a estratégia configurada para o símbolo, ou None se não definida."""
@@ -640,4 +654,6 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         symbol_strategies=symbol_strategies,
         broker_profiles=broker_profiles,
         automatic_synthetics=automatic_synthetics,
+        forex=ForexConfig(**raw.get("forex", {})),
+        crypto=CryptoConfig(**raw.get("crypto", {})),
     )

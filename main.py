@@ -102,6 +102,17 @@ class TradingEngine:
         """Conecta ao MT5 e inicia o loop de trading."""
         logger.info("=" * 60)
         logger.info("  ORACLE PRO — Sistema de Trading Automatizado")
+        # V8: Listar módulos ativos
+        modules_active = []
+        if self._settings.forex.enabled:
+            modules_active.append("Forex")
+        if self._settings.crypto.enabled:
+            modules_active.append("Crypto")
+        if self._settings.automatic_gold.enabled:
+            modules_active.append("Gold")
+        if self._settings.automatic_synthetics.enabled:
+            modules_active.append("Sintéticos")
+        logger.info("  Módulos ATIVOS: %s", ", ".join(modules_active) if modules_active else "NENHUM")
         logger.info("  Símbolos: %s | Timeframe: %s",
                      ", ".join(self._settings.trading.symbols),
                      self._settings.trading.timeframe)
@@ -256,6 +267,15 @@ class TradingEngine:
     def _process_symbol(self, symbol: str, cycle: int) -> None:
         """Executa o ciclo completo de análise e decisão para um símbolo."""
         try:
+            # ── V8: Checar se módulo forex/crypto está ativado ────────────
+            sym_strat = self._settings.get_symbol_strategy(symbol)
+            if sym_strat:
+                cat = sym_strat.category.lower()
+                if cat in ("forex", "forex_volatile") and not self._settings.forex.enabled:
+                    return  # forex desativado — silencioso
+                if cat == "crypto" and not self._settings.crypto.enabled:
+                    return  # crypto desativado — silencioso
+
             # ── Cooldown adaptativo: mais tempo após losses ─────────────
             last_time = self._last_trade_time.get(symbol, 0)
             adaptive_cd = self._get_adaptive_cooldown(symbol)
@@ -769,6 +789,16 @@ class TradingEngine:
             logger.info("[%s] REJEITADO — volume mínimo do broker excede orçamento de risco.", symbol)
             return
 
+        # ── V8: Cap lot pelo módulo forex/crypto se aplicável ─────────
+        final_lot = levels.position_size
+        sym_strat = self._settings.get_symbol_strategy(symbol)
+        if sym_strat:
+            cat = sym_strat.category.lower()
+            if cat in ("forex", "forex_volatile") and self._settings.forex.lot_size > 0:
+                final_lot = min(final_lot, self._settings.forex.lot_size)
+            elif cat == "crypto" and self._settings.crypto.lot_size > 0:
+                final_lot = min(final_lot, self._settings.crypto.lot_size)
+
         # ── Filtro de spread: SL deve ser ≥ 1.5× spread ─────────────────
         spread_price = info.spread * info.point if info else 0
         sl_dist = abs(price - levels.stop_loss)
@@ -781,7 +811,7 @@ class TradingEngine:
 
         result = self.executor.open_position(
             direction=signal.direction,
-            volume=levels.position_size,
+            volume=final_lot,
             sl=levels.stop_loss,
             tp=levels.take_profit,
             comment=f"Oracle_{signal.regime.name}_{signal.direction}",

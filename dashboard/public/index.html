@@ -821,6 +821,20 @@
                     </svg>
                     Automatic Gold
                 </button>
+                <button class="nav-item" data-page="forex" onclick="showPage('forex')"
+                    style="color: #3b82f6;">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" />
+                    </svg>
+                    Forex
+                </button>
+                <button class="nav-item" data-page="crypto" onclick="showPage('crypto')"
+                    style="color: #f59e0b;">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M9.5 2A2.5 2.5 0 0112 4.5v15a2.5 2.5 0 01-4.96.44H2.5a.5.5 0 01-.5-.5v-3a.5.5 0 01.5-.5h4.54A2.5 2.5 0 019.5 14a2.5 2.5 0 01-2.46-2.06H2.5a.5.5 0 01-.5-.5v-3a.5.5 0 01.5-.5h4.54A2.5 2.5 0 019.5 6a2.5 2.5 0 01-2.46-2.06H2.5a.5.5 0 01-.5-.5V.5A.5.5 0 012.5 0h4.54A2.5 2.5 0 019.5 2z" />
+                    </svg>
+                    Crypto
+                </button>
                 <button class="nav-item" data-page="synthetics" onclick="showPage('synthetics')"
                     style="color: #8b5cf6;">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -956,7 +970,6 @@
 
                         <div class="tabs">
                             <button class="tab active" onclick="switchTab(this, 'tab-mt5')">MetaTrader 5</button>
-                            <button class="tab" onclick="switchTab(this, 'tab-trading')">Trading</button>
                             <button class="tab" onclick="switchTab(this, 'tab-ai')">Inteligência Artificial</button>
                             <button class="tab" onclick="switchTab(this, 'tab-risk')">Gestão de Risco</button>
                             <button class="tab" onclick="switchTab(this, 'tab-orch')">Orquestração</button>
@@ -1753,6 +1766,197 @@
                                         <rect x="6" y="6" width="12" height="12" rx="2" />
                                     </svg>
                                     ■ Parar Todo o Robô
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══════════ PAGE: Forex ═══════════ -->
+            <div class="content page" id="page-forex">
+                <div class="card" style="border-left: 4px solid #3b82f6;">
+                    <div class="card-header">
+                        <h2>Forex Engine</h2>
+                        <div>
+                            <span class="badge"
+                                style="background:#3b82f6; color:#fff; padding:4px 8px; border-radius:4px;">EURUSD •
+                                GBPUSD • GBPJPY • USDJPY</span>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <p style="color: var(--text-secondary); margin-bottom: 24px;">
+                            Motor de operação para pares Forex. Utiliza LSTM + análise técnica multi-indicador
+                            com gestão de risco dinâmica. Opera apenas quando o mercado Forex está aberto.
+                        </p>
+
+                        <!-- Ativação -->
+                        <div class="form-row">
+                            <div class="form-group"
+                                style="background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.2); padding: 16px; border-radius: var(--radius);">
+                                <label
+                                    style="display:flex; align-items:center; gap:10px; font-weight: 600; cursor: pointer; color: var(--text-primary);">
+                                    <input type="checkbox" id="forex_enabled" onchange="toggleForexState()">
+                                    <span style="font-size: 16px;">Ativar Forex</span>
+                                </label>
+                                <p style="font-size: 12px; margin-top: 8px; color: var(--text-secondary);">
+                                    Quando desativado, o bot não analisa nem opera pares Forex. Útil nos finais de semana
+                                    ou quando quiser focar apenas em Sintéticos/Crypto.
+                                </p>
+                                <button class="btn btn-primary btn-sm"
+                                    style="margin-top:10px; background:#3b82f6; color:#fff; border:none;"
+                                    onclick="saveSettings()">
+                                    Salvar
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Lotagem -->
+                        <div class="form-row" style="margin-top: 20px;">
+                            <div class="form-group">
+                                <label class="form-label">Lote Forex</label>
+                                <input class="form-input" type="number" id="forex_lot_size" step="0.01" min="0.01"
+                                    value="0.1">
+                                <div class="form-hint">Lote base para pares Forex (EURUSD, GBPUSD, GBPJPY, USDJPY)</div>
+                            </div>
+                        </div>
+
+                        <!-- Pares fixos (display only) -->
+                        <div class="grid grid-2" style="margin-top: 20px; gap: 16px;">
+                            <div class="stat-card">
+                                <div class="stat-label">Pares Ativos</div>
+                                <div class="stat-value" style="font-size:14px; color: #3b82f6;">
+                                    EURUSD • GBPUSD • GBPJPY • USDJPY
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-label">Horário de Operação</div>
+                                <div class="stat-value" style="font-size:14px;">
+                                    Seg–Sex (mercado aberto)
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Iniciar/Parar -->
+                        <div style="margin-top: 20px;">
+                            <div class="stat-card"
+                                style="display:flex; gap:16px; align-items:center; background: rgba(59, 130, 246, 0.05); border: 1px solid rgba(59, 130, 246, 0.2);">
+                                <div style="flex:1;">
+                                    <div class="stat-label">Controle de Execução</div>
+                                    <div class="stat-value"
+                                        style="font-size:14px; margin-top:4px; color: var(--text-secondary);">
+                                        Inicie ou pare o bot por aqui. O bot processará todos os módulos ativos
+                                        (Forex, Crypto, Gold, Sintéticos).
+                                    </div>
+                                </div>
+                                <button class="btn btn-success" onclick="startBot('trade')" id="btnStartForex">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        width="16" height="16">
+                                        <polygon points="5,3 19,12 5,21" />
+                                    </svg>
+                                    ▶ Iniciar Bot
+                                </button>
+                                <button class="btn btn-danger" onclick="stopBot()" id="btnStopForex" disabled>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        width="16" height="16">
+                                        <rect x="6" y="6" width="12" height="12" rx="2" />
+                                    </svg>
+                                    ■ Parar Bot
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══════════ PAGE: Crypto ═══════════ -->
+            <div class="content page" id="page-crypto">
+                <div class="card" style="border-left: 4px solid #f59e0b;">
+                    <div class="card-header">
+                        <h2>Crypto Engine</h2>
+                        <div>
+                            <span class="badge"
+                                style="background:#f59e0b; color:#fff; padding:4px 8px; border-radius:4px;">BTCUSD</span>
+                        </div>
+                    </div>
+                    <div class="card-body">
+                        <p style="color: var(--text-secondary); margin-bottom: 24px;">
+                            Motor de operação para criptomoedas. Utiliza modelo LSTM dedicado (lstm_crypto.keras)
+                            com parâmetros otimizados para a volatilidade do mercado cripto. Opera 24/7.
+                        </p>
+
+                        <!-- Ativação -->
+                        <div class="form-row">
+                            <div class="form-group"
+                                style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.2); padding: 16px; border-radius: var(--radius);">
+                                <label
+                                    style="display:flex; align-items:center; gap:10px; font-weight: 600; cursor: pointer; color: var(--text-primary);">
+                                    <input type="checkbox" id="crypto_enabled" onchange="toggleCryptoState()">
+                                    <span style="font-size: 16px;">Ativar Crypto</span>
+                                </label>
+                                <p style="font-size: 12px; margin-top: 8px; color: var(--text-secondary);">
+                                    Quando desativado, o bot não analisa nem opera BTCUSD. Útil para focar
+                                    em outros mercados.
+                                </p>
+                                <button class="btn btn-primary btn-sm"
+                                    style="margin-top:10px; background:#f59e0b; color:#fff; border:none;"
+                                    onclick="saveSettings()">
+                                    Salvar
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Lotagem -->
+                        <div class="form-row" style="margin-top: 20px;">
+                            <div class="form-group">
+                                <label class="form-label">Lote Crypto</label>
+                                <input class="form-input" type="number" id="crypto_lot_size" step="0.01" min="0.01"
+                                    value="0.1">
+                                <div class="form-hint">Lote base para BTCUSD</div>
+                            </div>
+                        </div>
+
+                        <!-- Pares fixos (display only) -->
+                        <div class="grid grid-2" style="margin-top: 20px; gap: 16px;">
+                            <div class="stat-card">
+                                <div class="stat-label">Pares Ativos</div>
+                                <div class="stat-value" style="font-size:14px; color: #f59e0b;">
+                                    BTCUSD
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-label">Horário de Operação</div>
+                                <div class="stat-value" style="font-size:14px;">
+                                    24/7
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Iniciar/Parar -->
+                        <div style="margin-top: 20px;">
+                            <div class="stat-card"
+                                style="display:flex; gap:16px; align-items:center; background: rgba(245, 158, 11, 0.05); border: 1px solid rgba(245, 158, 11, 0.2);">
+                                <div style="flex:1;">
+                                    <div class="stat-label">Controle de Execução</div>
+                                    <div class="stat-value"
+                                        style="font-size:14px; margin-top:4px; color: var(--text-secondary);">
+                                        Inicie ou pare o bot por aqui. O bot processará todos os módulos ativos
+                                        (Forex, Crypto, Gold, Sintéticos).
+                                    </div>
+                                </div>
+                                <button class="btn btn-success" onclick="startBot('trade')" id="btnStartCrypto">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        width="16" height="16">
+                                        <polygon points="5,3 19,12 5,21" />
+                                    </svg>
+                                    ▶ Iniciar Bot
+                                </button>
+                                <button class="btn btn-danger" onclick="stopBot()" id="btnStopCrypto" disabled>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                        width="16" height="16">
+                                        <rect x="6" y="6" width="12" height="12" rx="2" />
+                                    </svg>
+                                    ■ Parar Bot
                                 </button>
                             </div>
                         </div>

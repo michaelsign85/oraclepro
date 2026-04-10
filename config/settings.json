@@ -469,6 +469,14 @@
             "H1"
         ]
     },
+    "forex": {
+        "enabled": true,
+        "lot_size": 0.1
+    },
+    "crypto": {
+        "enabled": true,
+        "lot_size": 0.1
+    },
     "automatic_synthetics": {
         "enabled": false,
         "tradingMode": "manual",
