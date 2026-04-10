@@ -2730,9 +2730,10 @@ class AutomaticSyntheticsEngine:
                 if ema20 < ema50 and price < ema20:
                     contra_tfs.append(f"{tf_label}:DOWN(EMA20<50,P<EMA20)")
 
-        # V7.8c: Bloqueia se QUALQUER TF superior mostra contra-tendência clara
-        # Antes exigia M15 E H1, permitindo entrada contra tendência se apenas 1 confirmava
-        if len(contra_tfs) >= 1:
+        # V7.8d: Exige AMBOS TFs contrários para bloquear (revert V7.8c)
+        # Boom/Crash operam contra-tendência — 1 TF contrário é normal.
+        # Só bloqueia se M15 E H1 confirmam tendência oposta.
+        if len(contra_tfs) >= 2:
             return f"HTF_CONTRA_TREND: {', '.join(contra_tfs)}"
         return None
 
@@ -2970,11 +2971,11 @@ class AutomaticSyntheticsEngine:
                 self._loss_ema50.pop(symbol, None)
                 self._loss_price.pop(symbol, None)
 
-        # ── V7.9: M1 RSI Safety Check (anti-spike micro) ──────────────
-        # M5 RSI suaviza demais — M1 mostra exaustão do drift ANTES do spike.
-        # Boom SELL: drift DOWN → M1 RSI baixo = exaustão → spike UP iminente → NÃO entrar
-        # Crash BUY: drift UP → M1 RSI alto = exaustão → spike DOWN iminente → NÃO entrar
-        if category in ("boom", "crash") and strategy != "SPIKE_CATCH":
+        # ── V7.9b: M1 RSI Safety Check — só para DRIFT_RIDING ──────────
+        # Anti-Spike entra no drift ativo (RSI extremo = drift forte = bom).
+        # Drift-Riding opera com momentum menor → M1 RSI extremo pode indicar exaustão.
+        # SpikeCatch tem lógica própria — não filtrar aqui.
+        if category in ("boom", "crash") and strategy == "DRIFT_RIDING":
             try:
                 df_m1 = self.dc.fetch_ohlcv(symbol, "M1", bars=30)
                 if not df_m1.empty and len(df_m1) >= 14:

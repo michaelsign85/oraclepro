@@ -307,7 +307,7 @@ class BoomCrashStrategyConfig:
     hard_sl_spike_mult: float = 1.2           # Hard SL >= maior_spike_recente × 1.2
     # ATR atividade mínima
     atr_activity_lookback: int = 50           # Janela para ATR médio de referência
-    atr_activity_factor: float = 0.6          # ATR atual >= ATR_ref × 0.6
+    atr_activity_factor: float = 0.50         # ATR atual >= ATR_ref × 0.50 (era 0.6, bloqueava períodos quietos)
     # ADX regime detector
     adx_period: int = 14
     adx_sideways: float = 18.0               # ADX < 18 = SIDEWAYS
@@ -323,7 +323,7 @@ class BoomCrashStrategyConfig:
     spike_risk_expected_300: int = 5          # 300 = ~1 spike por vela M5
     spike_risk_expected_500: int = 10         # 500 = ~8-10 velas entre spikes
     spike_risk_expected_1000: int = 20        # 1000 = ~17-20 velas entre spikes
-    spike_risk_max: float = 1.5              # SpikeRisk > 1.5 → bloqueia (era 0.8, janela muito estreita)
+    spike_risk_max: float = 2.0              # SpikeRisk > 2.0 → bloqueia (era 1.5, apertado demais p/ Crash 300)
     # Exaustão de movimento
     exhaust_lookback: int = 5                 # Soma corpo últimas N velas
     exhaust_atr_mult: float = 5.0             # Soma > N × ATR → esticado
