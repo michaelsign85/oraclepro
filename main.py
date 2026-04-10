@@ -389,9 +389,9 @@ class TradingEngine:
                 # ── Filtro MACD: confirmar momentum no timeframe operacional ──
                 if "macd_hist" in df_enriched.columns and len(df_enriched) >= 2:
                     _macd_h = df_enriched["macd_hist"].iloc[-1]
-                    # Deadzone: ignorar MACD se valor for ruído (< 5% do ATR)
+                    # Deadzone: ignorar MACD se valor for ruído (< 15% do ATR)
                     _atr_dz = df_enriched["atr"].iloc[-1] if "atr" in df_enriched.columns else 0
-                    _macd_deadzone = _atr_dz * 0.05 if _atr_dz > 0 else 0
+                    _macd_deadzone = _atr_dz * 0.15 if _atr_dz > 0 else 0
                     if abs(_macd_h) > _macd_deadzone:
                         if (signal.direction == "BUY" and _macd_h < -_macd_deadzone) or \
                            (signal.direction == "SELL" and _macd_h > _macd_deadzone):
@@ -423,10 +423,6 @@ class TradingEngine:
                     self._execute_signal(signal, df_enriched, symbol)
                 elif filter_result == "REVERSAL":
                     self._execute_signal(signal, df_enriched, symbol)
-                    logger.info(
-                        "[%s] %s executado como SCALP contra-tendência (RSI extremo).",
-                        symbol, signal.direction,
-                    )
                 else:
                     logger.info(
                         "[%s] Sinal %s REJEITADO — contra tendência HTF sem reversão RSI.",
