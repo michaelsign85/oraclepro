@@ -653,6 +653,51 @@ class _AntiSpikeEngine:
             return self.strat.risk_pct_500
         return self.strat.risk_pct_1000
 
+    def _get_scalp_target(self, symbol: str) -> float:
+        """Retorna scalp target USD por índice (V8: per-index)."""
+        idx = self._get_index_number(symbol)
+        if idx == 300:
+            return self.strat.scalp_target_usd_300
+        elif idx == 1000:
+            return self.strat.scalp_target_usd_1000
+        return self.strat.scalp_target_usd  # 500 = default
+
+    def _get_scalp_max_loss(self, symbol: str) -> float:
+        """Retorna scalp max loss USD por índice (V8: per-index)."""
+        idx = self._get_index_number(symbol)
+        if idx == 300:
+            return self.strat.scalp_max_loss_usd_300
+        elif idx == 1000:
+            return self.strat.scalp_max_loss_usd_1000
+        return self.strat.scalp_max_loss_usd  # 500 = default
+
+    def _get_spike_catch_target(self, symbol: str) -> float:
+        """Retorna spike catch target USD por índice (V8: per-index)."""
+        idx = self._get_index_number(symbol)
+        if idx == 300:
+            return self.strat.spike_catch_target_usd_300
+        elif idx == 1000:
+            return self.strat.spike_catch_target_usd_1000
+        return self.strat.spike_catch_target_usd  # 500 = default
+
+    def _get_spike_catch_max_loss(self, symbol: str) -> float:
+        """Retorna spike catch max loss USD por índice (V8: per-index)."""
+        idx = self._get_index_number(symbol)
+        if idx == 300:
+            return self.strat.spike_catch_max_loss_usd_300
+        elif idx == 1000:
+            return self.strat.spike_catch_max_loss_usd_1000
+        return self.strat.spike_catch_max_loss_usd  # 500 = default
+
+    def _get_spike_catch_min_risk(self, symbol: str) -> float:
+        """Retorna spike catch min risk por índice (V8: per-index)."""
+        idx = self._get_index_number(symbol)
+        if idx == 300:
+            return self.strat.spike_catch_min_risk_300
+        elif idx == 1000:
+            return self.strat.spike_catch_min_risk_1000
+        return self.strat.spike_catch_min_risk  # 500 = default
+
     def _get_spike_detect_mult(self, symbol: str) -> float:
         """Retorna multiplicador de detecção de spike por índice.
         300: 1.5 (spikes frequentes, ATR já incorpora)
@@ -1012,6 +1057,15 @@ class _DriftRidingEngine:
             return self.strat.spike_detect_mult_500
         return self.strat.spike_detect_mult_1000
 
+    def _get_spike_catch_min_risk(self, symbol: str) -> float:
+        """Retorna spike catch min risk por índice (V8: per-index)."""
+        idx = self._get_index_number(symbol)
+        if idx == 300:
+            return self.strat.spike_catch_min_risk_300
+        elif idx == 1000:
+            return self.strat.spike_catch_min_risk_1000
+        return self.strat.spike_catch_min_risk  # 500 = default
+
     def _detect_recent_spike(self, df: pd.DataFrame, atr: float, stype: str,
                              symbol: str = "") -> Tuple[bool, int]:
         """Detecta spike recente usando detecção melhorada (v4: corpo+wick+range)."""
@@ -1284,9 +1338,10 @@ class _DriftRidingEngine:
                         1000: self.strat.spike_risk_expected_1000}
         spike_risk = _compute_spike_risk(candles_since, expected_map.get(idx_number, 80))
 
-        if spike_risk < self.strat.spike_catch_min_risk:
+        min_risk = self._get_spike_catch_min_risk(symbol)
+        if spike_risk < min_risk:
             return ("NO_TRADE", None,
-                    f"SC_SpikeRisk={spike_risk:.2f}<{self.strat.spike_catch_min_risk}(baixo)", 0.0)
+                    f"SC_SpikeRisk={spike_risk:.2f}<{min_risk}(baixo)", 0.0)
 
         # ── REQUISITO 2: Regime deve ser ativo (não lateral/morto) ──
         regime = _detect_market_regime(
@@ -1562,6 +1617,25 @@ class VolatilityEngine:
             "VOL_MEAN_REVERT": {"wins": 0, "losses": 0, "total_profit": 0.0},
             "VOL_EXPANSION": {"wins": 0, "losses": 0, "total_profit": 0.0},
         }
+        # Symbol atualmente sendo avaliado (setado em evaluate())
+        self._current_symbol: str = ""
+
+    @staticmethod
+    def _is_v100(symbol: str) -> bool:
+        """Retorna True se é Volatility 100 Index."""
+        return "100" in symbol and "volatility" in symbol.lower()
+
+    def _p(self, base_attr: str) -> float:
+        """
+        Retorna parâmetro ajustado para V100 se aplicável, senão V75/default.
+        Busca v100_<base_attr> no strat; se não existir, retorna o base.
+        Ex: _p('tp_sl_atr') → retorna v100_tp_sl_atr se V100, senão tp_sl_atr.
+        """
+        if self._is_v100(self._current_symbol):
+            v100_attr = f"v100_{base_attr}"
+            if hasattr(self.strat, v100_attr):
+                return getattr(self.strat, v100_attr)
+        return getattr(self.strat, base_attr)
 
     def record_strategy_result(self, strategy: str, result: str, profit: float = 0.0) -> None:
         """Registra resultado de trade para A/B test."""
@@ -1783,6 +1857,7 @@ class VolatilityEngine:
         Trend Pullback: Price toca EMA50 durante tendência confirmada.
         BUY: EMA50>EMA200, Price≈EMA50, RSI 45-65, ADX>20
         SELL: EMA50<EMA200, Price≈EMA50, RSI 35-55, ADX>20
+        V8: Parâmetros V100 diferenciados via _p().
         """
         price = ind["price"]
         ema50 = ind["ema50"]
@@ -1791,13 +1866,20 @@ class VolatilityEngine:
         adx = ind["adx"]
         atr = ind["atr"]
 
-        if atr <= 0 or adx < self.strat.tp_adx_min:
-            return (None, f"TP: ADX={adx:.0f}<{self.strat.tp_adx_min}", 0.0)
+        tp_adx_min = self._p("tp_adx_min")
+        tp_ema_touch = self._p("tp_ema_touch_atr_mult")
+        tp_rsi_buy_min = self._p("tp_rsi_buy_min")
+        tp_rsi_buy_max = self._p("tp_rsi_buy_max")
+        tp_rsi_sell_min = self._p("tp_rsi_sell_min")
+        tp_rsi_sell_max = self._p("tp_rsi_sell_max")
 
-        # Price deve estar perto da EMA50 (dentro de 1×ATR)
+        if atr <= 0 or adx < tp_adx_min:
+            return (None, f"TP: ADX={adx:.0f}<{tp_adx_min}", 0.0)
+
+        # Price deve estar perto da EMA50 (dentro de touch×ATR)
         ema_dist = abs(price - ema50) / atr if atr > 0 else 999
-        if ema_dist > self.strat.tp_ema_touch_atr_mult:
-            return (None, f"TP: dist_EMA50={ema_dist:.1f}ATR>{self.strat.tp_ema_touch_atr_mult}", 0.0)
+        if ema_dist > tp_ema_touch:
+            return (None, f"TP: dist_EMA50={ema_dist:.1f}ATR>{tp_ema_touch}", 0.0)
 
         # BUY setup
         if ema50 > ema200:
@@ -1807,9 +1889,9 @@ class VolatilityEngine:
                 pass  # MACD negativo mas melhorando → pode ser pullback válido
             elif ind["macd_hist"] < 0 and price < ema50:
                 return (None, f"TP_BUY: MACD={ind['macd_hist']:.1f}<0 + Price<EMA50 (queda, não pullback)", 0.0)
-            if self.strat.tp_rsi_buy_min <= rsi <= self.strat.tp_rsi_buy_max:
+            if tp_rsi_buy_min <= rsi <= tp_rsi_buy_max:
                 # Price deve estar tocando EMA50 por baixo (pullback de alta)
-                if price >= ema50 - atr * self.strat.tp_ema_touch_atr_mult:
+                if price >= ema50 - atr * tp_ema_touch:
                     conf = 0.0
                     reasons = []
                     # Scoring
@@ -1818,7 +1900,7 @@ class VolatilityEngine:
                     conf += 0.25  # Price touch EMA50
                     reasons.append(f"Touch_EMA50(dist={ema_dist:.1f}ATR)")
                     conf += 0.20  # RSI in zone
-                    reasons.append(f"RSI={rsi:.0f}✓[{self.strat.tp_rsi_buy_min:.0f}-{self.strat.tp_rsi_buy_max:.0f}]")
+                    reasons.append(f"RSI={rsi:.0f}✓[{tp_rsi_buy_min:.0f}-{tp_rsi_buy_max:.0f}]")
                     if adx > self.strat.adx_strong_trend:
                         conf += 0.15
                         reasons.append(f"ADX={adx:.0f}(strong)")
@@ -1829,7 +1911,7 @@ class VolatilityEngine:
                         conf += 0.10
                         reasons.append("MACD+")
                     return ("BUY", f"TREND_PB: {', '.join(reasons)}", conf)
-            return (None, f"TP_BUY: RSI={rsi:.0f}fora[{self.strat.tp_rsi_buy_min:.0f}-{self.strat.tp_rsi_buy_max:.0f}]", 0.0)
+            return (None, f"TP_BUY: RSI={rsi:.0f}fora[{tp_rsi_buy_min:.0f}-{tp_rsi_buy_max:.0f}]", 0.0)
 
         # SELL setup
         if ema50 < ema200:
@@ -1838,8 +1920,8 @@ class VolatilityEngine:
                 pass  # MACD positivo mas caindo → pode ser pullback válido
             elif ind["macd_hist"] > 0 and price > ema50:
                 return (None, f"TP_SELL: MACD={ind['macd_hist']:.1f}>0 + Price>EMA50 (alta, não pullback)", 0.0)
-            if self.strat.tp_rsi_sell_min <= rsi <= self.strat.tp_rsi_sell_max:
-                if price <= ema50 + atr * self.strat.tp_ema_touch_atr_mult:
+            if tp_rsi_sell_min <= rsi <= tp_rsi_sell_max:
+                if price <= ema50 + atr * tp_ema_touch:
                     conf = 0.0
                     reasons = []
                     conf += 0.30
@@ -1847,7 +1929,7 @@ class VolatilityEngine:
                     conf += 0.25
                     reasons.append(f"Touch_EMA50(dist={ema_dist:.1f}ATR)")
                     conf += 0.20
-                    reasons.append(f"RSI={rsi:.0f}✓[{self.strat.tp_rsi_sell_min:.0f}-{self.strat.tp_rsi_sell_max:.0f}]")
+                    reasons.append(f"RSI={rsi:.0f}✓[{tp_rsi_sell_min:.0f}-{tp_rsi_sell_max:.0f}]")
                     if adx > self.strat.adx_strong_trend:
                         conf += 0.15
                         reasons.append(f"ADX={adx:.0f}(strong)")
@@ -1858,7 +1940,7 @@ class VolatilityEngine:
                         conf += 0.10
                         reasons.append("MACD-")
                     return ("SELL", f"TREND_PB: {', '.join(reasons)}", conf)
-            return (None, f"TP_SELL: RSI={rsi:.0f}fora[{self.strat.tp_rsi_sell_min:.0f}-{self.strat.tp_rsi_sell_max:.0f}]", 0.0)
+            return (None, f"TP_SELL: RSI={rsi:.0f}fora[{tp_rsi_sell_min:.0f}-{tp_rsi_sell_max:.0f}]", 0.0)
 
         return (None, f"TP: EMAs cruzadas (EMA50≈EMA200)", 0.0)
 
@@ -1940,8 +2022,12 @@ class VolatilityEngine:
         bb_pos = ind["bb_pos"]
         adx = ind["adx"]
 
-        if adx > self.strat.mr_adx_max:
-            return (None, f"MR: ADX={adx:.0f}>{self.strat.mr_adx_max}(trend forte)", 0.0)
+        mr_adx_max = self._p("mr_adx_max")
+        mr_rsi_buy = self._p("mr_rsi_buy")
+        mr_rsi_sell = self._p("mr_rsi_sell")
+
+        if adx > mr_adx_max:
+            return (None, f"MR: ADX={adx:.0f}>{mr_adx_max}(trend forte)", 0.0)
 
         # V7.3: ATR expandido = crash/spike em andamento, NÃO é reversão
         # Vol 75 perdeu $20 tentando MR durante crash (RSI baixo mas ATR explodindo)
@@ -1960,14 +2046,14 @@ class VolatilityEngine:
         ema_trend_down = ema50 < ema200 and price < ema50
 
         # BUY: RSI oversold + BB lower
-        if rsi < self.strat.mr_rsi_buy and bb_pos < self.strat.mr_bb_buy:
+        if rsi < mr_rsi_buy and bb_pos < self.strat.mr_bb_buy:
             # Bloquear BUY contra downtrend clara
             if ema_trend_down:
                 return (None, f"MR: RSI={rsi:.0f} BB={bb_pos:.2f} BUY bloqueado(EMA50<200,P<EMA50)", 0.0)
             conf = 0.0
             reasons = []
             conf += 0.35
-            reasons.append(f"RSI={rsi:.0f}<{self.strat.mr_rsi_buy:.0f}")
+            reasons.append(f"RSI={rsi:.0f}<{mr_rsi_buy:.0f}")
             conf += 0.30
             reasons.append(f"BB={bb_pos:.2f}<{self.strat.mr_bb_buy}")
             if adx < 15:
@@ -1981,14 +2067,14 @@ class VolatilityEngine:
             return ("BUY", f"MEAN_REV: {', '.join(reasons)}", conf)
 
         # SELL: RSI overbought + BB upper
-        if rsi > self.strat.mr_rsi_sell and bb_pos > self.strat.mr_bb_sell:
+        if rsi > mr_rsi_sell and bb_pos > self.strat.mr_bb_sell:
             # Bloquear SELL contra uptrend clara
             if ema_trend_up:
                 return (None, f"MR: RSI={rsi:.0f} BB={bb_pos:.2f} SELL bloqueado(EMA50>200,P>EMA50)", 0.0)
             conf = 0.0
             reasons = []
             conf += 0.35
-            reasons.append(f"RSI={rsi:.0f}>{self.strat.mr_rsi_sell:.0f}")
+            reasons.append(f"RSI={rsi:.0f}>{mr_rsi_sell:.0f}")
             conf += 0.30
             reasons.append(f"BB={bb_pos:.2f}>{self.strat.mr_bb_sell}")
             if adx < 15:
@@ -2176,7 +2262,9 @@ class VolatilityEngine:
         """
         Avalia um símbolo Volatility usando Multi-Strategy Selection (V7).
         Retorna: (strategy_name, direction, reason, confidence)
+        V8: Parâmetros ajustados automaticamente para V100 (mais volátil que V75).
         """
+        self._current_symbol = symbol  # V8: para _p() retornar params corretos
         if len(df) < 210:  # Precisa de 200+ barras para EMA200
             return ("NO_TRADE", None, f"Dados insuficientes ({len(df)}<210 barras)", 0.0)
 
@@ -2223,8 +2311,11 @@ class VolatilityEngine:
         return (strategy, direction, reason, confidence)
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
-                        df: pd.DataFrame = None, strategy: str = "") -> Tuple[float, float]:
-        """SL/TP per-strategy (V7)."""
+                        df: pd.DataFrame = None, strategy: str = "",
+                        symbol: str = "") -> Tuple[float, float]:
+        """SL/TP per-strategy (V7). V8: Ajustes V100 via _p()."""
+        if symbol:
+            self._current_symbol = symbol  # V8: para _p() retornar params corretos
         # SL/TP por estratégia
         if strategy == "VOL_REVERSAL":
             # V7.15c: Reversal — SL 2.5×ATR, TP = Bollinger Band oposta (alvo natural)
@@ -2251,17 +2342,17 @@ class VolatilityEngine:
             # Cap: máximo 5×ATR (evita TP irreal em mercado muito expandido)
             tp_dist = min(tp_dist, atr * 5.0)
         elif strategy == "VOL_TREND_PULLBACK":
-            sl_dist = atr * self.strat.tp_sl_atr
-            tp_dist = atr * self.strat.tp_tp_atr
+            sl_dist = atr * self._p("tp_sl_atr")
+            tp_dist = atr * self._p("tp_tp_atr")
         elif strategy == "VOL_BREAKOUT":
-            sl_dist = atr * self.strat.bo_sl_atr
-            tp_dist = atr * self.strat.bo_tp_atr
+            sl_dist = atr * self._p("bo_sl_atr")
+            tp_dist = atr * self._p("bo_tp_atr")
         elif strategy == "VOL_MEAN_REVERT":
             sl_dist = atr * self.strat.mr_sl_atr
             tp_dist = atr * self.strat.mr_tp_atr
         elif strategy == "VOL_EXPANSION":
-            sl_dist = atr * self.strat.ve_sl_atr
-            tp_dist = atr * self.strat.ve_tp_atr
+            sl_dist = atr * self._p("ve_sl_atr")
+            tp_dist = atr * self._p("ve_tp_atr")
         else:
             # Fallback
             sl_dist = atr * self.strat.atr_sl_multiplier
@@ -2543,9 +2634,9 @@ class AutomaticSyntheticsEngine:
         price_now = info.ask if info.ask > 0 else info.last
         if category in ("boom", "crash") and sl_dist > 0:
             if strategy == "SPIKE_CATCH":
-                max_loss_usd = self.boom_crash.strat.spike_catch_max_loss_usd
+                max_loss_usd = self.boom_crash._anti_spike._get_spike_catch_max_loss(symbol)
             else:
-                max_loss_usd = self.boom_crash.strat.scalp_max_loss_usd
+                max_loss_usd = self.boom_crash._anti_spike._get_scalp_max_loss(symbol)
             loss_per_lot = self._calc_loss_per_lot(symbol, "BUY", price_now, sl_dist)
             if loss_per_lot > 0:
                 max_lot_for_loss = max_loss_usd / loss_per_lot
@@ -2577,7 +2668,7 @@ class AutomaticSyntheticsEngine:
         if lot_size < sym_min:
             # BOOM/CRASH: Se sym_min causaria perda > 2x scalp_max_loss, BLOQUEIA
             if category in ("boom", "crash") and sl_dist > 0:
-                scalp_max = self.boom_crash.strat.scalp_max_loss_usd
+                scalp_max = self.boom_crash._anti_spike._get_scalp_max_loss(symbol)
                 # V7.6: Usa _calc_loss_per_lot em vez de tick formula
                 loss_at_min = sym_min * self._calc_loss_per_lot(symbol, "BUY", price_now, sl_dist)
                 if loss_at_min > scalp_max * 2:
@@ -2935,7 +3026,7 @@ class AutomaticSyntheticsEngine:
             sl, tp = self.boom_crash.calculate_sl_tp(direction, price, atr, df, symbol)
             sl_dist = self.boom_crash.sl_dist_for_lot(atr)
         else:
-            sl, tp = self.volatility.calculate_sl_tp(direction, price, atr, df, strategy=strategy)
+            sl, tp = self.volatility.calculate_sl_tp(direction, price, atr, df, strategy=strategy, symbol=symbol)
             sl_dist = abs(price - sl)
 
         # v4: Regime + spike risk para lot sizing adaptativo
