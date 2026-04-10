@@ -98,6 +98,24 @@ class TradingEngine:
 
     # ── Inicialização ────────────────────────────────────────────────────────
 
+    def _active_trading_symbols(self) -> list[str]:
+        """Retorna apenas os símbolos cujos módulos estão habilitados."""
+        active = []
+        for sym in self._settings.trading.symbols:
+            strat = self._settings.get_symbol_strategy(sym)
+            if not strat:
+                active.append(sym)  # sem categoria → inclui por segurança
+                continue
+            cat = strat.category.lower()
+            if cat in ("forex", "forex_volatile") and not self._settings.forex.enabled:
+                continue
+            if cat == "crypto" and not self._settings.crypto.enabled:
+                continue
+            if cat == "metals" and not self._settings.automatic_gold.enabled:
+                continue
+            active.append(sym)
+        return active
+
     def start(self) -> None:
         """Conecta ao MT5 e inicia o loop de trading."""
         logger.info("=" * 60)
@@ -113,8 +131,9 @@ class TradingEngine:
         if self._settings.automatic_synthetics.enabled:
             modules_active.append("Sintéticos")
         logger.info("  Módulos ATIVOS: %s", ", ".join(modules_active) if modules_active else "NENHUM")
+        active_syms = self._active_trading_symbols()
         logger.info("  Símbolos: %s | Timeframe: %s",
-                     ", ".join(self._settings.trading.symbols),
+                     ", ".join(active_syms) if active_syms else "NENHUM",
                      self._settings.trading.timeframe)
         if self._settings.automatic_synthetics.enabled:
             logger.info("  Sintéticos ATIVADOS: %s",
@@ -171,8 +190,8 @@ class TradingEngine:
                     time.sleep(60)
                     continue
 
-                # ── 3. Iterar sobre cada símbolo ─────────────────────────────
-                for symbol in self._settings.trading.symbols:
+                # ── 3. Iterar sobre cada símbolo (somente módulos ativos) ──
+                for symbol in self._active_trading_symbols():
                     self._process_symbol(symbol, cycle)
 
                 # ── 3b. Processar sintéticos (se ativado) ────────────────────
