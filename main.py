@@ -69,6 +69,14 @@ class TradingEngine:
         self._last_trade_result: dict[str, str] = {}    # symbol → "win"/"loss"
         self._consecutive_losses: dict[str, int] = {}   # symbol → count
 
+    # ── UTC fix: pos.time vem em server-time (UTC+3 Tickmill) ────────────
+    @staticmethod
+    def _get_position_age_sec(pos) -> float:
+        """Calcula idade da posição em segundos, corrigindo offset UTC+3 do servidor."""
+        server_offset = 3 * 3600  # Tickmill = UTC+3 (EET)
+        open_utc = pos.time - server_offset
+        return time.time() - open_utc
+
     @property
     def _effective_cooldown(self) -> int:
         """Cooldown adaptativo: base do timeframe + penalidade por losses."""
@@ -831,7 +839,7 @@ class TradingEngine:
             try:
                 # ── Cooldown: ignorar posições abertas há menos de 10 min ────
                 open_time_ts = pos.time
-                if (now_ts - open_time_ts) < 600:  # 2 candles M5
+                if self._get_position_age_sec(pos) < 600:  # 2 candles M5
                     continue
 
                 df = self.collector.fetch_ohlcv(symbol=pos.symbol, bars=60)
@@ -1015,7 +1023,7 @@ class TradingEngine:
             if (now - self._last_aira_check.get(sym, 0)) < recheck_interval:
                 continue
 
-            if (now - pos.time) < min_open_time:
+            if self._get_position_age_sec(pos) < min_open_time:
                 continue
 
             if any(s in sym for s in ("Boom", "Crash", "Volatility")):
@@ -1163,7 +1171,7 @@ class TradingEngine:
                     current_price = tick.ask
                     current_pnl_pts = pos.price_open - current_price
 
-                age_seconds = time.time() - pos.time
+                age_seconds = self._get_position_age_sec(pos)
 
                 # ATR proxy (usado para Volatility e drawdown slope)
                 atr_proxy = pos.price_open * (0.001 if is_boom_crash else 0.0015)

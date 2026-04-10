@@ -7,6 +7,7 @@ controle de exposição diária.
 from __future__ import annotations
 
 import logging
+import time as _time
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Optional
@@ -52,6 +53,14 @@ class RiskManager:
         # Rastreia interação do preço com Bollinger Bands para ativos voláteis
         # {ticket: {"touched": bool, "beyond": bool, "touch_candle_idx": int}}
         self._bb_state: dict[int, dict] = {}
+
+    # ── UTC fix: pos.time vem em server-time (UTC+3 Tickmill) ────────────
+    @staticmethod
+    def _get_position_age_sec(pos) -> float:
+        """Calcula idade da posição em segundos, corrigindo offset UTC+3 do servidor."""
+        server_offset = 3 * 3600  # Tickmill = UTC+3 (EET)
+        open_utc = pos.time - server_offset
+        return _time.time() - open_utc
 
     # ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -625,7 +634,7 @@ class RiskManager:
                     continue
 
                 # Cooldown: ignorar posições < 10 min
-                if (_time.time() - pos.time) < 600:
+                if self._get_position_age_sec(pos) < 600:
                     continue
 
                 open_tickets.add(pos.ticket)
@@ -823,8 +832,7 @@ class RiskManager:
                     loss_dist = abs(profit_dist)
                     loss_pct_atr = (loss_dist / atr * 100) if atr > 0 else 0
                     pos_dir = "BUY" if is_buy else "SELL"
-                    import time as _time
-                    pos_age_sec = _time.time() - pos.time
+                    pos_age_sec = self._get_position_age_sec(pos)
 
                     # Cooldown: 10 min (600s) — posição precisa de tempo para se desenvolver
                     if pos_age_sec < 600:
