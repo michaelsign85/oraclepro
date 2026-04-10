@@ -930,8 +930,8 @@ class TradingEngine:
         for pos in positions:
             try:
                 # ── Cooldown: ignorar posições abertas há menos de 10 min ────
-                open_time_ts = pos.time
-                if (now_ts - open_time_ts) < 600:  # 2 candles M5
+                pos_age = self.risk._get_position_age_sec(pos)
+                if pos_age < 600:  # 2 candles M5
                     continue
 
                 df = self.collector.fetch_ohlcv(symbol=pos.symbol, bars=60)
@@ -1115,7 +1115,7 @@ class TradingEngine:
             if (now - self._last_aira_check.get(sym, 0)) < recheck_interval:
                 continue
 
-            if (now - pos.time) < min_open_time:
+            if self.risk._get_position_age_sec(pos) < min_open_time:
                 continue
 
             if any(s in sym for s in ("Boom", "Crash", "Volatility")):
@@ -1263,7 +1263,7 @@ class TradingEngine:
                     current_price = tick.ask
                     current_pnl_pts = pos.price_open - current_price
 
-                age_seconds = time.time() - pos.time
+                age_seconds = self.risk._get_position_age_sec(pos)
 
                 # ATR proxy (usado para Volatility e drawdown slope)
                 atr_proxy = pos.price_open * (0.001 if is_boom_crash else 0.0015)

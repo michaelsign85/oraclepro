@@ -87,6 +87,42 @@ class RiskManager:
         }
         return _map.get(self._trading_cfg.timeframe, mt5.TIMEFRAME_M5)
 
+    def _get_position_age_sec(self, pos) -> float:
+        """Calcula idade da posição em segundos, compensando offset de timezone.
+
+        pos.time do MT5 pode estar em server time (ex: UTC+3 Tickmill/EET)
+        enquanto time.time() retorna UTC. Detectamos o offset usando o timestamp
+        do último candle do servidor vs hora UTC local.
+        """
+        import time as _time
+        import MetaTrader5 as mt5
+
+        now_utc = _time.time()
+
+        # Calcular offset servidor-UTC (cache por 5 min)
+        if not hasattr(self, '_server_offset') or (now_utc - getattr(self, '_server_offset_ts', 0)) > 300:
+            try:
+                rates = mt5.copy_rates_from_pos("EURUSD", mt5.TIMEFRAME_M1, 0, 1)
+                if rates is not None and len(rates) > 0:
+                    server_ts = rates[-1]['time']  # timestamp do último candle M1
+                    # O candle M1 mais recente deve ser no máximo ~120s atrás do server time
+                    # A diferença entre esse timestamp e UTC revela o offset
+                    raw_offset = server_ts - now_utc
+                    # Arredondar para hora inteira mais próxima
+                    self._server_offset = round(raw_offset / 3600) * 3600
+                else:
+                    self._server_offset = getattr(self, '_server_offset', 0)
+            except Exception:
+                self._server_offset = getattr(self, '_server_offset', 0)
+            self._server_offset_ts = now_utc
+
+        # pos.time está em server time → converter para UTC subtraindo offset
+        pos_time_utc = pos.time - self._server_offset
+        age = now_utc - pos_time_utc
+
+        # Sanity check: se ainda negativo, usar abs (melhor que nada)
+        return max(age, 0)
+
     # ── Cálculo Dinâmico de SL/TP (ATR) ─────────────────────────────────────
 
     def _enforce_min_stops(self, direction: str, price: float,
@@ -629,7 +665,7 @@ class RiskManager:
                     continue
 
                 # Cooldown: ignorar posições < 10 min
-                if (_time.time() - pos.time) < 600:
+                if self._get_position_age_sec(pos) < 600:
                     continue
 
                 open_tickets.add(pos.ticket)
@@ -827,8 +863,18 @@ class RiskManager:
                     loss_dist = abs(profit_dist)
                     loss_pct_atr = (loss_dist / atr * 100) if atr > 0 else 0
                     pos_dir = "BUY" if is_buy else "SELL"
-                    import time as _time
-                    pos_age_sec = _time.time() - pos.time
+                    pos_age_sec = self._get_position_age_sec(pos)
+
+                    # ── HARD CUT: perda catastrófica → fechar INCONDICIONAL ──
+                    # ANTES do cooldown — NUNCA deve ser bloqueado
+                    if loss_pct_atr >= 120:
+                        logger.warning(
+                            "🧠 SPM HARD CUT %s #%d %s — PERDA CATASTRÓFICA $%.2f (%.0f%% ATR, %.0fmin) — fechando incondicionalmente",
+                            pos_dir, pos.ticket, pos.symbol,
+                            dollar_profit, loss_pct_atr, pos_age_sec / 60,
+                        )
+                        self._executor.close_position(pos.ticket, pos.symbol)
+                        continue
 
                     # Cooldown: 10 min (600s) — posição precisa de tempo para se desenvolver
                     if pos_age_sec < 600:
@@ -890,17 +936,6 @@ class RiskManager:
                     # Contar sinais de momentum contra a posição
                     loss_signals = 0
                     loss_details = []
-
-                    # ── HARD CUT: perda catastrófica → fechar INCONDICIONAL ──
-                    # Se perda >= 120% ATR: não importa sinais, ranging, nada → FECHA
-                    if loss_pct_atr >= 120:
-                        logger.warning(
-                            "🧠 SPM HARD CUT %s #%d %s — PERDA CATASTRÓFICA $%.2f (%.0f%% ATR, %.0fmin) — fechando incondicionalmente",
-                            pos_dir, pos.ticket, pos.symbol,
-                            dollar_profit, loss_pct_atr, pos_age_sec / 60,
-                        )
-                        self._executor.close_position(pos.ticket, pos.symbol)
-                        continue
 
                     if is_buy:
                         if rsi_now < 40 and rsi_now < rsi_prev - 2:
