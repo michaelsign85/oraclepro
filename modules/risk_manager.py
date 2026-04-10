@@ -38,7 +38,7 @@ class RiskManager:
     """Gestão de risco proativa: cálculos dinâmicos + trailing stop."""
 
     # Categorias com ativos de alta volatilidade que usam BB Profit Lock
-    _VOLATILE_CATEGORIES = {"metals", "crypto", "forex_volatile"}
+    _VOLATILE_CATEGORIES = {"metals", "crypto"}
 
     def __init__(self, settings: Settings, executor: OrderExecutor) -> None:
         self._cfg = settings.risk
@@ -86,36 +86,6 @@ class RiskManager:
             "D1": mt5.TIMEFRAME_D1,
         }
         return _map.get(self._trading_cfg.timeframe, mt5.TIMEFRAME_M5)
-
-    def _get_position_age_sec(self, pos) -> float:
-        """Calcula idade da posição em segundos, compensando offset de timezone.
-
-        pos.time do MT5 pode estar em server time (ex: UTC+3 Tickmill/EET)
-        enquanto time.time() retorna UTC. Detectamos o offset usando o timestamp
-        do último candle do servidor vs hora UTC local.
-        """
-        import time as _time
-        import MetaTrader5 as mt5
-
-        now_utc = _time.time()
-
-        # Calcular offset servidor-UTC (cache por 5 min)
-        if not hasattr(self, '_server_offset') or (now_utc - getattr(self, '_server_offset_ts', 0)) > 300:
-            try:
-                rates = mt5.copy_rates_from_pos("EURUSD", mt5.TIMEFRAME_M1, 0, 1)
-                if rates is not None and len(rates) > 0:
-                    server_ts = rates[-1]['time']
-                    raw_offset = server_ts - now_utc
-                    self._server_offset = round(raw_offset / 3600) * 3600
-                else:
-                    self._server_offset = getattr(self, '_server_offset', 0)
-            except Exception:
-                self._server_offset = getattr(self, '_server_offset', 0)
-            self._server_offset_ts = now_utc
-
-        pos_time_utc = pos.time - self._server_offset
-        age = now_utc - pos_time_utc
-        return max(age, 0)
 
     # ── Cálculo Dinâmico de SL/TP (ATR) ─────────────────────────────────────
 
@@ -655,7 +625,7 @@ class RiskManager:
                     continue
 
                 # Cooldown: ignorar posições < 10 min
-                if self._get_position_age_sec(pos) < 600:
+                if (_time.time() - pos.time) < 600:
                     continue
 
                 open_tickets.add(pos.ticket)
@@ -853,18 +823,8 @@ class RiskManager:
                     loss_dist = abs(profit_dist)
                     loss_pct_atr = (loss_dist / atr * 100) if atr > 0 else 0
                     pos_dir = "BUY" if is_buy else "SELL"
-                    pos_age_sec = self._get_position_age_sec(pos)
-
-                    # ── HARD CUT: perda catastrófica → fechar INCONDICIONAL ──
-                    # ANTES do cooldown — NUNCA deve ser bloqueado
-                    if loss_pct_atr >= 120:
-                        logger.warning(
-                            "🧠 SPM HARD CUT %s #%d %s — PERDA CATASTRÓFICA $%.2f (%.0f%% ATR, %.0fmin) — fechando incondicionalmente",
-                            pos_dir, pos.ticket, pos.symbol,
-                            dollar_profit, loss_pct_atr, pos_age_sec / 60,
-                        )
-                        self._executor.close_position(pos.ticket, pos.symbol)
-                        continue
+                    import time as _time
+                    pos_age_sec = _time.time() - pos.time
 
                     # Cooldown: 10 min (600s) — posição precisa de tempo para se desenvolver
                     if pos_age_sec < 600:

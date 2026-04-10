@@ -309,11 +309,6 @@ class TradingEngine:
                 "cycle": cycle,
             })
 
-            # Armazenar confidence para uso no quality filter
-            if not hasattr(self, '_last_signal_conf'):
-                self._last_signal_conf = {}
-            self._last_signal_conf[symbol] = signal.confidence
-
             # ════════════════════════════════════════════════════════════════════
             # ── BIFURCAÇÃO DE MODO: AUTOMATIC GOLD VS MANUAL/HYBRID ─────────────
             # ════════════════════════════════════════════════════════════════════
@@ -389,17 +384,13 @@ class TradingEngine:
                 # ── Filtro MACD: confirmar momentum no timeframe operacional ──
                 if "macd_hist" in df_enriched.columns and len(df_enriched) >= 2:
                     _macd_h = df_enriched["macd_hist"].iloc[-1]
-                    # Deadzone: ignorar MACD se valor for ruído (< 15% do ATR)
-                    _atr_dz = df_enriched["atr"].iloc[-1] if "atr" in df_enriched.columns else 0
-                    _macd_deadzone = _atr_dz * 0.15 if _atr_dz > 0 else 0
-                    if abs(_macd_h) > _macd_deadzone:
-                        if (signal.direction == "BUY" and _macd_h < -_macd_deadzone) or \
-                           (signal.direction == "SELL" and _macd_h > _macd_deadzone):
-                            logger.info(
-                                "[%s] %s REJEITADO — MACD histogram (%.5f) contrário à direção (deadzone=%.5f).",
-                                symbol, signal.direction, _macd_h, _macd_deadzone,
-                            )
-                            return
+                    if (signal.direction == "BUY" and _macd_h < 0) or \
+                       (signal.direction == "SELL" and _macd_h > 0):
+                        logger.info(
+                            "[%s] %s REJEITADO — MACD histogram (%.5f) contrário à direção.",
+                            symbol, signal.direction, _macd_h,
+                        )
+                        return
 
                 # ── Consistência: não inverter direção rapidamente ────────
                 last_dir = self._last_direction.get(symbol)
@@ -679,18 +670,9 @@ class TradingEngine:
                             symbol, htf_label, htf_trend, m15_trend, rsi_val,
                         )
                         return "REVERSAL"
-                # Confidence alta + M15 alinhado = H1 pode estar stale pós-spike
-                _conf = getattr(self, '_last_signal_conf', {}).get(symbol, 0)
-                if _conf >= 0.50:
-                    logger.info(
-                        "[%s] %s contra H1 (%s) mas M15 (%s) + Conf=%.2f → ALLOW (conf alta)",
-                        symbol, direction, htf_trend, m15_trend, _conf,
-                    )
-                    return "REVERSAL"
-
                 logger.info(
-                    "[%s] %s contra %s (%s), M15 (%s) suporta mas RSI=%.1f e Conf=%.2f insuficientes → BLOCK",
-                    symbol, direction, htf_label, htf_trend, m15_trend, rsi_val or 50, _conf,
+                    "[%s] %s contra %s (%s), M15 (%s) suporta mas RSI=%.1f insuficiente → BLOCK",
+                    symbol, direction, htf_label, htf_trend, m15_trend, rsi_val or 50,
                 )
                 return "BLOCK"
 
@@ -848,8 +830,8 @@ class TradingEngine:
         for pos in positions:
             try:
                 # ── Cooldown: ignorar posições abertas há menos de 10 min ────
-                pos_age = self.risk._get_position_age_sec(pos)
-                if pos_age < 600:  # 2 candles M5
+                open_time_ts = pos.time
+                if (now_ts - open_time_ts) < 600:  # 2 candles M5
                     continue
 
                 df = self.collector.fetch_ohlcv(symbol=pos.symbol, bars=60)
@@ -1033,7 +1015,7 @@ class TradingEngine:
             if (now - self._last_aira_check.get(sym, 0)) < recheck_interval:
                 continue
 
-            if self.risk._get_position_age_sec(pos) < min_open_time:
+            if (now - pos.time) < min_open_time:
                 continue
 
             if any(s in sym for s in ("Boom", "Crash", "Volatility")):
@@ -1181,7 +1163,7 @@ class TradingEngine:
                     current_price = tick.ask
                     current_pnl_pts = pos.price_open - current_price
 
-                age_seconds = self.risk._get_position_age_sec(pos)
+                age_seconds = time.time() - pos.time
 
                 # ATR proxy (usado para Volatility e drawdown slope)
                 atr_proxy = pos.price_open * (0.001 if is_boom_crash else 0.0015)
