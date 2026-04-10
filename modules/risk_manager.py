@@ -54,11 +54,40 @@ class RiskManager:
         # {ticket: {"touched": bool, "beyond": bool, "touch_candle_idx": int}}
         self._bb_state: dict[int, dict] = {}
 
-    # ── UTC fix: pos.time vem em server-time (UTC+3 Tickmill) ────────────
-    @staticmethod
-    def _get_position_age_sec(pos) -> float:
-        """Calcula idade da posição em segundos, corrigindo offset UTC+3 do servidor."""
-        server_offset = 3 * 3600  # Tickmill = UTC+3 (EET)
+    # ── UTC fix: auto-detecta offset do servidor MT5 ──────────────────────
+    _server_offset: Optional[int] = None
+    _server_offset_ts: float = 0.0
+
+    @classmethod
+    def _detect_server_offset(cls) -> int:
+        """Auto-detecta offset UTC do servidor MT5 via último candle M1.
+        Cache de 30 min para evitar recalcular a cada posição."""
+        import MetaTrader5 as mt5
+        now = _time.time()
+        if cls._server_offset is not None and (now - cls._server_offset_ts) < 1800:
+            return cls._server_offset
+        # Testar com símbolos que provavelmente estão ativos
+        for sym in ["EURUSD", "XAUUSD", "Boom 500 Index", "Volatility 75 Index"]:
+            rates = mt5.copy_rates_from_pos(sym, mt5.TIMEFRAME_M1, 0, 1)
+            if rates is not None and len(rates) > 0:
+                candle_time = int(rates[-1]['time'])
+                raw_diff = candle_time - int(now)
+                # Round para hora mais próxima (offset é sempre inteiro de horas)
+                offset = round(raw_diff / 3600) * 3600
+                cls._server_offset = offset
+                cls._server_offset_ts = now
+                logger.info("🕐 Server UTC offset detectado: %+dh", offset // 3600)
+                return offset
+        # Fallback: UTC+0
+        cls._server_offset = 0
+        cls._server_offset_ts = now
+        logger.warning("🕐 Não conseguiu detectar offset, assumindo UTC+0")
+        return 0
+
+    @classmethod
+    def _get_position_age_sec(cls, pos) -> float:
+        """Calcula idade da posição em segundos, com offset auto-detectado."""
+        server_offset = cls._detect_server_offset()
         open_utc = pos.time - server_offset
         return _time.time() - open_utc
 
@@ -833,6 +862,23 @@ class RiskManager:
                     loss_pct_atr = (loss_dist / atr * 100) if atr > 0 else 0
                     pos_dir = "BUY" if is_buy else "SELL"
                     pos_age_sec = self._get_position_age_sec(pos)
+
+                    # V8: SPIKE_CATCH entra CONTRA o drift — sinais bearish são ESPERADOS
+                    # SPM não deve usar regras normais; SL/TP já controlam o risco
+                    # Só intervém em emergência absoluta (>= 90% ATR)
+                    pos_comment = getattr(pos, 'comment', '') or ''
+                    is_spike_catch = 'SPIKE_CATCH' in pos_comment
+                    if is_spike_catch:
+                        if loss_pct_atr >= 90:
+                            logger.warning(
+                                "🧠 SPM SPIKE_CATCH EMERGENCY %s #%d %s — $%.2f (%.0f%% ATR) — fechando",
+                                pos_dir, pos.ticket, pos.symbol, dollar_profit, loss_pct_atr)
+                            self._executor.close_position(pos.ticket, pos.symbol)
+                        else:
+                            logger.info(
+                                "🧠 SPM SPIKE_CATCH [%s #%d %s] $%.2f (%.0f%% ATR, %.0fmin) — SL/TP controla",
+                                pos_dir, pos.ticket, pos.symbol, dollar_profit, loss_pct_atr, pos_age_sec / 60)
+                        continue
 
                     # Cooldown: 10 min (600s) — posição precisa de tempo para se desenvolver
                     if pos_age_sec < 600:

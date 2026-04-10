@@ -2656,24 +2656,28 @@ class AutomaticSyntheticsEngine:
                             symbol, max_loss_usd, max_lot_for_loss, sl_dist, loss_per_lot)
 
         # Primeiro aplica limites, depois floor para volume_step (garante alinhamento)
-        lot_size = min(lot_size, hard_max, sym_max)
-        lot_size = max(lot_size, sym_min)
+        lot_size_before_min = min(lot_size, hard_max, sym_max)
+        lot_size = max(lot_size_before_min, sym_min)
         # Floor para volume_step (CRÍTICO: broker rejeita se não for múltiplo exato)
         lot_size = math.floor(lot_size / sym_step) * sym_step
         # Fix floating point (ex: 0.7700000000000001 → 0.77)
         decimals = max(0, len(str(sym_step).rstrip('0').split('.')[-1])) if '.' in str(sym_step) else 0
         lot_size = round(lot_size, max(decimals, 2))
 
-        # Se lot floor ficou abaixo do mínimo, verifica se max_loss permite
-        if lot_size < sym_min:
-            # BOOM/CRASH: Se sym_min causaria perda > 2x scalp_max_loss, BLOQUEIA
+        # V8: Guard — se lot calculado < sym_min, verifica se sym_min causa perda excessiva
+        # Corrige bug onde max(lot, sym_min) igualava lot=sym_min e guard nunca disparava
+        if lot_size_before_min < sym_min or lot_size < sym_min:
+            # BOOM/CRASH: Se sym_min causaria perda > 2x max_loss da estratégia, BLOQUEIA
             if category in ("boom", "crash") and sl_dist > 0:
-                scalp_max = self.boom_crash._anti_spike._get_scalp_max_loss(symbol)
+                if strategy == "SPIKE_CATCH":
+                    strat_max = self.boom_crash._anti_spike._get_spike_catch_max_loss(symbol)
+                else:
+                    strat_max = self.boom_crash._anti_spike._get_scalp_max_loss(symbol)
                 # V7.6: Usa _calc_loss_per_lot em vez de tick formula
                 loss_at_min = sym_min * self._calc_loss_per_lot(symbol, "BUY", price_now, sl_dist)
-                if loss_at_min > scalp_max * 2:
-                    logger.warning("[Synthetics] %s BLOQUEADO: sym_min (%.2f) causaria $%.2f de perda > $%.2f max",
-                                   symbol, sym_min, loss_at_min, scalp_max * 2)
+                if loss_at_min > strat_max * 2:
+                    logger.warning("[Synthetics] %s BLOQUEADO: sym_min (%.2f) causaria $%.2f de perda > $%.2f max (strat=%s)",
+                                   symbol, sym_min, loss_at_min, strat_max * 2, strategy)
                     return 0.0
             # V7.14: VOLATILITY — Se sym_min com SL causa perda > cap proporcional, BLOQUEIA
             if category == "volatility" and sl_dist > 0:
