@@ -347,9 +347,21 @@ class LSTMPredictor:
 
     # ── Salvar / Carregar ────────────────────────────────────────────────────
 
+    @staticmethod
+    def _backup_model(path: str) -> None:
+        """Faz backup do modelo anterior (mantém apenas o último)."""
+        src = Path(path)
+        if not src.exists():
+            return
+        bak = src.with_suffix(".keras.bak")
+        import shutil
+        shutil.copy2(src, bak)
+        logger.info("Backup do modelo anterior: %s", bak)
+
     def save(self, path: Optional[str] = None) -> None:
         path = path or self._cfg.model_path
         Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._backup_model(path)
         self._model.save(path)
         logger.info("Modelo salvo em %s", path)
 
@@ -358,6 +370,7 @@ class LSTMPredictor:
         if self._model is None:
             raise RuntimeError("Nenhum modelo para salvar.")
         Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._backup_model(path)
         self._model.save(path)
         logger.info("Modelo salvo como: %s", path)
 
@@ -366,6 +379,18 @@ class LSTMPredictor:
         path = path or self._cfg.model_path
         self._model = load_model(path)
         logger.info("Modelo global carregado de %s", path)
+
+    def restore_backup(self, path: str) -> bool:
+        """Restaura o backup (.bak) de um modelo. Retorna True se sucesso."""
+        bak = Path(path).with_suffix(".keras.bak")
+        if not bak.exists():
+            logger.warning("Backup não encontrado: %s", bak)
+            return False
+        import shutil
+        target = Path(path)
+        shutil.copy2(bak, target)
+        logger.info("Modelo restaurado do backup: %s -> %s", bak, target)
+        return True
 
 
 # ═══════════════════════════ Análise de Sentimento ═══════════════════════════
