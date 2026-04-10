@@ -52,7 +52,8 @@
             "EURUSD",
             "GBPUSD",
             "USDJPY",
-            "BTCUSD"
+            "BTCUSD",
+            "GBPJPY"
         ],
         "timeframe": "M5",
         "magic_number": 202603,
@@ -262,6 +263,33 @@
             "trend_threshold": 0.12,
             "breakeven_activation_pct": 0.7,
             "trailing_activation_pct": 1.0,
+            "trailing_step_pct": 0.25
+        },
+        "GBPJPY": {
+            "category": "forex_volatile",
+            "lstm_model": "models/lstm_forex.keras",
+            "rsi_oversold": 25,
+            "rsi_overbought": 75,
+            "rsi_mild_oversold": 35,
+            "rsi_mild_overbought": 65,
+            "bb_block_buy_pct": 0.85,
+            "bb_block_sell_pct": 0.15,
+            "ema_spans": [
+                8,
+                21,
+                55
+            ],
+            "bb_period": 20,
+            "stoch_period": 14,
+            "momentum_period": 10,
+            "signal_net_threshold": 0.10,
+            "min_confidence": 0.38,
+            "ranging_confidence": 0.42,
+            "atr_sl_multiplier": 2.0,
+            "atr_tp_multiplier": 2.5,
+            "trend_threshold": 0.12,
+            "breakeven_activation_pct": 0.6,
+            "trailing_activation_pct": 0.8,
             "trailing_step_pct": 0.25
         },
         "ETHUSD": {

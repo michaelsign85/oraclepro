@@ -38,7 +38,7 @@ class RiskManager:
     """Gestão de risco proativa: cálculos dinâmicos + trailing stop."""
 
     # Categorias com ativos de alta volatilidade que usam BB Profit Lock
-    _VOLATILE_CATEGORIES = {"metals", "crypto"}
+    _VOLATILE_CATEGORIES = {"metals", "crypto", "forex_volatile"}
 
     def __init__(self, settings: Settings, executor: OrderExecutor) -> None:
         self._cfg = settings.risk

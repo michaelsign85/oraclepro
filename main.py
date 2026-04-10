@@ -557,7 +557,7 @@ class TradingEngine:
                 elif direction == "SELL" and candle_body < 0:
                     directional_sum += abs(candle_body)
 
-            _VOLATILE = {"XAUUSD", "BTCUSD", "ETHUSD", "LTCUSD", "XRPUSD"}
+            _VOLATILE = {"XAUUSD", "BTCUSD", "ETHUSD", "LTCUSD", "XRPUSD", "GBPJPY"}
             ext_mult = 4.0 if symbol.upper() in _VOLATILE else 3.5
             if directional_sum > ext_mult * atr_ref:
                 logger.info(
