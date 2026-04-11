@@ -1322,10 +1322,10 @@ class TradingEngine:
                     vol_profit_usd = pos.profit
                     _acct_info = mt5.account_info()
                     vol_max_loss = max(15.0, _acct_info.balance * 0.003) if _acct_info else 20.0  # V7.14: 0.3% bal, min $15
-                    # V8.1: V75 com lot variável acumulava -$20+ (cap inteiro).
-                    # Reduzir cap V75 em 40% → max loss ~$12 em vez de ~$20.
+                    # V8.1c: V75 cap mais agressivo. VOL_REVERSAL SELL causava -$12 loss.
+                    # Com SL 1.5×ATR + cap 40% → max loss ~$8 (era $12, antes era $20).
                     if "75" in pos.symbol:
-                        vol_max_loss *= 0.60
+                        vol_max_loss *= 0.40
 
                     # Regra 0: MAX LOSS — backup do SL server-side (só corta se SL falhar)
                     if vol_profit_usd <= -vol_max_loss:

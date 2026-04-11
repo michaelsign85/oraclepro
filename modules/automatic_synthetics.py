@@ -2318,8 +2318,10 @@ class VolatilityEngine:
             self._current_symbol = symbol  # V8: para _p() retornar params corretos
         # SL/TP por estratégia
         if strategy == "VOL_REVERSAL":
-            # V7.15c: Reversal — SL 2.5×ATR, TP = Bollinger Band oposta (alvo natural)
-            sl_dist = atr * 2.5
+            # V8.1c: Reversal — SL 1.5×ATR (contra-tendência precisa SL apertado)
+            # Era 2.5×ATR: V75 SELL acumulava -$12/-$5.72 antes do SL. Contra-tendência
+            # ou reverte rápido ou está errado — SL largo só amplia o prejuízo.
+            sl_dist = atr * 1.5
             # Calcular BB do df para TP dinâmico
             tp_dist = atr * 5.0  # fallback se BB indisponível
             if df is not None and len(df) >= 20:
