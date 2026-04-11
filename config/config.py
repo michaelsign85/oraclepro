@@ -335,8 +335,10 @@ class BoomCrashStrategyConfig:
     scalp_trail_lock_pct: float = 0.40        # Travar 40% do pico de lucro ($)
     scalp_breakeven_usd: float = 0.15         # Mover SL para breakeven após $0.15 de lucro
     # ── Micro-Scalp per-index: targets diferenciados (300=frequente/pequeno, 1000=raro/grande) ──
-    scalp_target_usd_300: float = 0.50        # 300: spikes frequentes, target menor
-    scalp_max_loss_usd_300: float = 0.75      # 300: proteger mais (spikes podem reverter rápido)
+    # V8.1: 300 ajustado para sym_min=0.50 (Deriv). Com SL ~$8-13/lot, 0.50 lot = $4-6.50 risco.
+    # Valores antigos ($0.50/$0.75) causavam 100% bloqueio no lot guard.
+    scalp_target_usd_300: float = 2.50        # 300: 0.50 lot × ~5pts = $2.50
+    scalp_max_loss_usd_300: float = 3.50      # 300: 0.50 lot × ~7pts = $3.50
     scalp_target_usd_1000: float = 2.00       # 1000: spikes grandes e espaçados, target maior
     scalp_max_loss_usd_1000: float = 2.50     # 1000: dar mais espaço (drift mais longo)
     # ── SpikeCatcher: ganhar COM os spikes (direção INVERTIDA) ──
@@ -350,8 +352,9 @@ class BoomCrashStrategyConfig:
     spike_catch_trail_lock_pct: float = 0.50   # Travar 50% do pico
     # ── SpikeCatcher per-index (300=spikes frequentes/menores, 1000=spikes raros/enormes) ──
     spike_catch_min_risk_300: float = 1.2      # 300: spikes mais frequentes, threshold menor
-    spike_catch_target_usd_300: float = 1.50   # 300: spikes menores
-    spike_catch_max_loss_usd_300: float = 1.00 # 300: proteger mais
+    # V8.1: 300 ajustado para sym_min=0.50 (Deriv). Antigo $1.50/$1.00 causava bloqueio total.
+    spike_catch_target_usd_300: float = 5.00   # 300: 0.50 lot × ~10pts spike
+    spike_catch_max_loss_usd_300: float = 4.00 # 300: 0.50 lot × ~8pts guard
     spike_catch_min_risk_1000: float = 1.8     # 1000: spikes muito espaçados, threshold maior
     spike_catch_target_usd_1000: float = 5.00  # 1000: spikes enormes, target ambicioso
     spike_catch_max_loss_usd_1000: float = 3.00  # 1000: dar mais espaço
@@ -387,14 +390,14 @@ class VolatilityStrategyConfig:
     tp_rsi_sell_max: float = 55.0
     tp_adx_min: float = 15.0                       # V7.7: 20→15 (ADX=16-17 bloqueava tudo em SIDEWAYS)
     tp_ema_touch_atr_mult: float = 1.0            # Price dentro de 1×ATR da EMA50
-    tp_sl_atr: float = 4.0                         # V7.14: 3.0→4.0 (Vol precisa respiro, SL curto matava trades certos)
-    tp_tp_atr: float = 6.0                         # V7.14: 5.0→6.0 (R/R 1:1.5)
+    tp_sl_atr: float = 2.5                         # V8.1: 4.0→2.5 (4×ATR causava -$20 loss vs wins de $1-5, R:R destruído)
+    tp_tp_atr: float = 4.0                         # V8.1: 6.0→4.0 (proporcional ao SL, R/R 1:1.6)
     # ── Strategy 2: Breakout Continuation ──
     bo_ema_fast: int = 20
     bo_ema_slow: int = 50
     bo_lookback: int = 10                          # Máxima/mínima de 10 velas
-    bo_sl_atr: float = 3.0                         # V7.14: 2.0→3.0 (breakout precisa espaço)
-    bo_tp_atr: float = 5.0                         # V7.14: 3.5→5.0 (R/R 1:1.67)
+    bo_sl_atr: float = 2.0                         # V8.1: 3.0→2.0 (breakout rápido não precisa SL largo)
+    bo_tp_atr: float = 3.5                         # V8.1: 5.0→3.5 (R/R 1:1.75)
     # ── Strategy 3: Mean Reversion (extremos) ──
     mr_rsi_buy: float = 30.0                        # V7.7: 25→30 (Vol RSI=24-39, precisa capturar)
     mr_rsi_sell: float = 70.0                        # V7.7: 75→70
@@ -409,10 +412,10 @@ class VolatilityStrategyConfig:
     ve_tp_atr: float = 4.0                          # V7.14: 3.0→4.0
     # ── V100 Overrides (V100 tem ~30-40% mais ATR que V75, precisa ajustes finos) ──
     # V100: SL/TP maiores (mais volátil), RSI mais permissivo, ADX threshold menor
-    v100_tp_sl_atr: float = 5.0                     # V100: SL TrendPullback 4.0→5.0 (mais respiro)
-    v100_tp_tp_atr: float = 8.0                     # V100: TP TrendPullback 6.0→8.0 (movimentos maiores)
-    v100_bo_sl_atr: float = 4.0                     # V100: SL Breakout 3.0→4.0
-    v100_bo_tp_atr: float = 7.0                     # V100: TP Breakout 5.0→7.0
+    v100_tp_sl_atr: float = 3.5                     # V8.1: V100 SL TrendPullback 5.0→3.5 (proporcional ao corte V75)
+    v100_tp_tp_atr: float = 5.5                     # V8.1: V100 TP TrendPullback 8.0→5.5 (R/R 1:1.57)
+    v100_bo_sl_atr: float = 2.5                     # V8.1: V100 SL Breakout 4.0→2.5
+    v100_bo_tp_atr: float = 4.5                     # V8.1: V100 TP Breakout 7.0→4.5 (R/R 1:1.8)
     v100_mr_rsi_buy: float = 35.0                   # V100: MR RSI buy 30→35 (fica oversold mais tempo)
     v100_mr_rsi_sell: float = 65.0                  # V100: MR RSI sell 70→65 (fica overbought mais tempo)
     v100_mr_adx_max: float = 20.0                   # V100: MR ADX max 25→20 (ADX naturalmente alto)

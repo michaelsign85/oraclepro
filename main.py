@@ -1236,22 +1236,25 @@ class TradingEngine:
                     current_peak = max(prev_peak, current_pnl_pts)  # peak em pts
                     setattr(self, peak_key, current_peak)
 
-                # ═══ BOOM/CRASH: MICRO-SCALP $1 ou SPIKE_CATCH $3 ═══
+                # ═══ BOOM/CRASH: MICRO-SCALP ou SPIKE_CATCH (per-index V8.1) ═══
                 if is_boom_crash:
                     profit_usd = pos.profit  # PnL em dólares (direto do MT5)
                     is_spike_catch = "SPIKE_CATCH" in (pos.comment or "")
 
-                    # Parâmetros variam por estratégia
+                    # V8.1: Usar helpers per-index (300/500/1000) em vez de defaults flat
+                    _as = self.auto_synth_engine.boom_crash._anti_spike
+
+                    # Parâmetros variam por estratégia E por índice
                     if is_spike_catch:
-                        target_usd = scalp_cfg.spike_catch_target_usd      # $3
-                        max_loss_usd = scalp_cfg.spike_catch_max_loss_usd  # $2
+                        target_usd = _as._get_spike_catch_target(pos.symbol)
+                        max_loss_usd = _as._get_spike_catch_max_loss(pos.symbol)
                         max_seconds = scalp_cfg.spike_catch_max_seconds    # 5 min
                         trail_trigger = scalp_cfg.spike_catch_trail_trigger_usd  # $1.50
                         trail_lock = scalp_cfg.spike_catch_trail_lock_pct  # 50%
                         tag = "SPIKE_CATCH"
                     else:
-                        target_usd = scalp_cfg.scalp_target_usd            # $1
-                        max_loss_usd = scalp_cfg.scalp_max_loss_usd        # $1.50
+                        target_usd = _as._get_scalp_target(pos.symbol)
+                        max_loss_usd = _as._get_scalp_max_loss(pos.symbol)
                         max_seconds = scalp_cfg.scalp_max_seconds           # 8 min
                         trail_trigger = scalp_cfg.scalp_trail_trigger_usd   # $0.60
                         trail_lock = scalp_cfg.scalp_trail_lock_pct         # 40%
@@ -1320,6 +1323,10 @@ class TradingEngine:
                     vol_profit_usd = pos.profit
                     _acct_info = mt5.account_info()
                     vol_max_loss = max(15.0, _acct_info.balance * 0.003) if _acct_info else 20.0  # V7.14: 0.3% bal, min $15
+                    # V8.1: V75 com lot variável acumulava -$20+ (cap inteiro).
+                    # Reduzir cap V75 em 40% → max loss ~$12 em vez de ~$20.
+                    if "75" in pos.symbol:
+                        vol_max_loss *= 0.60
 
                     # Regra 0: MAX LOSS — backup do SL server-side (só corta se SL falhar)
                     if vol_profit_usd <= -vol_max_loss:
@@ -1333,35 +1340,39 @@ class TradingEngine:
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # V7.15: Faixas de trailing baseadas em ATR (não mais %)
-                    # Resolvem o problema de % ser muito apertado para Vol 100 (0.03%=0.2pts)
-                    # ATR padrão ~5pts Vol100, ~120pts Vol75 — faixas escalam corretamente
+                    # V8.1: Faixas de trailing mais agressivas (dados mostraram wins de $1-5 vs losses de $20)
+                    # Proteger lucro mais cedo para melhorar R:R real
                     entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, pos.price_open * 0.007)
 
-                    # Faixa 0 (BREAKEVEN): lucro > 0.5×ATR → trava 25%
-                    if current_pnl_pts > entry_atr * 0.5:
+                    # Faixa 0 (MICRO-BREAKEVEN): lucro > 0.2×ATR → trava 15%
+                    if current_pnl_pts > entry_atr * 0.2:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.25)
+                                                 min_dist, digits, is_buy, lock_pct=0.15)
 
-                    # Faixa 1: lucro > 1×ATR → trava 40%
-                    if current_pnl_pts > entry_atr * 1.0:
+                    # Faixa 1 (BREAKEVEN): lucro > 0.4×ATR → trava 30%
+                    if current_pnl_pts > entry_atr * 0.4:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.40)
+                                                 min_dist, digits, is_buy, lock_pct=0.30)
 
-                    # Faixa 2: lucro > 2×ATR → trava 55%
-                    if current_pnl_pts > entry_atr * 2.0:
+                    # Faixa 2: lucro > 0.8×ATR → trava 45%
+                    if current_pnl_pts > entry_atr * 0.8:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.55)
+                                                 min_dist, digits, is_buy, lock_pct=0.45)
 
-                    # Faixa 3: lucro > 3.5×ATR → trava 70%
-                    if current_pnl_pts > entry_atr * 3.5:
+                    # Faixa 3: lucro > 1.5×ATR → trava 60%
+                    if current_pnl_pts > entry_atr * 1.5:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.70)
+                                                 min_dist, digits, is_buy, lock_pct=0.60)
 
-                    # Faixa 4: lucro > 6×ATR → trava 80%
-                    if current_pnl_pts > entry_atr * 6.0:
+                    # Faixa 4: lucro > 3×ATR → trava 75%
+                    if current_pnl_pts > entry_atr * 3.0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.80)
+                                                 min_dist, digits, is_buy, lock_pct=0.75)
+
+                    # Faixa 5: lucro > 5×ATR → trava 85%
+                    if current_pnl_pts > entry_atr * 5.0:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                 min_dist, digits, is_buy, lock_pct=0.85)
 
                     # V7.6: Trailing exit DESATIVADO para Volatility
                     # O SL server-side (3×ATR) + faixas de proteção acima já gerenciam

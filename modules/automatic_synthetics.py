@@ -2404,6 +2404,7 @@ class AutomaticSyntheticsEngine:
         # V7.11: Drift-trap protection — salva preço+EMA50 no momento do loss
         self._loss_ema50: Dict[str, float] = {}             # symbol → EMA50 no momento do último loss
         self._loss_price: Dict[str, float] = {}             # symbol → preço no momento do último loss
+        self._drift_trap_since: Dict[str, datetime] = {}    # V8.1: timestamp de quando DRIFT_TRAP ativou
 
     # ── Filtros ──────────────────────────────────────────────────────────────
 
@@ -2531,6 +2532,7 @@ class AutomaticSyntheticsEngine:
             # V7.11: Reset drift-trap ao ganhar
             self._loss_ema50.pop(symbol, None)
             self._loss_price.pop(symbol, None)
+            self._drift_trap_since.pop(symbol, None)
 
     @staticmethod
     def _calc_loss_per_lot(symbol: str, direction: str, price: float, sl_dist: float) -> float:
@@ -2931,6 +2933,7 @@ class AutomaticSyntheticsEngine:
                     self._consecutive_losses[symbol] = 0
                     self._loss_ema50.pop(symbol, None)
                     self._loss_price.pop(symbol, None)
+                    self._drift_trap_since.pop(symbol, None)
                     consec_losses = 0
 
         # ── V7.11: Drift-Trap Protection ──────────────────────────────
@@ -2939,37 +2942,60 @@ class AutomaticSyntheticsEngine:
         # Boom 300: 4 BUY SpikeCatcher consecutivos perderam $6.52 porque o drift
         # DOWN continuava e o spike UP nunca veio — cooldown expirava, sinais
         # permaneciam iguais, e o bot re-entrava no mesmo cenário falho.
+        # V8.1: Timeout de 20 minutos — Boom/Crash drift é unidirecional por design,
+        # preço pode nunca cruzar EMA50. Após 20 min, condições de mercado mudaram
+        # o suficiente para permitir nova tentativa.
         if consec_losses >= 2 and symbol in self._loss_ema50:
-            loss_ema50 = self._loss_ema50[symbol]
-            loss_price = self._loss_price.get(symbol, 0.0)
-            current_price = df["close"].iloc[-1]
-            current_ema50 = df["close"].ewm(span=50, adjust=False).mean().iloc[-1]
+            # V8.1: Verificar timeout do DRIFT_TRAP (20 minutos máximo)
+            trap_start = self._drift_trap_since.get(symbol)
+            if trap_start:
+                trap_elapsed = (datetime.utcnow() - trap_start).total_seconds()
+                if trap_elapsed >= 1200:  # 20 minutos
+                    logger.info(
+                        "[Synthetics] %s DRIFT_TRAP TIMEOUT: %.0fs >= 1200s. Resetando trap, re-entrada permitida.",
+                        symbol, trap_elapsed
+                    )
+                    self._loss_ema50.pop(symbol, None)
+                    self._loss_price.pop(symbol, None)
+                    self._drift_trap_since.pop(symbol, None)
+                    # NÃO reseta consecutive_losses — LOSS_CAP ainda protege
+                    # Pula o bloco de drift-trap abaixo (já liberou)
+                    consec_losses = 0  # Permite passar pelo check abaixo
 
-            # Checar se o preço CRUZOU a EMA50 (mudou de lado)
-            # No loss: preço estava de um lado. Agora precisa estar do outro.
-            loss_side = "above" if loss_price > loss_ema50 else "below"
-            current_side = "above" if current_price > current_ema50 else "below"
+            loss_ema50 = self._loss_ema50.get(symbol)
+            if loss_ema50 is not None:
+                loss_price = self._loss_price.get(symbol, 0.0)
+                current_price = df["close"].iloc[-1]
+                current_ema50 = df["close"].ewm(span=50, adjust=False).mean().iloc[-1]
 
-            if loss_side == current_side:
-                # Preço AINDA do mesmo lado da EMA50 → drift intacto → bloquear
-                pct_move = abs(current_price - loss_price) / loss_price * 100 if loss_price > 0 else 0
-                logger.info(
-                    "[Synthetics] %s DRIFT_TRAP: %d losses, preço %s EMA50 (loss_side=%s, move=%.1f%%). Bloqueado.",
-                    symbol, consec_losses, current_side, loss_side, pct_move
-                )
-                return SyntheticDecision(
-                    allowed=False, symbol=symbol, category=category,
-                    selectedStrategy=strategy, confidenceScore=confidence,
-                    blockReason=f"DRIFT_TRAP: {consec_losses} losses, preço ainda {current_side} EMA50 (drift intacto, aguardar reversão)"
-                )
-            else:
-                logger.info(
-                    "[Synthetics] %s DRIFT_TRAP: preço cruzou EMA50 (%s→%s). Drift resolvido, re-entrada permitida.",
-                    symbol, loss_side, current_side
-                )
-                # Reset drift-trap pois cenário mudou
-                self._loss_ema50.pop(symbol, None)
-                self._loss_price.pop(symbol, None)
+                # Checar se o preço CRUZOU a EMA50 (mudou de lado)
+                loss_side = "above" if loss_price > loss_ema50 else "below"
+                current_side = "above" if current_price > current_ema50 else "below"
+
+                if loss_side == current_side:
+                    # Preço AINDA do mesmo lado da EMA50 → drift intacto → bloquear
+                    # V8.1: Registrar quando o trap começou (se ainda não registrou)
+                    if symbol not in self._drift_trap_since:
+                        self._drift_trap_since[symbol] = datetime.utcnow()
+                    pct_move = abs(current_price - loss_price) / loss_price * 100 if loss_price > 0 else 0
+                    logger.info(
+                        "[Synthetics] %s DRIFT_TRAP: %d losses, preço %s EMA50 (loss_side=%s, move=%.1f%%). Bloqueado.",
+                        symbol, consec_losses, current_side, loss_side, pct_move
+                    )
+                    return SyntheticDecision(
+                        allowed=False, symbol=symbol, category=category,
+                        selectedStrategy=strategy, confidenceScore=confidence,
+                        blockReason=f"DRIFT_TRAP: {consec_losses} losses, preço ainda {current_side} EMA50 (drift intacto, aguardar reversão)"
+                    )
+                else:
+                    logger.info(
+                        "[Synthetics] %s DRIFT_TRAP: preço cruzou EMA50 (%s→%s). Drift resolvido, re-entrada permitida.",
+                        symbol, loss_side, current_side
+                    )
+                    # Reset drift-trap pois cenário mudou
+                    self._loss_ema50.pop(symbol, None)
+                    self._loss_price.pop(symbol, None)
+                    self._drift_trap_since.pop(symbol, None)
 
         # ── V7.9b: M1 RSI Safety Check — só para DRIFT_RIDING ──────────
         # Anti-Spike entra no drift ativo (RSI extremo = drift forte = bom).
