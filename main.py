@@ -69,13 +69,12 @@ class TradingEngine:
         self._last_trade_result: dict[str, str] = {}    # symbol → "win"/"loss"
         self._consecutive_losses: dict[str, int] = {}   # symbol → count
 
-    # ── UTC fix: pos.time vem em server-time (UTC+3 Tickmill) ────────────
+    # ── UTC fix: delega para RiskManager que auto-detecta offset ────────
     @staticmethod
     def _get_position_age_sec(pos) -> float:
-        """Calcula idade da posição em segundos, corrigindo offset UTC+3 do servidor."""
-        server_offset = 3 * 3600  # Tickmill = UTC+3 (EET)
-        open_utc = pos.time - server_offset
-        return time.time() - open_utc
+        """Calcula idade da posição usando auto-detect do RiskManager."""
+        from modules.risk_manager import RiskManager
+        return RiskManager._get_position_age_sec(pos)
 
     @property
     def _effective_cooldown(self) -> int:
