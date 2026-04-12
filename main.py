@@ -885,6 +885,10 @@ class TradingEngine:
         now_ts = time.time()
         for pos in positions:
             try:
+                # V8.2b: Pular sintéticos — têm monitor dedicado
+                if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")):
+                    continue
+
                 # ── Cooldown: ignorar posições abertas há menos de 10 min ────
                 open_time_ts = pos.time
                 if self._get_position_age_sec(pos) < 600:  # 2 candles M5
