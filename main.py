@@ -1341,39 +1341,40 @@ class TradingEngine:
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # V8.1: Faixas de trailing mais agressivas (dados mostraram wins de $1-5 vs losses de $20)
-                    # Proteger lucro mais cedo para melhorar R:R real
+                    # V8.2b: Trailing RELAXADO — deixar trades respirarem e capturar movimentos maiores.
+                    # ANTES: Faixa 0 a 0.2×ATR (0.66pts V100) travava 15% → fechava com centavos.
+                    # Dados: V100 fez 6 trades de $0.39-$0.60 em vez de 1 trade de $8+ no mesmo move.
+                    # Cada re-entrada custa spread (~$0.30-$0.50 V100).
+                    # AGORA: Trailing só começa após 1.0×ATR e locks menores para permitir pullbacks normais.
                     entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, pos.price_open * 0.007)
 
-                    # Faixa 0 (MICRO-BREAKEVEN): lucro > 0.2×ATR → trava 15%
-                    if current_pnl_pts > entry_atr * 0.2:
+                    # Faixa 1 (BREAKEVEN): lucro > 1.0×ATR → trava 20% (breakeven safety)
+                    # V100: ~3.3pts lucro → SL move para +0.66pt acima da entrada
+                    if current_pnl_pts > entry_atr * 1.0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.15)
+                                                 min_dist, digits, is_buy, lock_pct=0.20)
 
-                    # Faixa 1 (BREAKEVEN): lucro > 0.4×ATR → trava 30%
-                    if current_pnl_pts > entry_atr * 0.4:
+                    # Faixa 2: lucro > 2.0×ATR → trava 35%
+                    # V100: ~6.6pts → SL em +2.3pt (protege lucro real)
+                    if current_pnl_pts > entry_atr * 2.0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.30)
+                                                 min_dist, digits, is_buy, lock_pct=0.35)
 
-                    # Faixa 2: lucro > 0.8×ATR → trava 45%
-                    if current_pnl_pts > entry_atr * 0.8:
-                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.45)
-
-                    # Faixa 3: lucro > 1.5×ATR → trava 60%
-                    if current_pnl_pts > entry_atr * 1.5:
-                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.60)
-
-                    # Faixa 4: lucro > 3×ATR → trava 75%
+                    # Faixa 3: lucro > 3.0×ATR → trava 50%
+                    # V100: ~10pts → SL em +5pt ($5 garantidos)
                     if current_pnl_pts > entry_atr * 3.0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.75)
+                                                 min_dist, digits, is_buy, lock_pct=0.50)
 
-                    # Faixa 5: lucro > 5×ATR → trava 85%
+                    # Faixa 4: lucro > 5.0×ATR → trava 65%
                     if current_pnl_pts > entry_atr * 5.0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.85)
+                                                 min_dist, digits, is_buy, lock_pct=0.65)
+
+                    # Faixa 5: lucro > 8.0×ATR → trava 80% (move enorme, proteger forte)
+                    if current_pnl_pts > entry_atr * 8.0:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                 min_dist, digits, is_buy, lock_pct=0.80)
 
                     # V7.6: Trailing exit DESATIVADO para Volatility
                     # O SL server-side (3×ATR) + faixas de proteção acima já gerenciam

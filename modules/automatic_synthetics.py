@@ -586,8 +586,9 @@ def _get_adaptive_risk_percent(base_pct: float, regime: str,
 
 def _get_adaptive_cooldown(last_result: str, consecutive_losses: int = 0) -> int:
     """
-    Cooldown adaptativo em segundos (v5: reduzido para mais oportunidades).
-    win → 3min | loss → 10min | 3+ losses → 30min | catastrophic → 60min
+    Cooldown adaptativo em segundos.
+    V8.2b: win → 10min (era 3min — re-entrada imediata queimava spread)
+    loss → 10min | 3+ losses → 30min | catastrophic → 60min
     """
     if last_result == "catastrophic":
         return 60 * 60
@@ -596,7 +597,7 @@ def _get_adaptive_cooldown(last_result: str, consecutive_losses: int = 0) -> int
     if last_result == "loss":
         return 10 * 60
     if last_result == "win":
-        return 3 * 60
+        return 10 * 60   # V8.2b: 3→10min (evitar re-entrada que só paga spread)
     return 5 * 60               # default
 
 
