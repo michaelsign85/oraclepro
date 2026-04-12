@@ -2170,10 +2170,11 @@ class VolatilityEngine:
             if direction:
                 results.append(("VOL_TREND_PULLBACK", direction, reason, conf))
 
-            # Fallback: Breakout
-            direction, reason, conf = self._eval_breakout(ind)
-            if direction:
-                results.append(("VOL_BREAKOUT", direction, reason, conf))
+            # V8.2: VOL_BREAKOUT desabilitado para V100 (0/3 trades, SL largo, falsos breakouts)
+            if not self._is_v100(self._current_symbol):
+                direction, reason, conf = self._eval_breakout(ind)
+                if direction:
+                    results.append(("VOL_BREAKOUT", direction, reason, conf))
 
             # Se forte: também tentar Vol Expansion
             if regime == "STRONG_TREND":
@@ -2195,17 +2196,21 @@ class VolatilityEngine:
                 direction, reason, conf = self._eval_vol_expansion(ind)
                 if direction:
                     results.append(("VOL_EXPANSION", direction, reason, conf))
-                direction, reason, conf = self._eval_breakout(ind)
-                if direction:
-                    results.append(("VOL_BREAKOUT", direction, reason, conf))
+                # V8.2: VOL_BREAKOUT desabilitado para V100
+                if not self._is_v100(self._current_symbol):
+                    direction, reason, conf = self._eval_breakout(ind)
+                    if direction:
+                        results.append(("VOL_BREAKOUT", direction, reason, conf))
             else:
                 # Normal trend fallbacks
                 direction, reason, conf = self._eval_trend_pullback(ind)
                 if direction:
                     results.append(("VOL_TREND_PULLBACK", direction, reason, conf))
-                direction, reason, conf = self._eval_breakout(ind)
-                if direction:
-                    results.append(("VOL_BREAKOUT", direction, reason, conf))
+                # V8.2: VOL_BREAKOUT desabilitado para V100
+                if not self._is_v100(self._current_symbol):
+                    direction, reason, conf = self._eval_breakout(ind)
+                    if direction:
+                        results.append(("VOL_BREAKOUT", direction, reason, conf))
 
         if not results:
             # Coleta detalhes de cada estratégia para log
@@ -2407,6 +2412,9 @@ class AutomaticSyntheticsEngine:
         self._loss_ema50: Dict[str, float] = {}             # symbol → EMA50 no momento do último loss
         self._loss_price: Dict[str, float] = {}             # symbol → preço no momento do último loss
         self._drift_trap_since: Dict[str, datetime] = {}    # V8.1: timestamp de quando DRIFT_TRAP ativou
+        # V8.2: Tracking direcional — bloqueia mesma direção após 2 losses consecutivos
+        self._consec_dir_losses: Dict[str, Dict[str, int]] = {}   # symbol → {"BUY": n, "SELL": n}
+        self._last_dir_loss_time: Dict[str, Dict[str, datetime]] = {}  # symbol → {"BUY": dt, "SELL": dt}
 
     # ── Filtros ──────────────────────────────────────────────────────────────
 
@@ -2514,8 +2522,23 @@ class AutomaticSyntheticsEngine:
         """
         v4: Registra resultado de trade para cooldown adaptativo.
         result: "win" | "loss" | "catastrophic"
+        V8.2: Também atualiza tracking por direção (BUY/SELL separados).
         """
         self._last_trade_result[symbol] = result
+
+        # V8.2: Tracking direcional
+        _last_dir = getattr(self, '_last_opened_dir', {}).get(symbol)
+        if _last_dir:
+            if symbol not in self._consec_dir_losses:
+                self._consec_dir_losses[symbol] = {"BUY": 0, "SELL": 0}
+            if symbol not in self._last_dir_loss_time:
+                self._last_dir_loss_time[symbol] = {}
+            if result in ("loss", "catastrophic"):
+                self._consec_dir_losses[symbol][_last_dir] = self._consec_dir_losses[symbol].get(_last_dir, 0) + 1
+                self._last_dir_loss_time[symbol][_last_dir] = datetime.utcnow()
+            elif result == "win":
+                self._consec_dir_losses[symbol][_last_dir] = 0
+
         if result in ("loss", "catastrophic"):
             self._consecutive_losses[symbol] = self._consecutive_losses.get(symbol, 0) + 1
             # V7.11: Captura EMA50 e preço no momento do loss para drift-trap detection
@@ -2741,6 +2764,31 @@ class AutomaticSyntheticsEngine:
             return f"HTF_CONTRA_TREND: {', '.join(contra_tfs)}"
         return None
 
+    # ── V8.2: Vol HTF Trend Filter ───────────────────────────────────────────
+
+    def _check_vol_htf_trend(self, symbol: str, direction: str) -> Optional[str]:
+        """
+        V8.2: Bloqueia Volatility contra tendência H1 clara.
+        SELL bloqueado se H1 é UP (EMA20>EMA50, Price>EMA20).
+        BUY bloqueado se H1 é DOWN (EMA20<EMA50, Price<EMA20).
+        Dados: 07:15-08:01, 5 SELLs consecutivos contra uptrend = -$20.54.
+        """
+        try:
+            df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=50)
+        except Exception:
+            return None
+        if df_h1.empty or len(df_h1) < 25:
+            return None
+        close = df_h1["close"]
+        ema20 = close.ewm(span=20, adjust=False).mean().iloc[-1]
+        ema50 = close.ewm(span=50, adjust=False).mean().iloc[-1]
+        price = close.iloc[-1]
+        if direction == "SELL" and ema20 > ema50 and price > ema20:
+            return f"VOL_HTF_CONTRA: SELL bloqueado — H1 UP (EMA20>{ema50:.2f}, P={price:.2f}>EMA20={ema20:.2f})"
+        if direction == "BUY" and ema20 < ema50 and price < ema20:
+            return f"VOL_HTF_CONTRA: BUY bloqueado — H1 DOWN (EMA20<{ema50:.2f}, P={price:.2f}<EMA20={ema20:.2f})"
+        return None
+
     # ── Spike Recovery Analysis ──────────────────────────────────────────────
 
     def analyze_spike_recovery(self, symbol: str, pos_direction: str) -> Tuple[bool, str]:
@@ -2876,6 +2924,7 @@ class AutomaticSyntheticsEngine:
         # ── Multi-Timeframe: M15 + H1 confirmam tendência (Boom/Crash) ──
         # V6: HTF bloqueia TODAS as estratégias (SpikeCatcher contra HTF perdia consistentemente)
         htf_blocked = False
+        htf_block = None
         if category in ("boom", "crash"):
             htf_block = self._check_higher_timeframe_trend(symbol, category)
             if htf_block:
@@ -2905,12 +2954,46 @@ class AutomaticSyntheticsEngine:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason=htf_block)
 
+        # V8.2: HTF filter para Volatility — bloqueia contra-tendência H1 clara
+        # 07:15-08:01: 5 SELLs contra uptrend forte = -$20.54 em 45min
+        # VOL_REVERSAL SELL é particularmente perigoso contra tendência H1 UP
+        if category == "volatility" and direction:
+            vol_htf_block = self._check_vol_htf_trend(symbol, direction)
+            if vol_htf_block:
+                logger.info("[Synth:%s] %s", symbol, vol_htf_block)
+                return SyntheticDecision(allowed=False, symbol=symbol, category=category,
+                                        selectedStrategy=strategy, confidenceScore=confidence,
+                                        blockReason=vol_htf_block)
+
         if strategy == "NO_TRADE" or not direction:
             return SyntheticDecision(
                 allowed=False, symbol=symbol, category=category,
                 selectedStrategy=strategy, confidenceScore=confidence,
                 blockReason=reason
             )
+
+        # ── V8.2: Bloqueio direcional — 2+ losses consecutivos na mesma direção ──
+        # Evita re-entrada insistente. 5 SELLs consecutivos contra uptrend custaram -$20.54.
+        # Após 2 losses na mesma direção, bloqueia essa direção por 60 min.
+        dir_losses = self._consec_dir_losses.get(symbol, {}).get(direction, 0)
+        if dir_losses >= 2:
+            dir_loss_time = self._last_dir_loss_time.get(symbol, {}).get(direction)
+            if dir_loss_time:
+                dir_elapsed = (datetime.utcnow() - dir_loss_time).total_seconds()
+                if dir_elapsed < 3600:  # 60 min
+                    remaining = (3600 - dir_elapsed) / 60
+                    logger.info(
+                        "[Synthetics] %s DIR_BLOCK: %d %s losses consecutivos, pausa %.0fmin restantes",
+                        symbol, dir_losses, direction, remaining
+                    )
+                    return SyntheticDecision(
+                        allowed=False, symbol=symbol, category=category,
+                        selectedStrategy=strategy, confidenceScore=confidence,
+                        blockReason=f"DIR_BLOCK: {dir_losses} {direction} losses consecutivos, pausa {remaining:.0f}min"
+                    )
+                else:
+                    # Timeout expirou: resetar contador dessa direção
+                    self._consec_dir_losses[symbol][direction] = 0
 
         # ── V7.15d: Hard cap em losses consecutivos por símbolo ──────────
         # Crash 1000 abriu 6 SPIKE_CATCH seguidos, todos loss ($-5.65 total).
@@ -3131,6 +3214,12 @@ class AutomaticSyntheticsEngine:
 
         # Registrar trade time
         self._last_trade_time[symbol] = datetime.utcnow()
+
+        # V8.2: Registrar direção aberta para tracking direcional
+        if symbol not in self._consec_dir_losses:
+            self._consec_dir_losses[symbol] = {"BUY": 0, "SELL": 0}
+        self._last_opened_dir = getattr(self, '_last_opened_dir', {})
+        self._last_opened_dir[symbol] = direction
 
         # Regime para log (v4: ADX-based)
         regime = regime_for_lot

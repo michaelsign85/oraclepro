@@ -303,8 +303,8 @@ class BoomCrashStrategyConfig:
     risk_pct_500: float = 0.40                # 500 = equilíbrio (era 0.5)
     risk_pct_1000: float = 0.70               # 1000 = mais agressivo (era 1.0)
     # Hard SL real no broker (safety net — IA soft management continua)
-    hard_sl_atr_mult: float = 3.5             # Hard SL = max(ATR×3.5, spike×1.2)
-    hard_sl_spike_mult: float = 1.2           # Hard SL >= maior_spike_recente × 1.2
+    hard_sl_atr_mult: float = 2.5             # V8.2: 3.5→2.5 (3.5 causava SL 46pts = -$6.82 em Boom 1000)
+    hard_sl_spike_mult: float = 1.0          # V8.2: 1.2→1.0 (spike*1.2 era excessivo)
     # ATR atividade mínima
     atr_activity_lookback: int = 50           # Janela para ATR médio de referência
     atr_activity_factor: float = 0.50         # ATR atual >= ATR_ref × 0.50 (era 0.6, bloqueava períodos quietos)
@@ -339,8 +339,8 @@ class BoomCrashStrategyConfig:
     # Valores antigos ($0.50/$0.75) causavam 100% bloqueio no lot guard.
     scalp_target_usd_300: float = 2.50        # 300: 0.50 lot × ~5pts = $2.50
     scalp_max_loss_usd_300: float = 3.50      # 300: 0.50 lot × ~7pts = $3.50
-    scalp_target_usd_1000: float = 2.00       # 1000: spikes grandes e espaçados, target maior
-    scalp_max_loss_usd_1000: float = 2.50     # 1000: dar mais espaço (drift mais longo)
+    scalp_target_usd_1000: float = 1.50       # V8.2: 2.00→1.50 (dados: wins $0.80-$1.03 via trailing)
+    scalp_max_loss_usd_1000: float = 2.00     # V8.2: 2.50→2.00 (cortar perdas mais rápido)
     # ── SpikeCatcher: ganhar COM os spikes (direção INVERTIDA) ──
     spike_catch_enabled: bool = True           # Ativar SpikeCatcher
     spike_catch_min_risk: float = 1.5          # SpikeRisk mínimo para ativar (500 default)
@@ -412,10 +412,10 @@ class VolatilityStrategyConfig:
     ve_tp_atr: float = 4.0                          # V7.14: 3.0→4.0
     # ── V100 Overrides (V100 tem ~30-40% mais ATR que V75, precisa ajustes finos) ──
     # V100: SL/TP maiores (mais volátil), RSI mais permissivo, ADX threshold menor
-    v100_tp_sl_atr: float = 3.5                     # V8.1: V100 SL TrendPullback 5.0→3.5 (proporcional ao corte V75)
-    v100_tp_tp_atr: float = 5.5                     # V8.1: V100 TP TrendPullback 8.0→5.5 (R/R 1:1.57)
-    v100_bo_sl_atr: float = 2.5                     # V8.1: V100 SL Breakout 4.0→2.5
-    v100_bo_tp_atr: float = 4.5                     # V8.1: V100 TP Breakout 7.0→4.5 (R/R 1:1.8)
+    v100_tp_sl_atr: float = 2.0                     # V8.2: 3.5→2.0 (SL ~6.6pts vs 11.5pts; 11pt SL causava -$4.31)
+    v100_tp_tp_atr: float = 3.5                     # V8.2: 5.5→3.5 (TP mais realístico para trailing exits, R/R 1:1.75)
+    v100_bo_sl_atr: float = 2.0                     # V8.2: 2.5→2.0 (breakout falso não merece SL largo)
+    v100_bo_tp_atr: float = 3.5                     # V8.2: 4.5→3.5 (R/R 1:1.75)
     v100_mr_rsi_buy: float = 35.0                   # V100: MR RSI buy 30→35 (fica oversold mais tempo)
     v100_mr_rsi_sell: float = 65.0                  # V100: MR RSI sell 70→65 (fica overbought mais tempo)
     v100_mr_adx_max: float = 20.0                   # V100: MR ADX max 25→20 (ADX naturalmente alto)
