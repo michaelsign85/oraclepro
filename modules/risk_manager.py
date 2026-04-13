@@ -54,17 +54,16 @@ class RiskManager:
         # {ticket: {"touched": bool, "beyond": bool, "touch_candle_idx": int}}
         self._bb_state: dict[int, dict] = {}
 
-    # ── UTC fix: offset por broker/símbolo ────────────────────────────────
-    # Tickmill (forex/metals/crypto) = UTC+3, Deriv (sintéticos) = UTC+0
+    # ── UTC fix: offset por broker/símbolo ────────────────────────
     _SYNTH_NAMES = ("Boom", "Crash", "Volatility")
 
-    @classmethod
-    def _get_position_age_sec(cls, pos) -> float:
-        """Calcula idade da posição em segundos, usando offset correto por símbolo."""
-        if any(sn in pos.symbol for sn in cls._SYNTH_NAMES):
-            server_offset = 0  # Deriv = UTC+0
+    @staticmethod
+    def _get_position_age_sec(pos) -> float:
+        """Calcula idade real da posição corrigindo UTC do broker."""
+        if any(sn in pos.symbol for sn in RiskManager._SYNTH_NAMES):
+            server_offset = 0          # Deriv = UTC+0
         else:
-            server_offset = 3 * 3600  # Tickmill = UTC+3
+            server_offset = 3 * 3600   # Tickmill = UTC+3
         open_utc = pos.time - server_offset
         return _time.time() - open_utc
 
@@ -354,10 +353,6 @@ class RiskManager:
         for pos in positions:
             activation_mult, _, _ = self._get_symbol_trail_params(pos.symbol)
 
-            # V8.2b: Pular sintéticos — têm monitor dedicado
-            if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")):
-                continue
-
             info = mt5.symbol_info(pos.symbol)
             tick = mt5.symbol_info_tick(pos.symbol)
             if tick is None or info is None:
@@ -458,11 +453,6 @@ class RiskManager:
         for pos in positions:
             # Per-symbol overrides (ou global)
             _, activation_mult_sym, trail_atr_mult_sym = self._get_symbol_trail_params(pos.symbol)
-
-            # V8.2b: Pular sintéticos — têm monitor dedicado
-            if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")):
-                continue
-
             activation_mult = (
                 adapted_params.get("trailing_activation", activation_mult_sym)
                 if adapted_params else activation_mult_sym
@@ -812,15 +802,6 @@ class RiskManager:
                 if pos.ticket in bb_closed:
                     continue
 
-                # V8.2b: Pular posições sintéticas (Boom/Crash/Volatility)
-                # Sintéticos têm monitor dedicado em _monitor_synthetic_positions()
-                # SPM M1 EMA8/EMA21 é muito sensível para V100 — fechava trades
-                # com $2 lucro em momentum "contra" que era só um pullback normal,
-                # enquanto o mercado subia mais 17 pontos ($17 perdidos).
-                synth_names = ("Boom", "Crash", "Volatility")
-                if any(sn in pos.symbol for sn in synth_names):
-                    continue
-
                 info = mt5.symbol_info(pos.symbol)
                 tick = mt5.symbol_info_tick(pos.symbol)
                 if tick is None or info is None:
@@ -857,23 +838,6 @@ class RiskManager:
                     loss_pct_atr = (loss_dist / atr * 100) if atr > 0 else 0
                     pos_dir = "BUY" if is_buy else "SELL"
                     pos_age_sec = self._get_position_age_sec(pos)
-
-                    # V8: SPIKE_CATCH entra CONTRA o drift — sinais bearish são ESPERADOS
-                    # SPM não deve usar regras normais; SL/TP já controlam o risco
-                    # Só intervém em emergência absoluta (>= 90% ATR)
-                    pos_comment = getattr(pos, 'comment', '') or ''
-                    is_spike_catch = 'SPIKE_CATCH' in pos_comment
-                    if is_spike_catch:
-                        if loss_pct_atr >= 90:
-                            logger.warning(
-                                "🧠 SPM SPIKE_CATCH EMERGENCY %s #%d %s — $%.2f (%.0f%% ATR) — fechando",
-                                pos_dir, pos.ticket, pos.symbol, dollar_profit, loss_pct_atr)
-                            self._executor.close_position(pos.ticket, pos.symbol)
-                        else:
-                            logger.info(
-                                "🧠 SPM SPIKE_CATCH [%s #%d %s] $%.2f (%.0f%% ATR, %.0fmin) — SL/TP controla",
-                                pos_dir, pos.ticket, pos.symbol, dollar_profit, loss_pct_atr, pos_age_sec / 60)
-                        continue
 
                     # Cooldown: 10 min (600s) — posição precisa de tempo para se desenvolver
                     if pos_age_sec < 600:
@@ -1070,7 +1034,7 @@ class RiskManager:
                     continue
                 elif momentum_against:
                     logger.info(
-                        "\U0001f9e0 SPM [%s #%d %s] Momentum CONTRA mas lucro baixo ($%.2f, %.0f%% ATR < 40%% min) — monitorando",
+                        "\U0001f9e0 SPM [%s #%d %s] Momentum CONTRA mas lucro baixo ($%.2f, %.0f%% ATR < 30%%) — monitorando",
                         "BUY" if is_buy else "SELL", pos.ticket, pos.symbol,
                         dollar_profit, (profit_dist / atr * 100),
                     )

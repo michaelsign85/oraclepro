@@ -69,17 +69,23 @@ class TradingEngine:
         self._last_trade_result: dict[str, str] = {}    # symbol → "win"/"loss"
         self._consecutive_losses: dict[str, int] = {}   # symbol → count
 
-    # ── UTC fix: delega para RiskManager que auto-detecta offset ────────
-    @staticmethod
-    def _get_position_age_sec(pos) -> float:
-        """Calcula idade da posição usando auto-detect do RiskManager."""
-        from modules.risk_manager import RiskManager
-        return RiskManager._get_position_age_sec(pos)
-
     @property
     def _effective_cooldown(self) -> int:
         """Cooldown adaptativo: base do timeframe + penalidade por losses."""
         tf_intervals = {"M1": 120, "M5": 900, "M15": 2700, "M30": 3600, "H1": 7200, "H4": 28800}
+
+    # ── UTC fix: offset por broker/símbolo ────────────────────────
+    _SYNTH_NAMES = ("Boom", "Crash", "Volatility")
+
+    @staticmethod
+    def _get_position_age_sec(pos) -> float:
+        """Calcula idade real da posição corrigindo UTC do broker."""
+        if any(sn in pos.symbol for sn in TradingEngine._SYNTH_NAMES):
+            server_offset = 0          # Deriv = UTC+0
+        else:
+            server_offset = 3 * 3600   # Tickmill = UTC+3
+        open_utc = pos.time - server_offset
+        return time.time() - open_utc
         return tf_intervals.get(self._settings.trading.timeframe, 900)
 
     def _get_adaptive_cooldown(self, symbol: str) -> int:
@@ -97,42 +103,12 @@ class TradingEngine:
 
     # ── Inicialização ────────────────────────────────────────────────────────
 
-    def _active_trading_symbols(self) -> list[str]:
-        """Retorna apenas os símbolos cujos módulos estão habilitados."""
-        active = []
-        for sym in self._settings.trading.symbols:
-            strat = self._settings.get_symbol_strategy(sym)
-            if not strat:
-                active.append(sym)  # sem categoria → inclui por segurança
-                continue
-            cat = strat.category.lower()
-            if cat in ("forex", "forex_volatile") and not self._settings.forex.enabled:
-                continue
-            if cat == "crypto" and not self._settings.crypto.enabled:
-                continue
-            if cat == "metals" and not self._settings.automatic_gold.enabled:
-                continue
-            active.append(sym)
-        return active
-
     def start(self) -> None:
         """Conecta ao MT5 e inicia o loop de trading."""
         logger.info("=" * 60)
         logger.info("  ORACLE PRO — Sistema de Trading Automatizado")
-        # V8: Listar módulos ativos
-        modules_active = []
-        if self._settings.forex.enabled:
-            modules_active.append("Forex")
-        if self._settings.crypto.enabled:
-            modules_active.append("Crypto")
-        if self._settings.automatic_gold.enabled:
-            modules_active.append("Gold")
-        if self._settings.automatic_synthetics.enabled:
-            modules_active.append("Sintéticos")
-        logger.info("  Módulos ATIVOS: %s", ", ".join(modules_active) if modules_active else "NENHUM")
-        active_syms = self._active_trading_symbols()
         logger.info("  Símbolos: %s | Timeframe: %s",
-                     ", ".join(active_syms) if active_syms else "NENHUM",
+                     ", ".join(self._settings.trading.symbols),
                      self._settings.trading.timeframe)
         if self._settings.automatic_synthetics.enabled:
             logger.info("  Sintéticos ATIVADOS: %s",
@@ -189,8 +165,8 @@ class TradingEngine:
                     time.sleep(60)
                     continue
 
-                # ── 3. Iterar sobre cada símbolo (somente módulos ativos) ──
-                for symbol in self._active_trading_symbols():
+                # ── 3. Iterar sobre cada símbolo ─────────────────────────────
+                for symbol in self._settings.trading.symbols:
                     self._process_symbol(symbol, cycle)
 
                 # ── 3b. Processar sintéticos (se ativado) ────────────────────
@@ -285,15 +261,6 @@ class TradingEngine:
     def _process_symbol(self, symbol: str, cycle: int) -> None:
         """Executa o ciclo completo de análise e decisão para um símbolo."""
         try:
-            # ── V8: Checar se módulo forex/crypto está ativado ────────────
-            sym_strat = self._settings.get_symbol_strategy(symbol)
-            if sym_strat:
-                cat = sym_strat.category.lower()
-                if cat in ("forex", "forex_volatile") and not self._settings.forex.enabled:
-                    return  # forex desativado — silencioso
-                if cat == "crypto" and not self._settings.crypto.enabled:
-                    return  # crypto desativado — silencioso
-
             # ── Cooldown adaptativo: mais tempo após losses ─────────────
             last_time = self._last_trade_time.get(symbol, 0)
             adaptive_cd = self._get_adaptive_cooldown(symbol)
@@ -807,16 +774,6 @@ class TradingEngine:
             logger.info("[%s] REJEITADO — volume mínimo do broker excede orçamento de risco.", symbol)
             return
 
-        # ── V8: Cap lot pelo módulo forex/crypto se aplicável ─────────
-        final_lot = levels.position_size
-        sym_strat = self._settings.get_symbol_strategy(symbol)
-        if sym_strat:
-            cat = sym_strat.category.lower()
-            if cat in ("forex", "forex_volatile") and self._settings.forex.lot_size > 0:
-                final_lot = min(final_lot, self._settings.forex.lot_size)
-            elif cat == "crypto" and self._settings.crypto.lot_size > 0:
-                final_lot = min(final_lot, self._settings.crypto.lot_size)
-
         # ── Filtro de spread: SL deve ser ≥ 1.5× spread ─────────────────
         spread_price = info.spread * info.point if info else 0
         sl_dist = abs(price - levels.stop_loss)
@@ -829,7 +786,7 @@ class TradingEngine:
 
         result = self.executor.open_position(
             direction=signal.direction,
-            volume=final_lot,
+            volume=levels.position_size,
             sl=levels.stop_loss,
             tp=levels.take_profit,
             comment=f"Oracle_{signal.regime.name}_{signal.direction}",
@@ -885,13 +842,9 @@ class TradingEngine:
         now_ts = time.time()
         for pos in positions:
             try:
-                # V8.2b: Pular sintéticos — têm monitor dedicado
-                if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")):
-                    continue
-
                 # ── Cooldown: ignorar posições abertas há menos de 10 min ────
-                open_time_ts = pos.time
-                if self._get_position_age_sec(pos) < 600:  # 2 candles M5
+                pos_age = self._get_position_age_sec(pos)
+                if pos_age < 600:  # 2 candles M5
                     continue
 
                 df = self.collector.fetch_ohlcv(symbol=pos.symbol, bars=60)
@@ -1239,25 +1192,22 @@ class TradingEngine:
                     current_peak = max(prev_peak, current_pnl_pts)  # peak em pts
                     setattr(self, peak_key, current_peak)
 
-                # ═══ BOOM/CRASH: MICRO-SCALP ou SPIKE_CATCH (per-index V8.1) ═══
+                # ═══ BOOM/CRASH: MICRO-SCALP $1 ou SPIKE_CATCH $3 ═══
                 if is_boom_crash:
                     profit_usd = pos.profit  # PnL em dólares (direto do MT5)
                     is_spike_catch = "SPIKE_CATCH" in (pos.comment or "")
 
-                    # V8.1: Usar helpers per-index (300/500/1000) em vez de defaults flat
-                    _as = self.auto_synth_engine.boom_crash._anti_spike
-
-                    # Parâmetros variam por estratégia E por índice
+                    # Parâmetros variam por estratégia
                     if is_spike_catch:
-                        target_usd = _as._get_spike_catch_target(pos.symbol)
-                        max_loss_usd = _as._get_spike_catch_max_loss(pos.symbol)
+                        target_usd = scalp_cfg.spike_catch_target_usd      # $3
+                        max_loss_usd = scalp_cfg.spike_catch_max_loss_usd  # $2
                         max_seconds = scalp_cfg.spike_catch_max_seconds    # 5 min
                         trail_trigger = scalp_cfg.spike_catch_trail_trigger_usd  # $1.50
                         trail_lock = scalp_cfg.spike_catch_trail_lock_pct  # 50%
                         tag = "SPIKE_CATCH"
                     else:
-                        target_usd = _as._get_scalp_target(pos.symbol)
-                        max_loss_usd = _as._get_scalp_max_loss(pos.symbol)
+                        target_usd = scalp_cfg.scalp_target_usd            # $1
+                        max_loss_usd = scalp_cfg.scalp_max_loss_usd        # $1.50
                         max_seconds = scalp_cfg.scalp_max_seconds           # 8 min
                         trail_trigger = scalp_cfg.scalp_trail_trigger_usd   # $0.60
                         trail_lock = scalp_cfg.scalp_trail_lock_pct         # 40%
@@ -1326,12 +1276,6 @@ class TradingEngine:
                     vol_profit_usd = pos.profit
                     _acct_info = mt5.account_info()
                     vol_max_loss = max(15.0, _acct_info.balance * 0.003) if _acct_info else 20.0  # V7.14: 0.3% bal, min $15
-                    # V8.2: Cap proporcional por tipo. Dados mostram wins de $0.5-$5, losses não devem passar $8.
-                    # V75: 40% (SL 1.5×ATR ~$5-8). V100: 50% (SL 2.0×ATR ~$6-10).
-                    if "75" in pos.symbol:
-                        vol_max_loss *= 0.40
-                    elif "100" in pos.symbol:
-                        vol_max_loss *= 0.50
 
                     # Regra 0: MAX LOSS — backup do SL server-side (só corta se SL falhar)
                     if vol_profit_usd <= -vol_max_loss:
@@ -1345,38 +1289,33 @@ class TradingEngine:
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # V8.2b: Trailing RELAXADO — deixar trades respirarem e capturar movimentos maiores.
-                    # ANTES: Faixa 0 a 0.2×ATR (0.66pts V100) travava 15% → fechava com centavos.
-                    # Dados: V100 fez 6 trades de $0.39-$0.60 em vez de 1 trade de $8+ no mesmo move.
-                    # Cada re-entrada custa spread (~$0.30-$0.50 V100).
-                    # AGORA: Trailing só começa após 1.0×ATR e locks menores para permitir pullbacks normais.
+                    # V7.15: Faixas de trailing baseadas em ATR (não mais %)
+                    # Resolvem o problema de % ser muito apertado para Vol 100 (0.03%=0.2pts)
+                    # ATR padrão ~5pts Vol100, ~120pts Vol75 — faixas escalam corretamente
                     entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, pos.price_open * 0.007)
 
-                    # Faixa 1 (BREAKEVEN): lucro > 1.0×ATR → trava 20% (breakeven safety)
-                    # V100: ~3.3pts lucro → SL move para +0.66pt acima da entrada
+                    # Faixa 0 (BREAKEVEN): lucro > 0.5×ATR → trava 25%
+                    if current_pnl_pts > entry_atr * 0.5:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                 min_dist, digits, is_buy, lock_pct=0.25)
+
+                    # Faixa 1: lucro > 1×ATR → trava 40%
                     if current_pnl_pts > entry_atr * 1.0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.20)
+                                                 min_dist, digits, is_buy, lock_pct=0.40)
 
-                    # Faixa 2: lucro > 2.0×ATR → trava 35%
-                    # V100: ~6.6pts → SL em +2.3pt (protege lucro real)
+                    # Faixa 2: lucro > 2×ATR → trava 55%
                     if current_pnl_pts > entry_atr * 2.0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.35)
+                                                 min_dist, digits, is_buy, lock_pct=0.55)
 
-                    # Faixa 3: lucro > 3.0×ATR → trava 50%
-                    # V100: ~10pts → SL em +5pt ($5 garantidos)
-                    if current_pnl_pts > entry_atr * 3.0:
+                    # Faixa 3: lucro > 3.5×ATR → trava 70%
+                    if current_pnl_pts > entry_atr * 3.5:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.50)
+                                                 min_dist, digits, is_buy, lock_pct=0.70)
 
-                    # Faixa 4: lucro > 5.0×ATR → trava 65%
-                    if current_pnl_pts > entry_atr * 5.0:
-                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.65)
-
-                    # Faixa 5: lucro > 8.0×ATR → trava 80% (move enorme, proteger forte)
-                    if current_pnl_pts > entry_atr * 8.0:
+                    # Faixa 4: lucro > 6×ATR → trava 80%
+                    if current_pnl_pts > entry_atr * 6.0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
                                                  min_dist, digits, is_buy, lock_pct=0.80)
 

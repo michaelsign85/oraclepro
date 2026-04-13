@@ -193,18 +193,6 @@ class SimulationConfig:
 
 
 @dataclass(frozen=True)
-class ForexConfig:
-    enabled: bool = True
-    lot_size: float = 0.1
-
-
-@dataclass(frozen=True)
-class CryptoConfig:
-    enabled: bool = True
-    lot_size: float = 0.1
-
-
-@dataclass(frozen=True)
 class AutomaticGoldConfig:
     enabled: bool = False
     tradingMode: str = "manual"
@@ -303,11 +291,11 @@ class BoomCrashStrategyConfig:
     risk_pct_500: float = 0.40                # 500 = equilíbrio (era 0.5)
     risk_pct_1000: float = 0.70               # 1000 = mais agressivo (era 1.0)
     # Hard SL real no broker (safety net — IA soft management continua)
-    hard_sl_atr_mult: float = 2.5             # V8.2: 3.5→2.5 (3.5 causava SL 46pts = -$6.82 em Boom 1000)
-    hard_sl_spike_mult: float = 1.0          # V8.2: 1.2→1.0 (spike*1.2 era excessivo)
+    hard_sl_atr_mult: float = 3.5             # Hard SL = max(ATR×3.5, spike×1.2)
+    hard_sl_spike_mult: float = 1.2           # Hard SL >= maior_spike_recente × 1.2
     # ATR atividade mínima
     atr_activity_lookback: int = 50           # Janela para ATR médio de referência
-    atr_activity_factor: float = 0.50         # ATR atual >= ATR_ref × 0.50 (era 0.6, bloqueava períodos quietos)
+    atr_activity_factor: float = 0.6          # ATR atual >= ATR_ref × 0.6
     # ADX regime detector
     adx_period: int = 14
     adx_sideways: float = 18.0               # ADX < 18 = SIDEWAYS
@@ -323,41 +311,26 @@ class BoomCrashStrategyConfig:
     spike_risk_expected_300: int = 5          # 300 = ~1 spike por vela M5
     spike_risk_expected_500: int = 10         # 500 = ~8-10 velas entre spikes
     spike_risk_expected_1000: int = 20        # 1000 = ~17-20 velas entre spikes
-    spike_risk_max: float = 2.0              # SpikeRisk > 2.0 → bloqueia (era 1.5, apertado demais p/ Crash 300)
+    spike_risk_max: float = 1.5              # SpikeRisk > 1.5 → bloqueia (era 0.8, janela muito estreita)
     # Exaustão de movimento
     exhaust_lookback: int = 5                 # Soma corpo últimas N velas
     exhaust_atr_mult: float = 5.0             # Soma > N × ATR → esticado
-    # ── Micro-Scalp: saída rápida por $ (defaults para 500) ──
-    scalp_target_usd: float = 1.00            # Fechar ao atingir $1 de lucro (500 default)
-    scalp_max_loss_usd: float = 1.50          # Fechar ao perder $1.50 (500 default)
+    # ── Micro-Scalp: saída rápida por $ ──
+    scalp_target_usd: float = 1.00            # Fechar ao atingir $1 de lucro
+    scalp_max_loss_usd: float = 1.50          # Fechar ao perder $1.50
     scalp_max_seconds: int = 480              # Máximo 8 minutos (480s) de exposição
     scalp_trail_trigger_usd: float = 0.60     # Iniciar trailing ao atingir $0.60
     scalp_trail_lock_pct: float = 0.40        # Travar 40% do pico de lucro ($)
     scalp_breakeven_usd: float = 0.15         # Mover SL para breakeven após $0.15 de lucro
-    # ── Micro-Scalp per-index: targets diferenciados (300=frequente/pequeno, 1000=raro/grande) ──
-    # V8.1: 300 ajustado para sym_min=0.50 (Deriv). Com SL ~$8-13/lot, 0.50 lot = $4-6.50 risco.
-    # Valores antigos ($0.50/$0.75) causavam 100% bloqueio no lot guard.
-    scalp_target_usd_300: float = 2.50        # 300: 0.50 lot × ~5pts = $2.50
-    scalp_max_loss_usd_300: float = 3.50      # 300: 0.50 lot × ~7pts = $3.50
-    scalp_target_usd_1000: float = 1.50       # V8.2: 2.00→1.50 (dados: wins $0.80-$1.03 via trailing)
-    scalp_max_loss_usd_1000: float = 2.00     # V8.2: 2.50→2.00 (cortar perdas mais rápido)
     # ── SpikeCatcher: ganhar COM os spikes (direção INVERTIDA) ──
     spike_catch_enabled: bool = True           # Ativar SpikeCatcher
-    spike_catch_min_risk: float = 1.5          # SpikeRisk mínimo para ativar (500 default)
+    spike_catch_min_risk: float = 1.5          # SpikeRisk mínimo para ativar (era 1.0, entrava fácil demais)
     spike_catch_min_confidence: float = 0.65   # Confiança mínima do drift (era 0.50, muito permissivo)
-    spike_catch_target_usd: float = 3.00       # Alvo: $3 (500 default)
-    spike_catch_max_loss_usd: float = 2.00     # Stop: $2 (500 default)
+    spike_catch_target_usd: float = 3.00       # Alvo: $3 (spike dá move grande)
+    spike_catch_max_loss_usd: float = 2.00     # Stop: $2 (drift contra por pouco)
     spike_catch_max_seconds: int = 300         # Máximo 5 minutos (spike vem rápido ou não vem)
     spike_catch_trail_trigger_usd: float = 1.50  # Trailing a partir de $1.50
     spike_catch_trail_lock_pct: float = 0.50   # Travar 50% do pico
-    # ── SpikeCatcher per-index (300=spikes frequentes/menores, 1000=spikes raros/enormes) ──
-    spike_catch_min_risk_300: float = 1.2      # 300: spikes mais frequentes, threshold menor
-    # V8.1: 300 ajustado para sym_min=0.50 (Deriv). Antigo $1.50/$1.00 causava bloqueio total.
-    spike_catch_target_usd_300: float = 5.00   # 300: 0.50 lot × ~10pts spike
-    spike_catch_max_loss_usd_300: float = 4.00 # 300: 0.50 lot × ~8pts guard
-    spike_catch_min_risk_1000: float = 1.8     # 1000: spikes muito espaçados, threshold maior
-    spike_catch_target_usd_1000: float = 5.00  # 1000: spikes enormes, target ambicioso
-    spike_catch_max_loss_usd_1000: float = 3.00  # 1000: dar mais espaço
 
 
 @dataclass(frozen=True)
@@ -390,14 +363,14 @@ class VolatilityStrategyConfig:
     tp_rsi_sell_max: float = 55.0
     tp_adx_min: float = 15.0                       # V7.7: 20→15 (ADX=16-17 bloqueava tudo em SIDEWAYS)
     tp_ema_touch_atr_mult: float = 1.0            # Price dentro de 1×ATR da EMA50
-    tp_sl_atr: float = 2.5                         # V8.1: 4.0→2.5 (4×ATR causava -$20 loss vs wins de $1-5, R:R destruído)
-    tp_tp_atr: float = 4.0                         # V8.1: 6.0→4.0 (proporcional ao SL, R/R 1:1.6)
+    tp_sl_atr: float = 4.0                         # V7.14: 3.0→4.0 (Vol precisa respiro, SL curto matava trades certos)
+    tp_tp_atr: float = 6.0                         # V7.14: 5.0→6.0 (R/R 1:1.5)
     # ── Strategy 2: Breakout Continuation ──
     bo_ema_fast: int = 20
     bo_ema_slow: int = 50
     bo_lookback: int = 10                          # Máxima/mínima de 10 velas
-    bo_sl_atr: float = 2.0                         # V8.1: 3.0→2.0 (breakout rápido não precisa SL largo)
-    bo_tp_atr: float = 3.5                         # V8.1: 5.0→3.5 (R/R 1:1.75)
+    bo_sl_atr: float = 3.0                         # V7.14: 2.0→3.0 (breakout precisa espaço)
+    bo_tp_atr: float = 5.0                         # V7.14: 3.5→5.0 (R/R 1:1.67)
     # ── Strategy 3: Mean Reversion (extremos) ──
     mr_rsi_buy: float = 30.0                        # V7.7: 25→30 (Vol RSI=24-39, precisa capturar)
     mr_rsi_sell: float = 70.0                        # V7.7: 75→70
@@ -410,23 +383,6 @@ class VolatilityStrategyConfig:
     ve_atr_mult: float = 1.5                        # ATR atual > média × 1.5
     ve_sl_atr: float = 2.5                          # V7.14: 1.5→2.5 (expansão = ATR alto, precisa SL maior)
     ve_tp_atr: float = 4.0                          # V7.14: 3.0→4.0
-    # ── V100 Overrides (V100 tem ~30-40% mais ATR que V75, precisa ajustes finos) ──
-    # V100: SL/TP maiores (mais volátil), RSI mais permissivo, ADX threshold menor
-    v100_tp_sl_atr: float = 2.0                     # V8.2: 3.5→2.0 (SL ~6.6pts vs 11.5pts; 11pt SL causava -$4.31)
-    v100_tp_tp_atr: float = 3.5                     # V8.2: 5.5→3.5 (TP mais realístico para trailing exits, R/R 1:1.75)
-    v100_bo_sl_atr: float = 2.0                     # V8.2: 2.5→2.0 (breakout falso não merece SL largo)
-    v100_bo_tp_atr: float = 3.5                     # V8.2: 4.5→3.5 (R/R 1:1.75)
-    v100_mr_rsi_buy: float = 35.0                   # V100: MR RSI buy 30→35 (fica oversold mais tempo)
-    v100_mr_rsi_sell: float = 65.0                  # V100: MR RSI sell 70→65 (fica overbought mais tempo)
-    v100_mr_adx_max: float = 20.0                   # V100: MR ADX max 25→20 (ADX naturalmente alto)
-    v100_tp_rsi_buy_min: float = 40.0               # V100: TP RSI buy min 45→40 (RSI oscila mais)
-    v100_tp_rsi_buy_max: float = 70.0               # V100: TP RSI buy max 65→70
-    v100_tp_rsi_sell_min: float = 30.0              # V100: TP RSI sell min 35→30
-    v100_tp_rsi_sell_max: float = 60.0              # V100: TP RSI sell max 55→60
-    v100_tp_adx_min: float = 12.0                   # V100: ADX min 15→12 (ADX parece baixo naturalmente)
-    v100_tp_ema_touch_atr_mult: float = 1.5         # V100: EMA touch 1.0→1.5 (puxa mais longe da EMA)
-    v100_ve_sl_atr: float = 3.5                     # V100: SL VolExpansion 2.5→3.5
-    v100_ve_tp_atr: float = 5.5                     # V100: TP VolExpansion 4.0→5.5
 
 
 
@@ -492,8 +448,6 @@ class Settings:
     symbol_strategies: Dict[str, SymbolStrategyConfig] = field(default_factory=dict)
     broker_profiles: BrokerProfilesConfig = field(default_factory=BrokerProfilesConfig)
     automatic_synthetics: AutomaticSyntheticsConfig = field(default_factory=AutomaticSyntheticsConfig)
-    forex: ForexConfig = field(default_factory=ForexConfig)
-    crypto: CryptoConfig = field(default_factory=CryptoConfig)
 
     def get_symbol_strategy(self, symbol: str) -> Optional[SymbolStrategyConfig]:
         """Retorna a estratégia configurada para o símbolo, ou None se não definida."""
@@ -657,6 +611,4 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         symbol_strategies=symbol_strategies,
         broker_profiles=broker_profiles,
         automatic_synthetics=automatic_synthetics,
-        forex=ForexConfig(**raw.get("forex", {})),
-        crypto=CryptoConfig(**raw.get("crypto", {})),
     )
