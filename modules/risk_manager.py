@@ -1091,8 +1091,8 @@ class RiskManager:
                         momentum_against = True
                         exit_reason = f"EMA8>EMA21 + RSI forte ({rsi_now:.0f})"
 
-                # ── Ação: Fecha se lucro >= 0.7× ATR E momentum contra ──
-                min_profit_to_exit = atr * 0.7
+                # ── Ação: Fecha se lucro >= 0.4× ATR E momentum contra ──
+                min_profit_to_exit = atr * 0.4
                 if momentum_against and profit_dist >= min_profit_to_exit:
                     logger.info(
                         "🧠 SPM EXIT %s #%d %s — Fechando com $%.2f lucro | Motivo: %s | "
@@ -1105,7 +1105,7 @@ class RiskManager:
                     continue
                 elif momentum_against:
                     logger.info(
-                        "\U0001f9e0 SPM [%s #%d %s] Momentum CONTRA mas lucro baixo ($%.2f, %.0f%% ATR < 30%%) — monitorando",
+                        "\U0001f9e0 SPM [%s #%d %s] Momentum CONTRA mas lucro baixo ($%.2f, %.0f%% ATR < 40%% min) — monitorando",
                         "BUY" if is_buy else "SELL", pos.ticket, pos.symbol,
                         dollar_profit, (profit_dist / atr * 100),
                     )
