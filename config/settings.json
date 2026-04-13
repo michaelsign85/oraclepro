@@ -497,12 +497,7 @@
             "Volatility 100 Index"
         ],
         "active_symbols": [
-            "Boom 300 Index",
-            "Boom 500 Index",
             "Boom 1000 Index",
-            "Crash 300 Index",
-            "Crash 500 Index",
-            "Crash 1000 Index",
             "Volatility 75 Index",
             "Volatility 100 Index"
         ],
