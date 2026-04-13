@@ -49,57 +49,22 @@ class RiskManager:
         self._daily_pnl: float = 0.0
         self._pnl_date: date = date.today()
 
-        # V8.1: Sempre resetar cache de offset no startup (garante re-detecção limpa)
-        RiskManager._server_offset = None
-        RiskManager._server_offset_ts = 0.0
-
         # ── BB Profit Lock — estado por ticket ──────────────────────
         # Rastreia interação do preço com Bollinger Bands para ativos voláteis
         # {ticket: {"touched": bool, "beyond": bool, "touch_candle_idx": int}}
         self._bb_state: dict[int, dict] = {}
 
-    # ── UTC fix: auto-detecta offset do servidor MT5 ──────────────────────
-    _server_offset: Optional[int] = None
-    _server_offset_ts: float = 0.0
-
-    @classmethod
-    def _detect_server_offset(cls) -> int:
-        """Auto-detecta offset UTC do servidor MT5 via último candle M1.
-        Cache de 30 min para evitar recalcular a cada posição.
-        V8.1: Sintéticos PRIMEIRO (24/7, sempre frescos). Forex pode estar fechado.
-        V8.1: Sanity check — offset >±14h é impossível, ignora dados stale."""
-        import MetaTrader5 as mt5
-        now = _time.time()
-        if cls._server_offset is not None and (now - cls._server_offset_ts) < 1800:
-            return cls._server_offset
-        # V8.1: Sintéticos primeiro (24/7), depois forex
-        for sym in ["Volatility 75 Index", "Boom 500 Index", "Volatility 100 Index",
-                    "Crash 500 Index", "EURUSD", "XAUUSD"]:
-            rates = mt5.copy_rates_from_pos(sym, mt5.TIMEFRAME_M1, 0, 1)
-            if rates is not None and len(rates) > 0:
-                candle_time = int(rates[-1]['time'])
-                raw_diff = candle_time - int(now)
-                # Round para hora mais próxima (offset é sempre inteiro de horas)
-                offset = round(raw_diff / 3600) * 3600
-                # V8.1: Sanity check — nenhum fuso é >±14h. Dados stale dão -23h etc.
-                if abs(offset) > 14 * 3600:
-                    logger.warning("🕐 Offset suspeito %+dh para %s (dados stale?), tentando próximo",
-                                   offset // 3600, sym)
-                    continue
-                cls._server_offset = offset
-                cls._server_offset_ts = now
-                logger.info("🕐 Server UTC offset detectado: %+dh (via %s)", offset // 3600, sym)
-                return offset
-        # Fallback: UTC+0 (Deriv usa UTC+0)
-        cls._server_offset = 0
-        cls._server_offset_ts = now
-        logger.warning("🕐 Não conseguiu detectar offset, assumindo UTC+0")
-        return 0
+    # ── UTC fix: offset por broker/símbolo ────────────────────────────────
+    # Tickmill (forex/metals/crypto) = UTC+3, Deriv (sintéticos) = UTC+0
+    _SYNTH_NAMES = ("Boom", "Crash", "Volatility")
 
     @classmethod
     def _get_position_age_sec(cls, pos) -> float:
-        """Calcula idade da posição em segundos, com offset auto-detectado."""
-        server_offset = cls._detect_server_offset()
+        """Calcula idade da posição em segundos, usando offset correto por símbolo."""
+        if any(sn in pos.symbol for sn in cls._SYNTH_NAMES):
+            server_offset = 0  # Deriv = UTC+0
+        else:
+            server_offset = 3 * 3600  # Tickmill = UTC+3
         open_utc = pos.time - server_offset
         return _time.time() - open_utc
 
