@@ -586,9 +586,8 @@ def _get_adaptive_risk_percent(base_pct: float, regime: str,
 
 def _get_adaptive_cooldown(last_result: str, consecutive_losses: int = 0) -> int:
     """
-    Cooldown adaptativo em segundos.
-    V8.2b: win → 10min (era 3min — re-entrada imediata queimava spread)
-    loss → 10min | 3+ losses → 30min | catastrophic → 60min
+    Cooldown adaptativo em segundos (v5: reduzido para mais oportunidades).
+    win → 3min | loss → 10min | 3+ losses → 30min | catastrophic → 60min
     """
     if last_result == "catastrophic":
         return 60 * 60
@@ -597,7 +596,7 @@ def _get_adaptive_cooldown(last_result: str, consecutive_losses: int = 0) -> int
     if last_result == "loss":
         return 10 * 60
     if last_result == "win":
-        return 10 * 60   # V8.2b: 3→10min (evitar re-entrada que só paga spread)
+        return 3 * 60
     return 5 * 60               # default
 
 
@@ -653,51 +652,6 @@ class _AntiSpikeEngine:
         elif idx == 500:
             return self.strat.risk_pct_500
         return self.strat.risk_pct_1000
-
-    def _get_scalp_target(self, symbol: str) -> float:
-        """Retorna scalp target USD por índice (V8: per-index)."""
-        idx = self._get_index_number(symbol)
-        if idx == 300:
-            return self.strat.scalp_target_usd_300
-        elif idx == 1000:
-            return self.strat.scalp_target_usd_1000
-        return self.strat.scalp_target_usd  # 500 = default
-
-    def _get_scalp_max_loss(self, symbol: str) -> float:
-        """Retorna scalp max loss USD por índice (V8: per-index)."""
-        idx = self._get_index_number(symbol)
-        if idx == 300:
-            return self.strat.scalp_max_loss_usd_300
-        elif idx == 1000:
-            return self.strat.scalp_max_loss_usd_1000
-        return self.strat.scalp_max_loss_usd  # 500 = default
-
-    def _get_spike_catch_target(self, symbol: str) -> float:
-        """Retorna spike catch target USD por índice (V8: per-index)."""
-        idx = self._get_index_number(symbol)
-        if idx == 300:
-            return self.strat.spike_catch_target_usd_300
-        elif idx == 1000:
-            return self.strat.spike_catch_target_usd_1000
-        return self.strat.spike_catch_target_usd  # 500 = default
-
-    def _get_spike_catch_max_loss(self, symbol: str) -> float:
-        """Retorna spike catch max loss USD por índice (V8: per-index)."""
-        idx = self._get_index_number(symbol)
-        if idx == 300:
-            return self.strat.spike_catch_max_loss_usd_300
-        elif idx == 1000:
-            return self.strat.spike_catch_max_loss_usd_1000
-        return self.strat.spike_catch_max_loss_usd  # 500 = default
-
-    def _get_spike_catch_min_risk(self, symbol: str) -> float:
-        """Retorna spike catch min risk por índice (V8: per-index)."""
-        idx = self._get_index_number(symbol)
-        if idx == 300:
-            return self.strat.spike_catch_min_risk_300
-        elif idx == 1000:
-            return self.strat.spike_catch_min_risk_1000
-        return self.strat.spike_catch_min_risk  # 500 = default
 
     def _get_spike_detect_mult(self, symbol: str) -> float:
         """Retorna multiplicador de detecção de spike por índice.
@@ -1058,15 +1012,6 @@ class _DriftRidingEngine:
             return self.strat.spike_detect_mult_500
         return self.strat.spike_detect_mult_1000
 
-    def _get_spike_catch_min_risk(self, symbol: str) -> float:
-        """Retorna spike catch min risk por índice (V8: per-index)."""
-        idx = self._get_index_number(symbol)
-        if idx == 300:
-            return self.strat.spike_catch_min_risk_300
-        elif idx == 1000:
-            return self.strat.spike_catch_min_risk_1000
-        return self.strat.spike_catch_min_risk  # 500 = default
-
     def _detect_recent_spike(self, df: pd.DataFrame, atr: float, stype: str,
                              symbol: str = "") -> Tuple[bool, int]:
         """Detecta spike recente usando detecção melhorada (v4: corpo+wick+range)."""
@@ -1339,10 +1284,9 @@ class _DriftRidingEngine:
                         1000: self.strat.spike_risk_expected_1000}
         spike_risk = _compute_spike_risk(candles_since, expected_map.get(idx_number, 80))
 
-        min_risk = self._get_spike_catch_min_risk(symbol)
-        if spike_risk < min_risk:
+        if spike_risk < self.strat.spike_catch_min_risk:
             return ("NO_TRADE", None,
-                    f"SC_SpikeRisk={spike_risk:.2f}<{min_risk}(baixo)", 0.0)
+                    f"SC_SpikeRisk={spike_risk:.2f}<{self.strat.spike_catch_min_risk}(baixo)", 0.0)
 
         # ── REQUISITO 2: Regime deve ser ativo (não lateral/morto) ──
         regime = _detect_market_regime(
@@ -1618,25 +1562,6 @@ class VolatilityEngine:
             "VOL_MEAN_REVERT": {"wins": 0, "losses": 0, "total_profit": 0.0},
             "VOL_EXPANSION": {"wins": 0, "losses": 0, "total_profit": 0.0},
         }
-        # Symbol atualmente sendo avaliado (setado em evaluate())
-        self._current_symbol: str = ""
-
-    @staticmethod
-    def _is_v100(symbol: str) -> bool:
-        """Retorna True se é Volatility 100 Index."""
-        return "100" in symbol and "volatility" in symbol.lower()
-
-    def _p(self, base_attr: str) -> float:
-        """
-        Retorna parâmetro ajustado para V100 se aplicável, senão V75/default.
-        Busca v100_<base_attr> no strat; se não existir, retorna o base.
-        Ex: _p('tp_sl_atr') → retorna v100_tp_sl_atr se V100, senão tp_sl_atr.
-        """
-        if self._is_v100(self._current_symbol):
-            v100_attr = f"v100_{base_attr}"
-            if hasattr(self.strat, v100_attr):
-                return getattr(self.strat, v100_attr)
-        return getattr(self.strat, base_attr)
 
     def record_strategy_result(self, strategy: str, result: str, profit: float = 0.0) -> None:
         """Registra resultado de trade para A/B test."""
@@ -1858,7 +1783,6 @@ class VolatilityEngine:
         Trend Pullback: Price toca EMA50 durante tendência confirmada.
         BUY: EMA50>EMA200, Price≈EMA50, RSI 45-65, ADX>20
         SELL: EMA50<EMA200, Price≈EMA50, RSI 35-55, ADX>20
-        V8: Parâmetros V100 diferenciados via _p().
         """
         price = ind["price"]
         ema50 = ind["ema50"]
@@ -1867,20 +1791,13 @@ class VolatilityEngine:
         adx = ind["adx"]
         atr = ind["atr"]
 
-        tp_adx_min = self._p("tp_adx_min")
-        tp_ema_touch = self._p("tp_ema_touch_atr_mult")
-        tp_rsi_buy_min = self._p("tp_rsi_buy_min")
-        tp_rsi_buy_max = self._p("tp_rsi_buy_max")
-        tp_rsi_sell_min = self._p("tp_rsi_sell_min")
-        tp_rsi_sell_max = self._p("tp_rsi_sell_max")
+        if atr <= 0 or adx < self.strat.tp_adx_min:
+            return (None, f"TP: ADX={adx:.0f}<{self.strat.tp_adx_min}", 0.0)
 
-        if atr <= 0 or adx < tp_adx_min:
-            return (None, f"TP: ADX={adx:.0f}<{tp_adx_min}", 0.0)
-
-        # Price deve estar perto da EMA50 (dentro de touch×ATR)
+        # Price deve estar perto da EMA50 (dentro de 1×ATR)
         ema_dist = abs(price - ema50) / atr if atr > 0 else 999
-        if ema_dist > tp_ema_touch:
-            return (None, f"TP: dist_EMA50={ema_dist:.1f}ATR>{tp_ema_touch}", 0.0)
+        if ema_dist > self.strat.tp_ema_touch_atr_mult:
+            return (None, f"TP: dist_EMA50={ema_dist:.1f}ATR>{self.strat.tp_ema_touch_atr_mult}", 0.0)
 
         # BUY setup
         if ema50 > ema200:
@@ -1890,9 +1807,9 @@ class VolatilityEngine:
                 pass  # MACD negativo mas melhorando → pode ser pullback válido
             elif ind["macd_hist"] < 0 and price < ema50:
                 return (None, f"TP_BUY: MACD={ind['macd_hist']:.1f}<0 + Price<EMA50 (queda, não pullback)", 0.0)
-            if tp_rsi_buy_min <= rsi <= tp_rsi_buy_max:
+            if self.strat.tp_rsi_buy_min <= rsi <= self.strat.tp_rsi_buy_max:
                 # Price deve estar tocando EMA50 por baixo (pullback de alta)
-                if price >= ema50 - atr * tp_ema_touch:
+                if price >= ema50 - atr * self.strat.tp_ema_touch_atr_mult:
                     conf = 0.0
                     reasons = []
                     # Scoring
@@ -1901,7 +1818,7 @@ class VolatilityEngine:
                     conf += 0.25  # Price touch EMA50
                     reasons.append(f"Touch_EMA50(dist={ema_dist:.1f}ATR)")
                     conf += 0.20  # RSI in zone
-                    reasons.append(f"RSI={rsi:.0f}✓[{tp_rsi_buy_min:.0f}-{tp_rsi_buy_max:.0f}]")
+                    reasons.append(f"RSI={rsi:.0f}✓[{self.strat.tp_rsi_buy_min:.0f}-{self.strat.tp_rsi_buy_max:.0f}]")
                     if adx > self.strat.adx_strong_trend:
                         conf += 0.15
                         reasons.append(f"ADX={adx:.0f}(strong)")
@@ -1912,7 +1829,7 @@ class VolatilityEngine:
                         conf += 0.10
                         reasons.append("MACD+")
                     return ("BUY", f"TREND_PB: {', '.join(reasons)}", conf)
-            return (None, f"TP_BUY: RSI={rsi:.0f}fora[{tp_rsi_buy_min:.0f}-{tp_rsi_buy_max:.0f}]", 0.0)
+            return (None, f"TP_BUY: RSI={rsi:.0f}fora[{self.strat.tp_rsi_buy_min:.0f}-{self.strat.tp_rsi_buy_max:.0f}]", 0.0)
 
         # SELL setup
         if ema50 < ema200:
@@ -1921,8 +1838,8 @@ class VolatilityEngine:
                 pass  # MACD positivo mas caindo → pode ser pullback válido
             elif ind["macd_hist"] > 0 and price > ema50:
                 return (None, f"TP_SELL: MACD={ind['macd_hist']:.1f}>0 + Price>EMA50 (alta, não pullback)", 0.0)
-            if tp_rsi_sell_min <= rsi <= tp_rsi_sell_max:
-                if price <= ema50 + atr * tp_ema_touch:
+            if self.strat.tp_rsi_sell_min <= rsi <= self.strat.tp_rsi_sell_max:
+                if price <= ema50 + atr * self.strat.tp_ema_touch_atr_mult:
                     conf = 0.0
                     reasons = []
                     conf += 0.30
@@ -1930,7 +1847,7 @@ class VolatilityEngine:
                     conf += 0.25
                     reasons.append(f"Touch_EMA50(dist={ema_dist:.1f}ATR)")
                     conf += 0.20
-                    reasons.append(f"RSI={rsi:.0f}✓[{tp_rsi_sell_min:.0f}-{tp_rsi_sell_max:.0f}]")
+                    reasons.append(f"RSI={rsi:.0f}✓[{self.strat.tp_rsi_sell_min:.0f}-{self.strat.tp_rsi_sell_max:.0f}]")
                     if adx > self.strat.adx_strong_trend:
                         conf += 0.15
                         reasons.append(f"ADX={adx:.0f}(strong)")
@@ -1941,7 +1858,7 @@ class VolatilityEngine:
                         conf += 0.10
                         reasons.append("MACD-")
                     return ("SELL", f"TREND_PB: {', '.join(reasons)}", conf)
-            return (None, f"TP_SELL: RSI={rsi:.0f}fora[{tp_rsi_sell_min:.0f}-{tp_rsi_sell_max:.0f}]", 0.0)
+            return (None, f"TP_SELL: RSI={rsi:.0f}fora[{self.strat.tp_rsi_sell_min:.0f}-{self.strat.tp_rsi_sell_max:.0f}]", 0.0)
 
         return (None, f"TP: EMAs cruzadas (EMA50≈EMA200)", 0.0)
 
@@ -2023,12 +1940,8 @@ class VolatilityEngine:
         bb_pos = ind["bb_pos"]
         adx = ind["adx"]
 
-        mr_adx_max = self._p("mr_adx_max")
-        mr_rsi_buy = self._p("mr_rsi_buy")
-        mr_rsi_sell = self._p("mr_rsi_sell")
-
-        if adx > mr_adx_max:
-            return (None, f"MR: ADX={adx:.0f}>{mr_adx_max}(trend forte)", 0.0)
+        if adx > self.strat.mr_adx_max:
+            return (None, f"MR: ADX={adx:.0f}>{self.strat.mr_adx_max}(trend forte)", 0.0)
 
         # V7.3: ATR expandido = crash/spike em andamento, NÃO é reversão
         # Vol 75 perdeu $20 tentando MR durante crash (RSI baixo mas ATR explodindo)
@@ -2047,14 +1960,14 @@ class VolatilityEngine:
         ema_trend_down = ema50 < ema200 and price < ema50
 
         # BUY: RSI oversold + BB lower
-        if rsi < mr_rsi_buy and bb_pos < self.strat.mr_bb_buy:
+        if rsi < self.strat.mr_rsi_buy and bb_pos < self.strat.mr_bb_buy:
             # Bloquear BUY contra downtrend clara
             if ema_trend_down:
                 return (None, f"MR: RSI={rsi:.0f} BB={bb_pos:.2f} BUY bloqueado(EMA50<200,P<EMA50)", 0.0)
             conf = 0.0
             reasons = []
             conf += 0.35
-            reasons.append(f"RSI={rsi:.0f}<{mr_rsi_buy:.0f}")
+            reasons.append(f"RSI={rsi:.0f}<{self.strat.mr_rsi_buy:.0f}")
             conf += 0.30
             reasons.append(f"BB={bb_pos:.2f}<{self.strat.mr_bb_buy}")
             if adx < 15:
@@ -2068,14 +1981,14 @@ class VolatilityEngine:
             return ("BUY", f"MEAN_REV: {', '.join(reasons)}", conf)
 
         # SELL: RSI overbought + BB upper
-        if rsi > mr_rsi_sell and bb_pos > self.strat.mr_bb_sell:
+        if rsi > self.strat.mr_rsi_sell and bb_pos > self.strat.mr_bb_sell:
             # Bloquear SELL contra uptrend clara
             if ema_trend_up:
                 return (None, f"MR: RSI={rsi:.0f} BB={bb_pos:.2f} SELL bloqueado(EMA50>200,P>EMA50)", 0.0)
             conf = 0.0
             reasons = []
             conf += 0.35
-            reasons.append(f"RSI={rsi:.0f}>{mr_rsi_sell:.0f}")
+            reasons.append(f"RSI={rsi:.0f}>{self.strat.mr_rsi_sell:.0f}")
             conf += 0.30
             reasons.append(f"BB={bb_pos:.2f}>{self.strat.mr_bb_sell}")
             if adx < 15:
@@ -2171,11 +2084,10 @@ class VolatilityEngine:
             if direction:
                 results.append(("VOL_TREND_PULLBACK", direction, reason, conf))
 
-            # V8.2: VOL_BREAKOUT desabilitado para V100 (0/3 trades, SL largo, falsos breakouts)
-            if not self._is_v100(self._current_symbol):
-                direction, reason, conf = self._eval_breakout(ind)
-                if direction:
-                    results.append(("VOL_BREAKOUT", direction, reason, conf))
+            # Fallback: Breakout
+            direction, reason, conf = self._eval_breakout(ind)
+            if direction:
+                results.append(("VOL_BREAKOUT", direction, reason, conf))
 
             # Se forte: também tentar Vol Expansion
             if regime == "STRONG_TREND":
@@ -2197,21 +2109,17 @@ class VolatilityEngine:
                 direction, reason, conf = self._eval_vol_expansion(ind)
                 if direction:
                     results.append(("VOL_EXPANSION", direction, reason, conf))
-                # V8.2: VOL_BREAKOUT desabilitado para V100
-                if not self._is_v100(self._current_symbol):
-                    direction, reason, conf = self._eval_breakout(ind)
-                    if direction:
-                        results.append(("VOL_BREAKOUT", direction, reason, conf))
+                direction, reason, conf = self._eval_breakout(ind)
+                if direction:
+                    results.append(("VOL_BREAKOUT", direction, reason, conf))
             else:
                 # Normal trend fallbacks
                 direction, reason, conf = self._eval_trend_pullback(ind)
                 if direction:
                     results.append(("VOL_TREND_PULLBACK", direction, reason, conf))
-                # V8.2: VOL_BREAKOUT desabilitado para V100
-                if not self._is_v100(self._current_symbol):
-                    direction, reason, conf = self._eval_breakout(ind)
-                    if direction:
-                        results.append(("VOL_BREAKOUT", direction, reason, conf))
+                direction, reason, conf = self._eval_breakout(ind)
+                if direction:
+                    results.append(("VOL_BREAKOUT", direction, reason, conf))
 
         if not results:
             # Coleta detalhes de cada estratégia para log
@@ -2268,9 +2176,7 @@ class VolatilityEngine:
         """
         Avalia um símbolo Volatility usando Multi-Strategy Selection (V7).
         Retorna: (strategy_name, direction, reason, confidence)
-        V8: Parâmetros ajustados automaticamente para V100 (mais volátil que V75).
         """
-        self._current_symbol = symbol  # V8: para _p() retornar params corretos
         if len(df) < 210:  # Precisa de 200+ barras para EMA200
             return ("NO_TRADE", None, f"Dados insuficientes ({len(df)}<210 barras)", 0.0)
 
@@ -2317,17 +2223,12 @@ class VolatilityEngine:
         return (strategy, direction, reason, confidence)
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
-                        df: pd.DataFrame = None, strategy: str = "",
-                        symbol: str = "") -> Tuple[float, float]:
-        """SL/TP per-strategy (V7). V8: Ajustes V100 via _p()."""
-        if symbol:
-            self._current_symbol = symbol  # V8: para _p() retornar params corretos
+                        df: pd.DataFrame = None, strategy: str = "") -> Tuple[float, float]:
+        """SL/TP per-strategy (V7)."""
         # SL/TP por estratégia
         if strategy == "VOL_REVERSAL":
-            # V8.1c: Reversal — SL 1.5×ATR (contra-tendência precisa SL apertado)
-            # Era 2.5×ATR: V75 SELL acumulava -$12/-$5.72 antes do SL. Contra-tendência
-            # ou reverte rápido ou está errado — SL largo só amplia o prejuízo.
-            sl_dist = atr * 1.5
+            # V7.15c: Reversal — SL 2.5×ATR, TP = Bollinger Band oposta (alvo natural)
+            sl_dist = atr * 2.5
             # Calcular BB do df para TP dinâmico
             tp_dist = atr * 5.0  # fallback se BB indisponível
             if df is not None and len(df) >= 20:
@@ -2350,17 +2251,17 @@ class VolatilityEngine:
             # Cap: máximo 5×ATR (evita TP irreal em mercado muito expandido)
             tp_dist = min(tp_dist, atr * 5.0)
         elif strategy == "VOL_TREND_PULLBACK":
-            sl_dist = atr * self._p("tp_sl_atr")
-            tp_dist = atr * self._p("tp_tp_atr")
+            sl_dist = atr * self.strat.tp_sl_atr
+            tp_dist = atr * self.strat.tp_tp_atr
         elif strategy == "VOL_BREAKOUT":
-            sl_dist = atr * self._p("bo_sl_atr")
-            tp_dist = atr * self._p("bo_tp_atr")
+            sl_dist = atr * self.strat.bo_sl_atr
+            tp_dist = atr * self.strat.bo_tp_atr
         elif strategy == "VOL_MEAN_REVERT":
             sl_dist = atr * self.strat.mr_sl_atr
             tp_dist = atr * self.strat.mr_tp_atr
         elif strategy == "VOL_EXPANSION":
-            sl_dist = atr * self._p("ve_sl_atr")
-            tp_dist = atr * self._p("ve_tp_atr")
+            sl_dist = atr * self.strat.ve_sl_atr
+            tp_dist = atr * self.strat.ve_tp_atr
         else:
             # Fallback
             sl_dist = atr * self.strat.atr_sl_multiplier
@@ -2412,10 +2313,6 @@ class AutomaticSyntheticsEngine:
         # V7.11: Drift-trap protection — salva preço+EMA50 no momento do loss
         self._loss_ema50: Dict[str, float] = {}             # symbol → EMA50 no momento do último loss
         self._loss_price: Dict[str, float] = {}             # symbol → preço no momento do último loss
-        self._drift_trap_since: Dict[str, datetime] = {}    # V8.1: timestamp de quando DRIFT_TRAP ativou
-        # V8.2: Tracking direcional — bloqueia mesma direção após 2 losses consecutivos
-        self._consec_dir_losses: Dict[str, Dict[str, int]] = {}   # symbol → {"BUY": n, "SELL": n}
-        self._last_dir_loss_time: Dict[str, Dict[str, datetime]] = {}  # symbol → {"BUY": dt, "SELL": dt}
 
     # ── Filtros ──────────────────────────────────────────────────────────────
 
@@ -2523,23 +2420,8 @@ class AutomaticSyntheticsEngine:
         """
         v4: Registra resultado de trade para cooldown adaptativo.
         result: "win" | "loss" | "catastrophic"
-        V8.2: Também atualiza tracking por direção (BUY/SELL separados).
         """
         self._last_trade_result[symbol] = result
-
-        # V8.2: Tracking direcional
-        _last_dir = getattr(self, '_last_opened_dir', {}).get(symbol)
-        if _last_dir:
-            if symbol not in self._consec_dir_losses:
-                self._consec_dir_losses[symbol] = {"BUY": 0, "SELL": 0}
-            if symbol not in self._last_dir_loss_time:
-                self._last_dir_loss_time[symbol] = {}
-            if result in ("loss", "catastrophic"):
-                self._consec_dir_losses[symbol][_last_dir] = self._consec_dir_losses[symbol].get(_last_dir, 0) + 1
-                self._last_dir_loss_time[symbol][_last_dir] = datetime.utcnow()
-            elif result == "win":
-                self._consec_dir_losses[symbol][_last_dir] = 0
-
         if result in ("loss", "catastrophic"):
             self._consecutive_losses[symbol] = self._consecutive_losses.get(symbol, 0) + 1
             # V7.11: Captura EMA50 e preço no momento do loss para drift-trap detection
@@ -2558,7 +2440,6 @@ class AutomaticSyntheticsEngine:
             # V7.11: Reset drift-trap ao ganhar
             self._loss_ema50.pop(symbol, None)
             self._loss_price.pop(symbol, None)
-            self._drift_trap_since.pop(symbol, None)
 
     @staticmethod
     def _calc_loss_per_lot(symbol: str, direction: str, price: float, sl_dist: float) -> float:
@@ -2662,9 +2543,9 @@ class AutomaticSyntheticsEngine:
         price_now = info.ask if info.ask > 0 else info.last
         if category in ("boom", "crash") and sl_dist > 0:
             if strategy == "SPIKE_CATCH":
-                max_loss_usd = self.boom_crash._anti_spike._get_spike_catch_max_loss(symbol)
+                max_loss_usd = self.boom_crash.strat.spike_catch_max_loss_usd
             else:
-                max_loss_usd = self.boom_crash._anti_spike._get_scalp_max_loss(symbol)
+                max_loss_usd = self.boom_crash.strat.scalp_max_loss_usd
             loss_per_lot = self._calc_loss_per_lot(symbol, "BUY", price_now, sl_dist)
             if loss_per_lot > 0:
                 max_lot_for_loss = max_loss_usd / loss_per_lot
@@ -2684,28 +2565,24 @@ class AutomaticSyntheticsEngine:
                             symbol, max_loss_usd, max_lot_for_loss, sl_dist, loss_per_lot)
 
         # Primeiro aplica limites, depois floor para volume_step (garante alinhamento)
-        lot_size_before_min = min(lot_size, hard_max, sym_max)
-        lot_size = max(lot_size_before_min, sym_min)
+        lot_size = min(lot_size, hard_max, sym_max)
+        lot_size = max(lot_size, sym_min)
         # Floor para volume_step (CRÍTICO: broker rejeita se não for múltiplo exato)
         lot_size = math.floor(lot_size / sym_step) * sym_step
         # Fix floating point (ex: 0.7700000000000001 → 0.77)
         decimals = max(0, len(str(sym_step).rstrip('0').split('.')[-1])) if '.' in str(sym_step) else 0
         lot_size = round(lot_size, max(decimals, 2))
 
-        # V8: Guard — se lot calculado < sym_min, verifica se sym_min causa perda excessiva
-        # Corrige bug onde max(lot, sym_min) igualava lot=sym_min e guard nunca disparava
-        if lot_size_before_min < sym_min or lot_size < sym_min:
-            # BOOM/CRASH: Se sym_min causaria perda > 2x max_loss da estratégia, BLOQUEIA
+        # Se lot floor ficou abaixo do mínimo, verifica se max_loss permite
+        if lot_size < sym_min:
+            # BOOM/CRASH: Se sym_min causaria perda > 2x scalp_max_loss, BLOQUEIA
             if category in ("boom", "crash") and sl_dist > 0:
-                if strategy == "SPIKE_CATCH":
-                    strat_max = self.boom_crash._anti_spike._get_spike_catch_max_loss(symbol)
-                else:
-                    strat_max = self.boom_crash._anti_spike._get_scalp_max_loss(symbol)
+                scalp_max = self.boom_crash.strat.scalp_max_loss_usd
                 # V7.6: Usa _calc_loss_per_lot em vez de tick formula
                 loss_at_min = sym_min * self._calc_loss_per_lot(symbol, "BUY", price_now, sl_dist)
-                if loss_at_min > strat_max * 2:
-                    logger.warning("[Synthetics] %s BLOQUEADO: sym_min (%.2f) causaria $%.2f de perda > $%.2f max (strat=%s)",
-                                   symbol, sym_min, loss_at_min, strat_max * 2, strategy)
+                if loss_at_min > scalp_max * 2:
+                    logger.warning("[Synthetics] %s BLOQUEADO: sym_min (%.2f) causaria $%.2f de perda > $%.2f max",
+                                   symbol, sym_min, loss_at_min, scalp_max * 2)
                     return 0.0
             # V7.14: VOLATILITY — Se sym_min com SL causa perda > cap proporcional, BLOQUEIA
             if category == "volatility" and sl_dist > 0:
@@ -2758,36 +2635,10 @@ class AutomaticSyntheticsEngine:
                 if ema20 < ema50 and price < ema20:
                     contra_tfs.append(f"{tf_label}:DOWN(EMA20<50,P<EMA20)")
 
-        # V7.8d: Exige AMBOS TFs contrários para bloquear (revert V7.8c)
-        # Boom/Crash operam contra-tendência — 1 TF contrário é normal.
-        # Só bloqueia se M15 E H1 confirmam tendência oposta.
-        if len(contra_tfs) >= 2:
+        # V7.8c: Bloqueia se QUALQUER TF superior mostra contra-tendência clara
+        # Antes exigia M15 E H1, permitindo entrada contra tendência se apenas 1 confirmava
+        if len(contra_tfs) >= 1:
             return f"HTF_CONTRA_TREND: {', '.join(contra_tfs)}"
-        return None
-
-    # ── V8.2: Vol HTF Trend Filter ───────────────────────────────────────────
-
-    def _check_vol_htf_trend(self, symbol: str, direction: str) -> Optional[str]:
-        """
-        V8.2: Bloqueia Volatility contra tendência H1 clara.
-        SELL bloqueado se H1 é UP (EMA20>EMA50, Price>EMA20).
-        BUY bloqueado se H1 é DOWN (EMA20<EMA50, Price<EMA20).
-        Dados: 07:15-08:01, 5 SELLs consecutivos contra uptrend = -$20.54.
-        """
-        try:
-            df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=50)
-        except Exception:
-            return None
-        if df_h1.empty or len(df_h1) < 25:
-            return None
-        close = df_h1["close"]
-        ema20 = close.ewm(span=20, adjust=False).mean().iloc[-1]
-        ema50 = close.ewm(span=50, adjust=False).mean().iloc[-1]
-        price = close.iloc[-1]
-        if direction == "SELL" and ema20 > ema50 and price > ema20:
-            return f"VOL_HTF_CONTRA: SELL bloqueado — H1 UP (EMA20>{ema50:.2f}, P={price:.2f}>EMA20={ema20:.2f})"
-        if direction == "BUY" and ema20 < ema50 and price < ema20:
-            return f"VOL_HTF_CONTRA: BUY bloqueado — H1 DOWN (EMA20<{ema50:.2f}, P={price:.2f}<EMA20={ema20:.2f})"
         return None
 
     # ── Spike Recovery Analysis ──────────────────────────────────────────────
@@ -2925,7 +2776,6 @@ class AutomaticSyntheticsEngine:
         # ── Multi-Timeframe: M15 + H1 confirmam tendência (Boom/Crash) ──
         # V6: HTF bloqueia TODAS as estratégias (SpikeCatcher contra HTF perdia consistentemente)
         htf_blocked = False
-        htf_block = None
         if category in ("boom", "crash"):
             htf_block = self._check_higher_timeframe_trend(symbol, category)
             if htf_block:
@@ -2955,46 +2805,12 @@ class AutomaticSyntheticsEngine:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason=htf_block)
 
-        # V8.2: HTF filter para Volatility — bloqueia contra-tendência H1 clara
-        # 07:15-08:01: 5 SELLs contra uptrend forte = -$20.54 em 45min
-        # VOL_REVERSAL SELL é particularmente perigoso contra tendência H1 UP
-        if category == "volatility" and direction:
-            vol_htf_block = self._check_vol_htf_trend(symbol, direction)
-            if vol_htf_block:
-                logger.info("[Synth:%s] %s", symbol, vol_htf_block)
-                return SyntheticDecision(allowed=False, symbol=symbol, category=category,
-                                        selectedStrategy=strategy, confidenceScore=confidence,
-                                        blockReason=vol_htf_block)
-
         if strategy == "NO_TRADE" or not direction:
             return SyntheticDecision(
                 allowed=False, symbol=symbol, category=category,
                 selectedStrategy=strategy, confidenceScore=confidence,
                 blockReason=reason
             )
-
-        # ── V8.2: Bloqueio direcional — 2+ losses consecutivos na mesma direção ──
-        # Evita re-entrada insistente. 5 SELLs consecutivos contra uptrend custaram -$20.54.
-        # Após 2 losses na mesma direção, bloqueia essa direção por 60 min.
-        dir_losses = self._consec_dir_losses.get(symbol, {}).get(direction, 0)
-        if dir_losses >= 2:
-            dir_loss_time = self._last_dir_loss_time.get(symbol, {}).get(direction)
-            if dir_loss_time:
-                dir_elapsed = (datetime.utcnow() - dir_loss_time).total_seconds()
-                if dir_elapsed < 3600:  # 60 min
-                    remaining = (3600 - dir_elapsed) / 60
-                    logger.info(
-                        "[Synthetics] %s DIR_BLOCK: %d %s losses consecutivos, pausa %.0fmin restantes",
-                        symbol, dir_losses, direction, remaining
-                    )
-                    return SyntheticDecision(
-                        allowed=False, symbol=symbol, category=category,
-                        selectedStrategy=strategy, confidenceScore=confidence,
-                        blockReason=f"DIR_BLOCK: {dir_losses} {direction} losses consecutivos, pausa {remaining:.0f}min"
-                    )
-                else:
-                    # Timeout expirou: resetar contador dessa direção
-                    self._consec_dir_losses[symbol][direction] = 0
 
         # ── V7.15d: Hard cap em losses consecutivos por símbolo ──────────
         # Crash 1000 abriu 6 SPIKE_CATCH seguidos, todos loss ($-5.65 total).
@@ -3019,7 +2835,6 @@ class AutomaticSyntheticsEngine:
                     self._consecutive_losses[symbol] = 0
                     self._loss_ema50.pop(symbol, None)
                     self._loss_price.pop(symbol, None)
-                    self._drift_trap_since.pop(symbol, None)
                     consec_losses = 0
 
         # ── V7.11: Drift-Trap Protection ──────────────────────────────
@@ -3028,66 +2843,43 @@ class AutomaticSyntheticsEngine:
         # Boom 300: 4 BUY SpikeCatcher consecutivos perderam $6.52 porque o drift
         # DOWN continuava e o spike UP nunca veio — cooldown expirava, sinais
         # permaneciam iguais, e o bot re-entrava no mesmo cenário falho.
-        # V8.1: Timeout de 20 minutos — Boom/Crash drift é unidirecional por design,
-        # preço pode nunca cruzar EMA50. Após 20 min, condições de mercado mudaram
-        # o suficiente para permitir nova tentativa.
         if consec_losses >= 2 and symbol in self._loss_ema50:
-            # V8.1: Verificar timeout do DRIFT_TRAP (20 minutos máximo)
-            trap_start = self._drift_trap_since.get(symbol)
-            if trap_start:
-                trap_elapsed = (datetime.utcnow() - trap_start).total_seconds()
-                if trap_elapsed >= 1200:  # 20 minutos
-                    logger.info(
-                        "[Synthetics] %s DRIFT_TRAP TIMEOUT: %.0fs >= 1200s. Resetando trap, re-entrada permitida.",
-                        symbol, trap_elapsed
-                    )
-                    self._loss_ema50.pop(symbol, None)
-                    self._loss_price.pop(symbol, None)
-                    self._drift_trap_since.pop(symbol, None)
-                    # NÃO reseta consecutive_losses — LOSS_CAP ainda protege
-                    # Pula o bloco de drift-trap abaixo (já liberou)
-                    consec_losses = 0  # Permite passar pelo check abaixo
+            loss_ema50 = self._loss_ema50[symbol]
+            loss_price = self._loss_price.get(symbol, 0.0)
+            current_price = df["close"].iloc[-1]
+            current_ema50 = df["close"].ewm(span=50, adjust=False).mean().iloc[-1]
 
-            loss_ema50 = self._loss_ema50.get(symbol)
-            if loss_ema50 is not None:
-                loss_price = self._loss_price.get(symbol, 0.0)
-                current_price = df["close"].iloc[-1]
-                current_ema50 = df["close"].ewm(span=50, adjust=False).mean().iloc[-1]
+            # Checar se o preço CRUZOU a EMA50 (mudou de lado)
+            # No loss: preço estava de um lado. Agora precisa estar do outro.
+            loss_side = "above" if loss_price > loss_ema50 else "below"
+            current_side = "above" if current_price > current_ema50 else "below"
 
-                # Checar se o preço CRUZOU a EMA50 (mudou de lado)
-                loss_side = "above" if loss_price > loss_ema50 else "below"
-                current_side = "above" if current_price > current_ema50 else "below"
+            if loss_side == current_side:
+                # Preço AINDA do mesmo lado da EMA50 → drift intacto → bloquear
+                pct_move = abs(current_price - loss_price) / loss_price * 100 if loss_price > 0 else 0
+                logger.info(
+                    "[Synthetics] %s DRIFT_TRAP: %d losses, preço %s EMA50 (loss_side=%s, move=%.1f%%). Bloqueado.",
+                    symbol, consec_losses, current_side, loss_side, pct_move
+                )
+                return SyntheticDecision(
+                    allowed=False, symbol=symbol, category=category,
+                    selectedStrategy=strategy, confidenceScore=confidence,
+                    blockReason=f"DRIFT_TRAP: {consec_losses} losses, preço ainda {current_side} EMA50 (drift intacto, aguardar reversão)"
+                )
+            else:
+                logger.info(
+                    "[Synthetics] %s DRIFT_TRAP: preço cruzou EMA50 (%s→%s). Drift resolvido, re-entrada permitida.",
+                    symbol, loss_side, current_side
+                )
+                # Reset drift-trap pois cenário mudou
+                self._loss_ema50.pop(symbol, None)
+                self._loss_price.pop(symbol, None)
 
-                if loss_side == current_side:
-                    # Preço AINDA do mesmo lado da EMA50 → drift intacto → bloquear
-                    # V8.1: Registrar quando o trap começou (se ainda não registrou)
-                    if symbol not in self._drift_trap_since:
-                        self._drift_trap_since[symbol] = datetime.utcnow()
-                    pct_move = abs(current_price - loss_price) / loss_price * 100 if loss_price > 0 else 0
-                    logger.info(
-                        "[Synthetics] %s DRIFT_TRAP: %d losses, preço %s EMA50 (loss_side=%s, move=%.1f%%). Bloqueado.",
-                        symbol, consec_losses, current_side, loss_side, pct_move
-                    )
-                    return SyntheticDecision(
-                        allowed=False, symbol=symbol, category=category,
-                        selectedStrategy=strategy, confidenceScore=confidence,
-                        blockReason=f"DRIFT_TRAP: {consec_losses} losses, preço ainda {current_side} EMA50 (drift intacto, aguardar reversão)"
-                    )
-                else:
-                    logger.info(
-                        "[Synthetics] %s DRIFT_TRAP: preço cruzou EMA50 (%s→%s). Drift resolvido, re-entrada permitida.",
-                        symbol, loss_side, current_side
-                    )
-                    # Reset drift-trap pois cenário mudou
-                    self._loss_ema50.pop(symbol, None)
-                    self._loss_price.pop(symbol, None)
-                    self._drift_trap_since.pop(symbol, None)
-
-        # ── V7.9b: M1 RSI Safety Check — só para DRIFT_RIDING ──────────
-        # Anti-Spike entra no drift ativo (RSI extremo = drift forte = bom).
-        # Drift-Riding opera com momentum menor → M1 RSI extremo pode indicar exaustão.
-        # SpikeCatch tem lógica própria — não filtrar aqui.
-        if category in ("boom", "crash") and strategy == "DRIFT_RIDING":
+        # ── V7.9: M1 RSI Safety Check (anti-spike micro) ──────────────
+        # M5 RSI suaviza demais — M1 mostra exaustão do drift ANTES do spike.
+        # Boom SELL: drift DOWN → M1 RSI baixo = exaustão → spike UP iminente → NÃO entrar
+        # Crash BUY: drift UP → M1 RSI alto = exaustão → spike DOWN iminente → NÃO entrar
+        if category in ("boom", "crash") and strategy != "SPIKE_CATCH":
             try:
                 df_m1 = self.dc.fetch_ohlcv(symbol, "M1", bars=30)
                 if not df_m1.empty and len(df_m1) >= 14:
@@ -3143,7 +2935,7 @@ class AutomaticSyntheticsEngine:
             sl, tp = self.boom_crash.calculate_sl_tp(direction, price, atr, df, symbol)
             sl_dist = self.boom_crash.sl_dist_for_lot(atr)
         else:
-            sl, tp = self.volatility.calculate_sl_tp(direction, price, atr, df, strategy=strategy, symbol=symbol)
+            sl, tp = self.volatility.calculate_sl_tp(direction, price, atr, df, strategy=strategy)
             sl_dist = abs(price - sl)
 
         # v4: Regime + spike risk para lot sizing adaptativo
@@ -3215,12 +3007,6 @@ class AutomaticSyntheticsEngine:
 
         # Registrar trade time
         self._last_trade_time[symbol] = datetime.utcnow()
-
-        # V8.2: Registrar direção aberta para tracking direcional
-        if symbol not in self._consec_dir_losses:
-            self._consec_dir_losses[symbol] = {"BUY": 0, "SELL": 0}
-        self._last_opened_dir = getattr(self, '_last_opened_dir', {})
-        self._last_opened_dir[symbol] = direction
 
         # Regime para log (v4: ADX-based)
         regime = regime_for_lot

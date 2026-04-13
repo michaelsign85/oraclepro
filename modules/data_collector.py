@@ -90,19 +90,8 @@ class DataCollector:
                 account_info.login,
             )
 
-        # ── Subscrever apenas símbolos de módulos ativos no MarketWatch ──
-        all_symbols = []
-        for sym in self._cfg.trading.symbols:
-            strat = self._cfg.get_symbol_strategy(sym)
-            if strat:
-                cat = strat.category.lower()
-                if cat in ("forex", "forex_volatile") and not self._cfg.forex.enabled:
-                    continue
-                if cat == "crypto" and not self._cfg.crypto.enabled:
-                    continue
-                if cat == "metals" and not self._cfg.automatic_gold.enabled:
-                    continue
-            all_symbols.append(sym)
+        # ── Subscrever todos os símbolos no MarketWatch ─────────────
+        all_symbols = list(self._cfg.trading.symbols)
         if hasattr(self._cfg, 'automatic_gold') and self._cfg.automatic_gold.enabled:
             gold_sym = self._cfg.automatic_gold.symbol
             if gold_sym not in all_symbols:
