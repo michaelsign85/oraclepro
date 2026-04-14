@@ -90,8 +90,8 @@
             "atr_sl_multiplier": 2.2,
             "atr_tp_multiplier": 2.2,
             "trend_threshold": 0.12,
-            "breakeven_activation_pct": 0.3,
-            "trailing_activation_pct": 0.5,
+            "breakeven_activation_pct": 0.6,
+            "trailing_activation_pct": 0.8,
             "trailing_step_pct": 0.2
         },
         "XAUEUR": {

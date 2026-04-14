@@ -1020,8 +1020,8 @@ class RiskManager:
                         momentum_against = True
                         exit_reason = f"EMA8>EMA21 + RSI forte ({rsi_now:.0f})"
 
-                # ── Ação: Fecha se lucro >= 0.4× ATR E momentum contra ──
-                min_profit_to_exit = atr * 0.4
+                # ── Ação: Fecha se lucro >= 0.7× ATR E momentum contra ──
+                min_profit_to_exit = atr * 0.7
                 if momentum_against and profit_dist >= min_profit_to_exit:
                     logger.info(
                         "🧠 SPM EXIT %s #%d %s — Fechando com $%.2f lucro | Motivo: %s | "
