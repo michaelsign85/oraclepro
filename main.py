@@ -275,8 +275,11 @@ class TradingEngine:
 
             # ── Proteção contra dados stale ──────────────────────────────
             last_bar = df.index[-1]
-            from datetime import datetime as _dt
-            data_age_min = (_dt.utcnow() - last_bar.to_pydatetime()).total_seconds() / 60
+            from datetime import datetime as _dt, timedelta as _td
+            _SYNTH = ("Boom", "Crash", "Volatility")
+            _off_h = 0 if any(s in symbol for s in _SYNTH) else 3
+            _now_server = _dt.utcnow() + _td(hours=_off_h)
+            data_age_min = (_now_server - last_bar.to_pydatetime()).total_seconds() / 60
             _stale_limits = {"M1": 5, "M5": 15, "M15": 45, "M30": 90, "H1": 180, "H4": 480}
             max_age = _stale_limits.get(self._settings.trading.timeframe, 15)
             if data_age_min > max_age:

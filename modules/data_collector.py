@@ -196,8 +196,11 @@ class DataCollector:
 
         # ── Detecção de dados stale ──────────────────────────────────
         last_bar_time = df.index[-1]
-        now_utc = datetime.utcnow()
-        age_minutes = (now_utc - last_bar_time.to_pydatetime()).total_seconds() / 60
+        # MT5 retorna timestamps em server time: Tickmill=UTC+3, Deriv=UTC+0
+        _SYNTH = ("Boom", "Crash", "Volatility")
+        _offset_h = 0 if any(s in logical for s in _SYNTH) else 3
+        now_server = datetime.utcnow() + timedelta(hours=_offset_h)
+        age_minutes = (now_server - last_bar_time.to_pydatetime()).total_seconds() / 60
         stale_limit = _STALE_LIMITS.get(tf_key, 60)
 
         if age_minutes > stale_limit:
@@ -217,7 +220,7 @@ class DataCollector:
                 df2["time"] = pd.to_datetime(df2["time"], unit="s")
                 df2.set_index("time", inplace=True)
                 df2.rename(columns={"real_volume": "volume"}, inplace=True, errors="ignore")
-                new_age = (now_utc - df2.index[-1].to_pydatetime()).total_seconds() / 60
+                new_age = (now_server - df2.index[-1].to_pydatetime()).total_seconds() / 60
                 if new_age < age_minutes:
                     logger.info("[%s] Dados atualizados após re-subscribe (era %.0fmin, agora %.0fmin)",
                                 logical, age_minutes, new_age)
