@@ -73,7 +73,6 @@ class TradingEngine:
     def _effective_cooldown(self) -> int:
         """Cooldown adaptativo: base do timeframe + penalidade por losses."""
         tf_intervals = {"M1": 120, "M5": 900, "M15": 2700, "M30": 3600, "H1": 7200, "H4": 28800}
-        return tf_intervals.get(self._settings.trading.timeframe, 900)
 
     # ── UTC fix: offset por broker/símbolo ────────────────────────
     _SYNTH_NAMES = ("Boom", "Crash", "Volatility")
@@ -87,6 +86,7 @@ class TradingEngine:
             server_offset = 3 * 3600   # Tickmill = UTC+3
         open_utc = pos.time - server_offset
         return time.time() - open_utc
+        return tf_intervals.get(self._settings.trading.timeframe, 900)
 
     def _get_adaptive_cooldown(self, symbol: str) -> int:
         """Cooldown adaptativo por símbolo: win→base, loss→2×base, 3+losses→4×base."""
