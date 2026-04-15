@@ -1399,14 +1399,21 @@ class TradingEngine:
         # Em vez de dormir o tempo todo, checa trailing/breakeven periodicamente
         # Se tiver posições sintéticas, checa a cada 3s (proteção ativa)
         has_synth = False
+        has_forex = False
         synth_enabled = self._settings.automatic_synthetics.enabled
-        if synth_enabled:
-            import MetaTrader5 as mt5
-            for p in (self.executor.get_open_positions() or []):
-                if any(sn in p.symbol for sn in ("Boom", "Crash", "Volatility")):
-                    has_synth = True
-                    break
-        check_interval = 3 if has_synth else 10
+        open_positions = self.executor.get_open_positions() or []
+        for p in open_positions:
+            if any(sn in p.symbol for sn in ("Boom", "Crash", "Volatility")):
+                has_synth = True
+            else:
+                has_forex = True  # posição forex / metals / crypto aberta
+        # Sintéticos: 3s (spikes imediatos) | Forex scalping: 5s | Sem posições: 10s
+        if has_synth:
+            check_interval = 3
+        elif has_forex:
+            check_interval = 5
+        else:
+            check_interval = 10
         elapsed = 0.0
         last_synth_eval = 0.0  # tempo desde última reavaliação de sintéticos
         synth_eval_interval = 60  # reavaliar Boom/Crash a cada 60s

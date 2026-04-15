@@ -635,11 +635,17 @@ class RiskManager:
 
         for pos in positions:
             try:
-                if not self._is_volatile_asset(pos.symbol):
+                category = self._get_symbol_category(pos.symbol)
+                is_volatile = category in self._VOLATILE_CATEGORIES
+                is_forex = category == "forex"
+
+                # BB Lock aplica-se a metals, crypto E forex
+                if not is_volatile and not is_forex:
                     continue
 
-                # Cooldown: ignorar posições < 10 min
-                if self._get_position_age_sec(pos) < 600:
+                # Cooldown adaptativo: forex scalping usa 60s, metals/crypto usam 600s
+                cooldown_sec = 60 if is_forex else 600
+                if self._get_position_age_sec(pos) < cooldown_sec:
                     continue
 
                 open_tickets.add(pos.ticket)
@@ -668,8 +674,9 @@ class RiskManager:
                 if atr <= 0:
                     continue
 
-                # Exigir lucro mínimo de 0.5×ATR para ativar BB logic
-                if profit_dist < atr * 0.5:
+                # Lucro mínimo: forex scalping=0.3×ATR | metals/crypto=0.5×ATR
+                min_profit_mult = 0.3 if is_forex else 0.5
+                if profit_dist < atr * min_profit_mult:
                     continue
 
                 # ── Calcular Bollinger Bands (20, 2) ─────────────────────
@@ -681,6 +688,13 @@ class RiskManager:
                 current_high = float(high.iloc[-1])
                 current_low = float(low.iloc[-1])
 
+                # Forex: margem de "quase toque" = 12% da largura da BB
+                # Garante fechamento antes do preço tocar exatamente a banda
+                bb_width = bb_upper - bb_lower
+                near_margin = bb_width * 0.12 if is_forex else 0.0
+                # Preço de tick em tempo real (mais rápido que close do candle)
+                current_rt = current  # já é tick.bid ou tick.ask, calculado acima
+
                 # Inicializar estado se necessário
                 if pos.ticket not in self._bb_state:
                     self._bb_state[pos.ticket] = {"touched": False, "beyond": False}
@@ -691,15 +705,17 @@ class RiskManager:
 
                 if is_buy:
                     # BUY → alvo é BB superior
-                    if current_high >= bb_upper:
+                    # Forex: "quase toque" (within near_margin) conta como toque
+                    touch_level_buy = bb_upper - near_margin
+                    if current_high >= touch_level_buy:
                         if not state["touched"]:
                             state["touched"] = True
                             logger.info(
                                 "🎯 BB LOCK BUY #%d %s — Preço tocou BB superior (%.{0}f >= %.{0}f)".format(digits),
-                                pos.ticket, pos.symbol, current_high, bb_upper,
+                                pos.ticket, pos.symbol, current_high, touch_level_buy,
                             )
 
-                        # Passou além da BB? (close acima)
+                        # Passou além da BB real? (close acima)
                         if current_close > bb_upper:
                             state["beyond"] = True
                             logger.info(
@@ -708,28 +724,32 @@ class RiskManager:
                             )
 
                     # Decisão de fechamento
+                    # Forex: usa tick em tempo real; metals/crypto: usa close do candle
+                    retract_ref_buy = current_rt if is_forex else current_close
                     if state["touched"] and not state["beyond"]:
                         # Tocou e NÃO ultrapassou → se retraiu, fechar
-                        if current_close < bb_upper:
+                        if retract_ref_buy < touch_level_buy:
                             should_close = True
-                            bb_reason = f"Tocou BB superior e retraiu (close {current_close:.{digits}f} < BB {bb_upper:.{digits}f})"
+                            bb_reason = f"Tocou BB superior e retraiu (ref {retract_ref_buy:.{digits}f} < BB {touch_level_buy:.{digits}f})"
                     elif state["beyond"]:
                         # Ultrapassou e voltou para dentro da BB → fechar
-                        if current_close <= bb_upper:
+                        if retract_ref_buy <= bb_upper:
                             should_close = True
-                            bb_reason = f"Voltou de além da BB superior (close {current_close:.{digits}f} <= BB {bb_upper:.{digits}f})"
+                            bb_reason = f"Voltou de além da BB superior (ref {retract_ref_buy:.{digits}f} <= BB {bb_upper:.{digits}f})"
 
                 else:
                     # SELL → alvo é BB inferior
-                    if current_low <= bb_lower:
+                    # Forex: "quase toque" (within near_margin) conta como toque
+                    touch_level_sell = bb_lower + near_margin
+                    if current_low <= touch_level_sell:
                         if not state["touched"]:
                             state["touched"] = True
                             logger.info(
                                 "🎯 BB LOCK SELL #%d %s — Preço tocou BB inferior (%.{0}f <= %.{0}f)".format(digits),
-                                pos.ticket, pos.symbol, current_low, bb_lower,
+                                pos.ticket, pos.symbol, current_low, touch_level_sell,
                             )
 
-                        # Passou além da BB? (close abaixo)
+                        # Passou além da BB real? (close abaixo)
                         if current_close < bb_lower:
                             state["beyond"] = True
                             logger.info(
@@ -738,16 +758,18 @@ class RiskManager:
                             )
 
                     # Decisão de fechamento
+                    # Forex: usa tick em tempo real; metals/crypto: usa close do candle
+                    retract_ref_sell = current_rt if is_forex else current_close
                     if state["touched"] and not state["beyond"]:
                         # Tocou e NÃO ultrapassou → se retraiu, fechar
-                        if current_close > bb_lower:
+                        if retract_ref_sell > touch_level_sell:
                             should_close = True
-                            bb_reason = f"Tocou BB inferior e retraiu (close {current_close:.{digits}f} > BB {bb_lower:.{digits}f})"
+                            bb_reason = f"Tocou BB inferior e retraiu (ref {retract_ref_sell:.{digits}f} > BB {touch_level_sell:.{digits}f})"
                     elif state["beyond"]:
                         # Ultrapassou e voltou para dentro da BB → fechar
-                        if current_close >= bb_lower:
+                        if retract_ref_sell >= bb_lower:
                             should_close = True
-                            bb_reason = f"Voltou de além da BB inferior (close {current_close:.{digits}f} >= BB {bb_lower:.{digits}f})"
+                            bb_reason = f"Voltou de além da BB inferior (ref {retract_ref_sell:.{digits}f} >= BB {bb_lower:.{digits}f})"
 
                 if should_close:
                     dollar_profit = getattr(pos, 'profit', 0.0)
