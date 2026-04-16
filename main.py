@@ -998,6 +998,126 @@ class TradingEngine:
 
         return False, ""
 
+    # ── AI Position Re-Analyzer (AIRA) — Helper: Tri-Timeframe Loss Verdict ──
+
+    def _aira_loss_tri_tf_check(self, pos, sym: str) -> tuple[bool, str]:
+        """
+        Verifica M5 + M15 + H1 para uma posição EM LOSS.
+        Vota quantos timeframes estão contra a posição.
+
+        Retorna (should_close, reason)
+        - Metals/Crypto: fecha se 2/3 ou mais contra (mais agressivo)
+        - Forex:         fecha se 3/3 contra (mais conservador)
+        """
+        import MetaTrader5 as mt5_mod
+        import pandas as pd
+
+        is_buy = pos.type == mt5_mod.ORDER_TYPE_BUY
+        pos_dir = "BUY" if is_buy else "SELL"
+        votes_against = 0
+        details = []
+
+        # ── M5: sinal completo do brain (LSTM + Técnica) ─────────────────────
+        try:
+            df = self.collector.fetch_ohlcv(symbol=sym, bars=120)
+            if not df.empty and len(df) >= 60:
+                df_clean    = self.pipeline.clean(df)
+                df_enriched = self.pipeline.add_indicators(df_clean)
+                df_norm     = self.pipeline.normalize(df_enriched, fit=True)
+                features    = [f for f in self._settings.ai.lstm.features
+                               if f in df_norm.columns]
+                X, _ = self.pipeline.create_sequences(
+                    df_norm, features,
+                    seq_length=self._settings.ai.lstm.sequence_length,
+                )
+                if len(X) > 0:
+                    sig = self.brain.generate_signal(
+                        df=df_enriched, X_latest=X[-1:],
+                        headlines=None, symbol=sym,
+                    )
+                    m5_against = (
+                        (is_buy and sig.direction == "SELL")
+                        or (not is_buy and sig.direction == "BUY")
+                    )
+                    if m5_against and sig.confidence >= 0.20:
+                        votes_against += 1
+                        details.append(f"M5={sig.direction}({sig.confidence:.2f})")
+                    else:
+                        details.append(f"M5={sig.direction}(ok)")
+        except Exception:
+            details.append("M5=err")
+
+        # ── M15: tendência EMA8/21 ────────────────────────────────────────────
+        try:
+            rates_m15 = mt5_mod.copy_rates_from_pos(sym, mt5_mod.TIMEFRAME_M15, 0, 60)
+            if rates_m15 is not None and len(rates_m15) >= 30:
+                df_m15    = pd.DataFrame(rates_m15)
+                close_m15 = df_m15["close"]
+                ema8  = close_m15.ewm(span=8,  adjust=False).mean()
+                ema21 = close_m15.ewm(span=21, adjust=False).mean()
+                slope_m15 = ema8.iloc[-1] - ema8.iloc[-3]
+                gap_m15   = abs(ema8.iloc[-1] - ema21.iloc[-1]) / close_m15.iloc[-1]
+                if gap_m15 > 0.00008:  # tendência detectável
+                    m15_down = ema8.iloc[-1] < ema21.iloc[-1] and slope_m15 < 0
+                    m15_up   = ema8.iloc[-1] > ema21.iloc[-1] and slope_m15 > 0
+                    m15_against = (is_buy and m15_down) or (not is_buy and m15_up)
+                    if m15_against:
+                        votes_against += 1
+                        details.append(f"M15={'DOWN' if m15_down else 'UP'}(contra)")
+                    else:
+                        details.append("M15=ok")
+                else:
+                    details.append("M15=neutro")
+        except Exception:
+            details.append("M15=err")
+
+        # ── H1: tendência EMA20/50 ────────────────────────────────────────────
+        try:
+            rates_h1 = mt5_mod.copy_rates_from_pos(sym, mt5_mod.TIMEFRAME_H1, 0, 100)
+            if rates_h1 is not None and len(rates_h1) >= 60:
+                df_h1    = pd.DataFrame(rates_h1)
+                close_h1 = df_h1["close"]
+                ema20 = close_h1.ewm(span=20, adjust=False).mean()
+                ema50 = close_h1.ewm(span=50, adjust=False).mean()
+                slope_h1 = ema20.iloc[-1] - ema20.iloc[-3]
+                gap_h1   = abs(ema20.iloc[-1] - ema50.iloc[-1]) / close_h1.iloc[-1]
+                if gap_h1 > 0.00015:  # tendência detectável
+                    h1_down = ema20.iloc[-1] < ema50.iloc[-1] and slope_h1 < 0
+                    h1_up   = ema20.iloc[-1] > ema50.iloc[-1] and slope_h1 > 0
+                    h1_against = (is_buy and h1_down) or (not is_buy and h1_up)
+                    if h1_against:
+                        votes_against += 1
+                        details.append(f"H1={'DOWN' if h1_down else 'UP'}(contra)")
+                    else:
+                        details.append("H1=ok")
+                else:
+                    details.append("H1=neutro")
+        except Exception:
+            details.append("H1=err")
+
+        # ── Votação: threshold por categoria ─────────────────────────────────
+        # Metals/Crypto: 2/3 basta (movimentos rápidos, losses grandes)
+        # Forex:         3/3 necessários (mais conservador)
+        _volatile_kw = ("XAU", "GOLD", "BTC", "ETH", "LTC", "XRP")
+        is_volatile = any(kw in sym.upper() for kw in _volatile_kw)
+        threshold = 2 if is_volatile else 3
+
+        logger.info(
+            "[AIRA TRI-TF] [%s] %s #%d | LOSS $%.2f | Votos contra: %d/%d "
+            "(threshold=%d) | %s",
+            sym, pos_dir, pos.ticket, pos.profit,
+            votes_against, 3, threshold, ", ".join(details),
+        )
+
+        if votes_against >= threshold:
+            reason = (
+                f"AIRA Tri-TF: {votes_against}/3 TFs contra {pos_dir} "
+                f"[{', '.join(details)}] P&L=${pos.profit:.2f}"
+            )
+            return True, reason
+
+        return False, ""
+
     # ── AI Position Re-Analyzer (AIRA) ──────────────────────────────────────
 
     def _ai_position_reanalyze(self) -> None:
@@ -1016,8 +1136,13 @@ class TradingEngine:
 
         recheck_interval = 60
 
+        # WIN: cooldown 2 candles (10 min no M5) — lógica M5 original
         _tf_sec = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600}
-        min_open_time = _tf_sec.get(self._settings.trading.timeframe, 300) * 2
+        min_open_time_win = _tf_sec.get(self._settings.trading.timeframe, 300) * 2
+
+        # LOSS: cooldown curto adaptativo (2 min no M5) — AIRA Tri-TF
+        _loss_cd_map = {"M1": 60, "M5": 120, "M15": 300, "M30": 600, "H1": 900}
+        min_open_time_loss = _loss_cd_map.get(self._settings.trading.timeframe, 120)
 
         positions = self.executor.get_open_positions()
         if not positions:
@@ -1031,15 +1156,48 @@ class TradingEngine:
             if (now - self._last_aira_check.get(sym, 0)) < recheck_interval:
                 continue
 
-            if self._get_position_age_sec(pos) < min_open_time:
-                continue
-
             if any(s in sym for s in ("Boom", "Crash", "Volatility")):
                 continue
 
             self._last_aira_check[sym] = now
 
             try:
+                pos_age = self._get_position_age_sec(pos)
+                is_buy  = pos.type == mt5.ORDER_TYPE_BUY
+                pos_dir = "BUY" if is_buy else "SELL"
+
+                # ════════════════════════════════════════════════════════════
+                # ── AIRA LOSS: Tri-Timeframe (M5+M15+H1) — ativa em 2 min ─
+                # ════════════════════════════════════════════════════════════
+                if pos.profit < -0.50:
+                    if pos_age < min_open_time_loss:
+                        logger.debug(
+                            "[AIRA TRI-TF] [%s] #%d LOSS $%.2f — cooldown (%.0fs/%ds)",
+                            sym, pos.ticket, pos.profit, pos_age, min_open_time_loss,
+                        )
+                        continue
+
+                    should_close, reason = self._aira_loss_tri_tf_check(pos, sym)
+                    if should_close:
+                        logger.warning(
+                            "[%s] AIRA TRI-TF LOSS CUT [%s #%d] — %s",
+                            sym, pos_dir, pos.ticket, reason,
+                        )
+                        close_res = self.executor.close_position(pos.ticket)
+                        if close_res:
+                            self._last_trade_time[sym] = time.time() + 90
+                            self.orchestrator.on_error(
+                                f"AIRA Tri-TF cortou loss em {sym}",
+                                {"symbol": sym, "ticket": pos.ticket, "reason": reason},
+                            )
+                    continue  # sempre sai — não cai na lógica WIN abaixo
+
+                # ════════════════════════════════════════════════════════════
+                # ── AIRA WIN: Lógica M5 original (inalterada) ────────────
+                # ════════════════════════════════════════════════════════════
+                if pos_age < min_open_time_win:
+                    continue
+
                 df = self.collector.fetch_ohlcv(symbol=sym, bars=500)
                 if df.empty or len(df) < 60:
                     continue
@@ -1066,9 +1224,6 @@ class TradingEngine:
                     symbol=sym,
                 )
 
-                is_buy = pos.type == mt5.ORDER_TYPE_BUY
-                pos_dir = "BUY" if is_buy else "SELL"
-
                 ai_contradicts = (
                     (is_buy and signal.direction == "SELL")
                     or (not is_buy and signal.direction == "BUY")
@@ -1092,19 +1247,10 @@ class TradingEngine:
                             f"(conf={signal.confidence:.2f}), P&L=${pos.profit:.2f}"
                         )
 
-                elif pos.profit < -0.50:
-                    if signal.confidence >= 0.30:
-                        should_close = True
-                        reason = (
-                            f"AIRA Smart Cut: IA={signal.direction} "
-                            f"(conf={signal.confidence:.2f}), P&L=${pos.profit:.2f} "
-                            f"— cortando antes do SL"
-                        )
-
                 if should_close:
                     logger.warning(
-                        "[%s] 🧠 %s [Pos: %s #%d]",
-                        sym, reason, pos_dir, pos.ticket,
+                        "[%s] AIRA WIN PROTECT [%s #%d] — %s",
+                        sym, pos_dir, pos.ticket, reason,
                     )
                     close_res = self.executor.close_position(pos.ticket)
                     if close_res:
