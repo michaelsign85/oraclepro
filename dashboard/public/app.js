@@ -14,9 +14,24 @@ document.addEventListener("DOMContentLoaded", async () => {
     await loadSettings();
     await loadLogs();
     await checkStatus();
+    // Carregar perfil ativo
+    const activeProfile = currentSettings?.trading_profiles?.active_profile || "forex_metal_crypto";
+    document.getElementById("activeProfileName").textContent = activeProfile;
+    updateProfileButtons(activeProfile);
     setInterval(checkStatus, 15000);
     setInterval(loadLogs, 30000);
 });
+
+function updateProfileButtons(profileId) {
+    const btnForex = document.getElementById("btnProfileForex");
+    const btnSynth = document.getElementById("btnProfileSynthetic");
+    if (btnForex && btnSynth) {
+        btnForex.style.borderColor = profileId === "forex_metal_crypto" ? "#3b82f6" : "#1e293b";
+        btnForex.style.color = profileId === "forex_metal_crypto" ? "#3b82f6" : "#94a3b8";
+        btnSynth.style.borderColor = profileId === "synthetic" ? "#8b5cf6" : "#1e293b";
+        btnSynth.style.color = profileId === "synthetic" ? "#8b5cf6" : "#94a3b8";
+    }
+}
 
 // ═══════════════════════════ Navigation ══════════════════════════════════════
 
@@ -931,6 +946,30 @@ function updateBotStatusPanel(status) {
             </div>
         </div>
     `;
+}
+
+async function switchProfile(profileId) {
+    try {
+        const resp = await fetch("/api/switch-profile", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ profile: profileId }),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            document.getElementById("activeProfileName").textContent = profileId;
+            toast("Perfil alterado para: " + profileId, "success");
+            // Atualizar botões visuais
+            document.getElementById("btnProfileForex").style.borderColor = profileId === "forex_metal_crypto" ? "#3b82f6" : "#1e293b";
+            document.getElementById("btnProfileForex").style.color = profileId === "forex_metal_crypto" ? "#3b82f6" : "#94a3b8";
+            document.getElementById("btnProfileSynthetic").style.borderColor = profileId === "synthetic" ? "#8b5cf6" : "#1e293b";
+            document.getElementById("btnProfileSynthetic").style.color = profileId === "synthetic" ? "#8b5cf6" : "#94a3b8";
+        } else {
+            toast(data.error || "Erro ao trocar perfil", "error");
+        }
+    } catch (err) {
+        toast("Erro ao trocar perfil: " + err.message, "error");
+    }
 }
 
 async function startBot(mode) {

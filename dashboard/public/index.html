@@ -2159,6 +2159,21 @@
                                     dashboard.
                                 </p>
                             </div>
+                            <!-- Perfil Selector -->
+                            <div class="form-group">
+                                <label class="form-label">Perfil de Trading</label>
+                                <div style="display:flex;gap:12px;flex-wrap:wrap;" id="profileSelector">
+                                    <button class="btn btn-outline" onclick="switchProfile('forex_metal_crypto')" id="btnProfileForex" style="border-color: var(--accent); color: var(--accent);">
+                                        💱 Forex/Metals/Crypto
+                                    </button>
+                                    <button class="btn btn-outline" onclick="switchProfile('synthetic')" id="btnProfileSynthetic" style="border-color: #8b5cf6;">
+                                        📊 Sintéticos
+                                    </button>
+                                </div>
+                                <div id="currentProfileBadge" style="margin-top:8px;">
+                                    <span class="badge badge-primary">Perfil: <span id="activeProfileName">carregando...</span></span>
+                                </div>
+                            </div>
                             <div style="display:flex;gap:12px;flex-wrap:wrap;">
                                 <button class="btn btn-success" onclick="startBot('trade')" id="btnStartTrade">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
