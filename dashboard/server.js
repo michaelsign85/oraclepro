@@ -296,6 +296,55 @@ app.post("/api/bot/stop", (req, res) => {
     res.json({ success: true, message: "Bot encerrado." });
 });
 
+// POST /api/switch-profile — Troca o perfil de trading
+app.post("/api/switch-profile", async (req, res) => {
+    const newProfile = req.body.profile;
+    if (!newProfile) {
+        return res.status(400).json({ error: "Informe o perfil (forex_metal_crypto ou synthetic)." });
+    }
+
+    try {
+        const raw = fs.readFileSync(CONFIG_PATH, "utf-8");
+        const config = JSON.parse(raw);
+
+        // Verificar se perfil existe
+        const profiles = config.trading_profiles?.profiles || {};
+        if (!profiles[newProfile]) {
+            return res.status(400).json({
+                error: `Perfil '${newProfile}' não encontrado.`,
+                available: Object.keys(profiles),
+            });
+        }
+
+        // Parar bot se estiver rodando
+        if (botProcess && !botProcess.killed) {
+            console.log("[SWITCH PROFILE] Encerrando bot para trocar perfil...");
+            botProcess.kill("SIGTERM");
+            botProcess = null;
+            await new Promise(r => setTimeout(r, 2000));
+        }
+
+        // Atualizar perfil ativo
+        config.trading_profiles.active_profile = newProfile;
+        fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 4), "utf-8");
+
+        const profile = profiles[newProfile];
+        console.log(`[SWITCH PROFILE] Perfil alterado para: ${newProfile}`);
+        console.log(`[SWITCH PROFILE] Símbolos: ${profile.symbols.join(", ")}`);
+        console.log(`[SWITCH PROFILE] Sintéticos: ${profile.enable_synthetics ? profile.symbols_synthetics.join(", ") : "desativados"}`);
+
+        res.json({
+            success: true,
+            message: `Perfil alterado para ${newProfile}`,
+            profile: newProfile,
+            symbols: profile.symbols,
+            synthetics_enabled: profile.enable_synthetics,
+        });
+    } catch (err) {
+        res.status(500).json({ error: "Falha ao trocar perfil", detail: err.message });
+    }
+});
+
 // ═══════════════════════════ API: Test Webhook n8n ═══════════════════════
 
 // GET /api/positions — Consulta posições abertas e info da conta MT5
