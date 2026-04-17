@@ -697,281 +697,136 @@ class _AntiSpikeEngine:
 
     def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
         """
-        Avalia usando Anti-Spike Trend Continuation.
-
-        RSI zones são TYPE-SPECIFIC porque:
-        - Boom drifta DOWN → RSI naturalmente BAIXO → zona segura SELL = 15-55
-        - Crash drifta UP → RSI naturalmente ALTO → zona segura BUY = 45-85
-
-        EMA distance: Boom/Crash driftam LONGE da EMA200 → limite 15 ATR (não 2.5).
+        V8: MA14 / Bollinger Band Crossover Strategy (Normal Trade Mode)
+        - Boom: Drift DOWN. Signal SELL quando MA(14) cruza abaixo da linha central BB(20).
+        - Crash: Drift UP. Signal BUY quando MA(14) cruza acima da linha central BB(20).
+        Não caça spikes; opera a pura tendência limpa usando a média 14 confirmando
+        o rompimento do eixo da Banda de Bollinger de 20 períodos.
         """
         stype = _classify_synthetic(symbol)
         if stype not in ("boom", "crash"):
             return ("NO_TRADE", None, f"Não é Boom/Crash: {symbol}", 0.0)
 
-        if len(df) < 210:
-            return ("NO_TRADE", None, f"Dados insuficientes ({len(df)}<210 barras)", 0.0)
+        if len(df) < 30:
+            return ("NO_TRADE", None, f"Dados insuficientes ({len(df)}<30 barras)", 0.0)
 
         close = df["close"]
-
-        # ── Indicadores ──
-        ema50 = close.ewm(span=self.strat.ema_fast, adjust=False).mean()
-        ema200 = close.ewm(span=self.strat.ema_slow, adjust=False).mean()
-
-        # RSI 14
-        delta = close.diff()
-        gain = delta.where(delta > 0, 0.0).rolling(self.strat.rsi_period).mean()
-        loss = (-delta.where(delta < 0, 0.0)).rolling(self.strat.rsi_period).mean()
-        rs = gain / loss.replace(0, np.nan)
-        rsi_series = 100 - (100 / (1 + rs))
-        rsi = rsi_series.iloc[-1] if not pd.isna(rsi_series.iloc[-1]) else 50.0
-
-        # ATR 14
-        high = df["high"]
-        low = df["low"]
-        tr = pd.concat([
-            high - low,
-            (high - close.shift()).abs(),
-            (low - close.shift()).abs()
-        ], axis=1).max(axis=1)
-        atr = tr.rolling(self.strat.atr_period).mean().iloc[-1]
-        if atr <= 0 or pd.isna(atr):
-            return ("NO_TRADE", None, "ATR inválido", 0.0)
-
-        # ── ATR atividade real (v4: ATR > 0 sozinho é inútil) ──
-        active, atr_ratio = _is_market_active(
-            df, self.strat.atr_period,
-            self.strat.atr_activity_lookback, self.strat.atr_activity_factor
-        )
-        if not active:
-            return ("NO_TRADE", None, f"LOW_ACTIVITY: ATR_ratio={atr_ratio:.2f}<{self.strat.atr_activity_factor}", 0.0)
-
-        # ── Regime de mercado via ADX (v4) ──
-        regime = _detect_market_regime(
-            df, self.strat.adx_period, self.strat.atr_period,
-            self.strat.adx_sideways, self.strat.adx_strong_trend
-        )
-
         price = close.iloc[-1]
-        ema50_val = ema50.iloc[-1]
-        ema200_val = ema200.iloc[-1]
 
-        # ── RSI zones type-specific (V7.4: reduzido para drift FRESCO apenas) ──
-        # Boom drifta DOWN → RSI cai durante drift. Seguro SELL = RSI ALTO (drift fresco pós-spike)
-        # Crash drifta UP → RSI sobe durante drift. Seguro BUY = RSI BAIXO (drift fresco pós-spike)
-        # RSI no meio/extremo do drift = spike iminente, NÃO entrar
-        if stype == "boom":
-            rsi_safe_min, rsi_safe_max = 15.0, 55.0     # V7.8: restaurado V7.3 (drift profundo RSI=15-30 é válido)
-            rsi_danger_low, rsi_danger_high = 8.0, 70.0  # <8 = extremo, >70 = pós-spike UP
-        else:  # crash
-            rsi_safe_min, rsi_safe_max = 45.0, 85.0      # V7.8: restaurado V7.3 (drift maduro RSI=80-85 é normal)
-            rsi_danger_low, rsi_danger_high = 30.0, 92.0  # <30 = pós-spike DOWN, >92 = extremo
+        # ── Moving Average 14 (MA14) ──
+        ma14_series = close.rolling(14).mean()
+        ma14 = ma14_series.iloc[-1]
+        
+        # Para ser robusto no scalp/tick: verificamos o último candle FECHADO vs o anterior
+        # Isso evita "flicker" de sinais durante a vela em andamento
+        ma14_c1 = ma14_series.iloc[-2] # Última vela fechada
+        ma14_c2 = ma14_series.iloc[-3] # Penúltima vela fechada
 
-        # ── Spike distance ──
-        candles_since_spike = self._detect_last_spike(df, atr, stype, symbol)
-        min_candles = self._get_min_candles_after_spike(symbol)
+        # ── Bollinger Bands 20, 2 (SMA 20 é a linha central) ──
+        sma20_series = close.rolling(20).mean()
+        sma20_c1 = sma20_series.iloc[-2]
+        sma20_c2 = sma20_series.iloc[-3]
+        
+        sma20_current = sma20_series.iloc[-1]
 
-        # ── Stochastic Oscillator (5, 3, 3) — timing pós-spike ──
-        # Melhor que RSI para timing em drift: detecta momentum turning points
-        stoch_k, stoch_d = _compute_stochastic(df, 5, 3)
+        # ── Momentum Filter (RSI 14) ──
+        # Evita entrar no final do movimento (ex: comprar quando já está sobrecomprado)
+        delta = close.diff()
+        gain = delta.where(delta > 0, 0.0).rolling(14).mean()
+        loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
+        rs = gain / loss.replace(0, np.nan)
+        rsi = 100 - (100 / (1 + rs))
+        current_rsi = rsi.iloc[-1] if not pd.isna(rsi.iloc[-1]) else 50.0
 
-        # ── Consecutive candles ──
-        consec_count, consec_dir = self._count_consecutive_candles(df)
+        # ── Trend Filter Proxy (EMA 200) ──
+        # Serve como proxy para a 'Tendência em outras temporalidades'
+        ema200 = close.ewm(span=200, adjust=False).mean().iloc[-1]
 
-        # ── Distance from EMA50 ──
-        ema_distance = abs(price - ema50_val) / atr if atr > 0 else 0
-
-        # ═══ FILTROS BLOQUEANTES (qualquer um = NO TRADE) ═══
-        blocks = []
-
-        # FILTRO 1: Spike distance insuficiente
-        if candles_since_spike < min_candles:
-            blocks.append(f"spike_recente({candles_since_spike}<{min_candles}v)")
-
-        # FILTRO 2: RSI em zona de perigo (TYPE-SPECIFIC)
-        if rsi > rsi_danger_high:
-            blocks.append(f"RSI={rsi:.0f}>={rsi_danger_high:.0f}⚠️spike")
-        if rsi < rsi_danger_low:
-            blocks.append(f"RSI={rsi:.0f}<={rsi_danger_low:.0f}⚠️spike")
-
-        # FILTRO 3: Muitas velas consecutivas na direção do DRIFT
-        # Boom drifta DOWN → muitas down = normal | muitas UP = spike provável
-        # Crash drifta UP → muitas up = normal | muitas DOWN = spike provável
-        max_consec = self.strat.max_consecutive_same_dir
-        if stype == "boom" and consec_dir == "up" and consec_count >= max_consec:
-            blocks.append(f"{consec_count}velas_UP⚠️spike_boom")
-        elif stype == "crash" and consec_dir == "down" and consec_count >= max_consec:
-            blocks.append(f"{consec_count}velas_DOWN⚠️spike_crash")
-
-        # FILTRO 4: Preço EXTREMAMENTE longe da EMA50 (>15 ATR = mercado anômalo)
-        if ema_distance > self.strat.max_ema_distance_atr:
-            blocks.append(f"dist_EMA={ema_distance:.1f}ATR⚠️esticado")
-
-        # FILTRO 5 (v4): Exaustão de movimento
-        if _is_move_exhausted(df, atr, self.strat.exhaust_lookback, self.strat.exhaust_atr_mult):
-            blocks.append("movimento_exausto⚠️")
-
-        # FILTRO 6 (v4): Spike risk model
-        idx = self._get_index_number(symbol)
-        expected_map = {300: self.strat.spike_risk_expected_300,
-                        500: self.strat.spike_risk_expected_500,
-                        1000: self.strat.spike_risk_expected_1000}
-        spike_risk = _compute_spike_risk(candles_since_spike, expected_map.get(idx, 80))
-        if spike_risk > self.strat.spike_risk_max:
-            blocks.append(f"SpikeRisk={spike_risk:.2f}>{self.strat.spike_risk_max}⚠️")
-
-        # FILTRO 7 (v4): Bloquear em SIDEWAYS/LOW_ACTIVITY
-        if regime == "LOW_ACTIVITY":
-            blocks.append(f"regime={regime}")
-        elif regime == "SIDEWAYS":
-            blocks.append(f"regime={regime}(ADX baixo)")
-
-        if blocks:
-            reason = "BLOQUEADO: " + ", ".join(blocks)
-            return ("NO_TRADE", None, reason, 0.0)
-
-        # ═══ CONDIÇÕES DE ENTRADA ═══
-        # V7.8c: C1+C2 (EMAs) são OBRIGATÓRIAS — definem a tendência
-        # Sem tendência correta, RSI/Stoch/Mom não importam
-        passes = []
-        fails = []
+        reason = ""
+        direction = ""
 
         if stype == "boom":
             direction = "SELL"
+            # Crossover de baixa: MA14 corta a SMA20 de cima para baixo
+            cross_down = (ma14_c2 >= sma20_c2) and (ma14_c1 < sma20_c1)
+            
+            if cross_down:
+                # 1. Validação de RSI: Já está muito sobrevendido?
+                if current_rsi < 30:
+                    return ("NO_TRADE", None, f"Cross ignorado: Força esgotada (RSI={current_rsi:.1f}<30)", 0.0)
+                
+                # 2. Validação Multi-Timeframe / Macro Trend
+                # Em Boom (SELL), prefere operar abaixo da EMA200 ou com RSI caindo
+                if price > ema200 and current_rsi > 60:
+                    return ("NO_TRADE", None, f"Cross ignorado: Macro Contra (Preço acima EMA200 com RSI alto)", 0.0)
 
-            # C1: EMA50 < EMA200 (tendência de baixa) — OBRIGATÓRIO
-            if ema50_val < ema200_val:
-                passes.append("EMA50<EMA200")
-            else:
-                info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
-                return ("NO_TRADE", None, f"FAIL({stype}→SELL): EMA50>EMA200(tendência_UP⚠️) | {info_str}", 0.0)
-
-            # C2: Preço < EMA50 (abaixo da média rápida) — OBRIGATÓRIO
-            if price < ema50_val:
-                passes.append("Price<EMA50")
-            else:
-                info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
-                return ("NO_TRADE", None, f"FAIL({stype}→SELL): Price>EMA50(acima_da_média⚠️) | {info_str}", 0.0)
-
-            # C3: RSI na zona segura (TYPE-SPECIFIC: 15-55 para Boom)
-            if rsi_safe_min <= rsi <= rsi_safe_max:
-                passes.append(f"RSI={rsi:.0f}✓[{rsi_safe_min:.0f}-{rsi_safe_max:.0f}]")
-            else:
-                fails.append(f"RSI={rsi:.0f}fora[{rsi_safe_min:.0f}-{rsi_safe_max:.0f}]")
-
-            # C4: ATR > 0 (mercado ativo, não lateral)
-            if atr > 0:
-                passes.append("ATR>0")
-
-            # C5: Stochastic confirma momentum SELL (pós-spike, drift retomando)
-            # %K < 80 e %K < %D = momentum caindo = drift DOWN ativo
-            if stoch_k < 80 and stoch_k < stoch_d:
-                passes.append(f"Stoch={stoch_k:.0f}<D={stoch_d:.0f}✓")
-            elif stoch_k < 50:
-                passes.append(f"Stoch={stoch_k:.0f}<50(drift↓)")
-            else:
-                fails.append(f"Stoch={stoch_k:.0f}>D={stoch_d:.0f}(spike_up?)")
+                reason = f"MA_BB_CROSS(SELL): Confirmação de Fluxo | RSI={current_rsi:.1f} | EMA200={ema200:.2f}"
+                return ("MA_BB_TREND", direction, reason, 0.90)
+                
+            return ("NO_TRADE", None, f"Aguardando MA14 cruzar BB(20) p/ baixo (MA14={ma14:.2f}, BB={sma20_current:.2f})", 0.0)
 
         elif stype == "crash":
             direction = "BUY"
+            # Crossover de alta: MA14 corta a SMA20 de baixo para cima
+            cross_up = (ma14_c2 <= sma20_c2) and (ma14_c1 > sma20_c1)
+            
+            if cross_up:
+                # 1. Validação de RSI: Já está muito sobrecomprado?
+                if current_rsi > 70:
+                    return ("NO_TRADE", None, f"Cross ignorado: Mercado já muito esticado (RSI={current_rsi:.1f}>70)", 0.0)
+                
+                # 2. Validação Diferencial (Marco Trend)
+                # O preço idealmente deve apontar para engolir a EMA200 ou estar acima dela
+                if price < ema200 and current_rsi < 40:
+                    return ("NO_TRADE", None, f"Cross ignorado: Preso sob a EMA200 sem força (RSI={current_rsi:.1f})", 0.0)
 
-            # C1: EMA50 > EMA200 (tendência de alta) — OBRIGATÓRIO
-            if ema50_val > ema200_val:
-                passes.append("EMA50>EMA200")
-            else:
-                info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
-                return ("NO_TRADE", None, f"FAIL({stype}→BUY): EMA50<EMA200(tendência_DOWN⚠️) | {info_str}", 0.0)
+                reason = f"MA_BB_CROSS(BUY): Confirmação de Fluxo | RSI={current_rsi:.1f} | EMA200={ema200:.2f}"
+                return ("MA_BB_TREND", direction, reason, 0.90)
 
-            # C2: Preço > EMA50 (acima da média rápida) — OBRIGATÓRIO
-            if price > ema50_val:
-                passes.append("Price>EMA50")
-            else:
-                info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
-                return ("NO_TRADE", None, f"FAIL({stype}→BUY): Price<EMA50(abaixo_da_média⚠️) | {info_str}", 0.0)
+            return ("NO_TRADE", None, f"Aguardando MA14 cruzar BB(20) p/ cima (MA14={ma14:.2f}, BB={sma20_current:.2f})", 0.0)
 
-            # C3: RSI na zona segura (TYPE-SPECIFIC: 45-85 para Crash)
-            if rsi_safe_min <= rsi <= rsi_safe_max:
-                passes.append(f"RSI={rsi:.0f}✓[{rsi_safe_min:.0f}-{rsi_safe_max:.0f}]")
-            else:
-                fails.append(f"RSI={rsi:.0f}fora[{rsi_safe_min:.0f}-{rsi_safe_max:.0f}]")
-
-            # C4: ATR > 0
-            if atr > 0:
-                passes.append("ATR>0")
-
-            # C5: MOMENTUM UP — últimas 3 velas com fechamento subindo
-            if len(df) >= 4:
-                last3 = df["close"].iloc[-3:].values
-                if last3[0] < last3[1] < last3[2]:
-                    passes.append("Mom3v↑")
-                else:
-                    fails.append("Mom3v_sem_subida")
-
-            # C6: Stochastic confirma momentum BUY (pós-spike, drift retomando)
-            # %K > 20 e %K > %D = momentum subindo = drift UP ativo
-            if stoch_k > 20 and stoch_k > stoch_d:
-                passes.append(f"Stoch={stoch_k:.0f}>D={stoch_d:.0f}✓")
-            elif stoch_k > 50:
-                passes.append(f"Stoch={stoch_k:.0f}>50(drift↑)")
-            else:
-                fails.append(f"Stoch={stoch_k:.0f}<D={stoch_d:.0f}(spike_down?)")
-
-        else:
-            return ("NO_TRADE", None, f"Tipo desconhecido: {stype}", 0.0)
-
-        # ── Avaliar resultado ──
-        total_conditions = len(passes) + len(fails)
-        confidence = len(passes) / total_conditions if total_conditions > 0 else 0
-
-        info_str = f"spike_dist={candles_since_spike}v, consec={consec_count}{consec_dir}, ema_dist={ema_distance:.1f}ATR, Stoch={stoch_k:.0f}/{stoch_d:.0f}"
-
-        # V7.7: Confidence-based ao invés de ALL-OR-NOTHING
-        # 60% mínimo (3/5 boom, 4/6 crash) — antes ANY fail = NO_TRADE
-        if confidence < 0.60:
-            reason = f"FAIL({stype}→{direction}): {', '.join(fails)} | OK: {', '.join(passes)} | {info_str}"
-            return ("NO_TRADE", None, reason, confidence)
-
-        if fails:
-            reason = f"ANTI_SPIKE({stype.upper()}→{direction}): {', '.join(passes)} | WARN: {', '.join(fails)} | {info_str}"
-        else:
-            reason = f"ANTI_SPIKE({stype.upper()}→{direction}): {', '.join(passes)} | {info_str}"
-        return ("ANTI_SPIKE_TREND", direction, reason, confidence)
+        return ("NO_TRADE", None, "Indefinido", 0.0)
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
                         df: pd.DataFrame = None, symbol: str = "") -> Tuple[float, float]:
         """
-        Boom/Crash: Hard SL REAL no broker (v4) + TP dinâmico por regime.
-        Hard SL = max(ATR × 3.5, maior_spike_recente × 1.2).
-        Mantém proteção soft via IA (spike recovery) como segunda camada.
+        Boom/Crash TP e SL baseados nas Bandas de Bollinger.
+        - TP: Toca ou quase toca a banda oposta da Bollinger (Superior p/ Buy, Inferior p/ Sell)
+        - SL: Toca na banda contrária (proteção básica)
         """
-        # ── Regime para TP dinâmico ──
-        regime = "NORMAL_TREND"
-        if df is not None and len(df) >= 60:
-            regime = _detect_market_regime(
-                df, self.strat.adx_period, self.strat.atr_period,
-                self.strat.adx_sideways, self.strat.adx_strong_trend
-            )
+        if df is None or len(df) < 20:
+            # Fallback seguro
+            return (price - atr * 3.0, price + atr * 2.0) if direction == "BUY" else (price + atr * 3.0, price - atr * 2.0)
 
-        tp_mult = _get_dynamic_tp_multiplier(regime, self.strat.atr_tp_multiplier)
-        tp_dist = atr * tp_mult
+        close = df["close"]
+        sma20 = close.rolling(20).mean().iloc[-1]
+        std20 = close.rolling(20).std().iloc[-1]
+        
+        bb_upper = sma20 + (2.0 * std20)
+        bb_lower = sma20 - (2.0 * std20)
 
-        # ── Hard SL: max(ATR×3.5, spike_magnitude×1.2) ──
-        sl_atr = atr * self.strat.hard_sl_atr_mult
-
-        sl_spike = 0.0
-        if df is not None:
-            stype = "boom" if direction == "SELL" else "crash"
-            spike_mult = self._get_spike_detect_mult(symbol) if symbol else self.strat.spike_candle_atr_mult
-            spike_mag = _get_max_recent_spike_magnitude(df, atr, stype, lookback=50, mult=spike_mult)
-            if spike_mag > 0:
-                sl_spike = spike_mag * self.strat.hard_sl_spike_mult
-
-        hard_sl_dist = max(sl_atr, sl_spike)
-
-        if direction == "SELL":
-            return (price + hard_sl_dist, price - tp_dist)
-        else:
-            return (price - hard_sl_dist, price + tp_dist)
+        if direction == "BUY": # Crash
+            tp = bb_upper
+            # Se a banda superior estiver muito perto, garantir pelo menos 1.5x ATR de alvo
+            if tp <= price + (atr * 0.5):
+                tp = price + atr * 1.5
+                
+            # SL = Fundo da Bollinger (banda inferior segura)
+            sl = bb_lower
+            if sl >= price: sl = price - atr * 1.0
+            
+            return sl, tp
+        else: # SELL (Boom)
+            tp = bb_lower
+            # Garantir distância se a banda tiver espremida
+            if tp >= price - (atr * 0.5):
+                tp = price - atr * 1.5
+                
+            # SL = Teto da Bollinger (banda superior)
+            sl = bb_upper
+            if sl <= price: sl = price + atr * 1.0
+            
+            return sl, tp
 
     def sl_dist_for_lot(self, atr: float) -> float:
         """Distância de SL para cálculo de lote (usa hard SL mult)."""
@@ -1020,225 +875,11 @@ class _DriftRidingEngine:
         return (candles_since < 999, candles_since)
 
     def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
-        """Avalia usando scoring/confidence (mais permissivo que Anti-Spike)."""
-        stype = _classify_synthetic(symbol)
-        if stype not in ("boom", "crash"):
-            return ("NO_TRADE", None, f"Não é Boom/Crash: {symbol}", 0.0)
-        if len(df) < 60:
-            return ("NO_TRADE", None, "Dados insuficientes para Drift Riding", 0.0)
-
-        ind = _compute_base_indicators(df, self._EMA_SPANS, self._RSI_PERIOD)
-        ema_fast = ind[f"ema{self._EMA_SPANS[0]}"]
-        ema_mid = ind[f"ema{self._EMA_SPANS[1]}"]
-        ema_slow = ind[f"ema{self._EMA_SPANS[2]}"]
-        rsi = ind["rsi"]
-        macd_hist = ind["macd_hist"]
-        macd_prev = ind["macd_hist_prev"]
-        bb_pos = ind["bb_position"]
-        atr = ind["atr"]
-
-        if atr <= 0 or pd.isna(atr):
-            return ("NO_TRADE", None, "ATR inválido", 0.0)
-
-        # Stochastic (5,3,3) — reusa função módulo-level
-        stoch_k, stoch_d = _compute_stochastic(df, 5, 3)
-
-        spike_found, candles_since = self._detect_recent_spike(df, atr, stype, symbol)
-
-        # ── BLOQUEIO por spike recente (mesma regra Anti-Spike: 15-25 por índice) ──
-        idx_number = self._get_index_number(symbol)
-        if idx_number == 300:
-            min_spike_dist = self.strat.min_candles_after_spike_300
-        elif idx_number == 500:
-            min_spike_dist = self.strat.min_candles_after_spike_500
-        else:
-            min_spike_dist = self.strat.min_candles_after_spike_1000
-
-        if spike_found and candles_since < min_spike_dist:
-            return ("NO_TRADE", None,
-                    f"DR_spike_recente({candles_since}<{min_spike_dist}v)", 0.0)
-
-        # ── FILTROS IGUAIS AO ANTI-SPIKE (v4: DriftRiding era permissivo demais) ──
-
-        # RSI danger zones (mesmo limites Anti-Spike)
-        if rsi > self.strat.rsi_danger_high:
-            return ("NO_TRADE", None,
-                    f"DR_RSI={rsi:.0f}>={self.strat.rsi_danger_high:.0f}⚠️spike", 0.0)
-        if rsi < self.strat.rsi_danger_low:
-            return ("NO_TRADE", None,
-                    f"DR_RSI={rsi:.0f}<={self.strat.rsi_danger_low:.0f}⚠️spike", 0.0)
-
-        # Velas consecutivas contra-drift (spike iminente)
-        price = df["close"].iloc[-1]
-        consec_count, consec_dir = 0, ""
-        closes = df["close"].values
-        if len(closes) >= 2:
-            d = "up" if closes[-1] > closes[-2] else "down"
-            count = 1
-            for i in range(len(closes) - 2, 0, -1):
-                dd = "up" if closes[i] > closes[i - 1] else "down"
-                if dd == d:
-                    count += 1
-                else:
-                    break
-            consec_count, consec_dir = count, d
-        max_consec = self.strat.max_consecutive_same_dir
-        if stype == "boom" and consec_dir == "up" and consec_count >= max_consec:
-            return ("NO_TRADE", None,
-                    f"DR_{consec_count}velas_UP⚠️spike_boom", 0.0)
-        if stype == "crash" and consec_dir == "down" and consec_count >= max_consec:
-            return ("NO_TRADE", None,
-                    f"DR_{consec_count}velas_DOWN⚠️spike_crash", 0.0)
-
-        # EMA distance (preço muito longe = anômalo)
-        ema50_val = df["close"].ewm(span=50, adjust=False).mean().iloc[-1]
-        ema_distance = abs(price - ema50_val) / atr if atr > 0 else 0
-        if ema_distance > self.strat.max_ema_distance_atr:
-            return ("NO_TRADE", None,
-                    f"DR_dist_EMA={ema_distance:.1f}ATR⚠️esticado", 0.0)
-
-        # Spike risk model (CRÍTICO: bloqueia quando spike está overdue)
-        expected_map = {300: self.strat.spike_risk_expected_300,
-                        500: self.strat.spike_risk_expected_500,
-                        1000: self.strat.spike_risk_expected_1000}
-        spike_risk = _compute_spike_risk(candles_since, expected_map.get(idx_number, 80))
-        if spike_risk > self.strat.spike_risk_max:
-            return ("NO_TRADE", None,
-                    f"DR_SpikeRisk={spike_risk:.2f}>{self.strat.spike_risk_max}⚠️", 0.0)
-
-        # ── Regime + Exaustão (v4) ──
-        regime = _detect_market_regime(
-            df, self.strat.adx_period, self.strat.atr_period,
-            self.strat.adx_sideways, self.strat.adx_strong_trend
-        )
-        if regime == "LOW_ACTIVITY":
-            return ("NO_TRADE", None, f"DR_regime={regime}", 0.0)
-        if regime == "SIDEWAYS":
-            return ("NO_TRADE", None, f"DR_regime={regime}(ADX baixo)", 0.0)
-
-        if _is_move_exhausted(df, atr, self.strat.exhaust_lookback, self.strat.exhaust_atr_mult):
-            return ("NO_TRADE", None, "DR_movimento_exausto", 0.0)
-
-        # Threshold dinâmico por regime
-        min_conf = _get_dynamic_confidence_threshold("drift_ride", regime, self._MIN_CONFIDENCE)
-
-        confidence = 0.0
-        reasons = []
-
-        if stype == "boom":
-            direction = "SELL"
-            # EMAs descendentes
-            if ema_fast < ema_mid < ema_slow:
-                confidence += 0.25
-                reasons.append("EMAs↓alinhadas")
-            elif ema_fast < ema_mid:
-                confidence += 0.15
-                reasons.append("EMA5<EMA13")
-            # PENALIDADE: EMAs totalmente CONTRA (uptrend = perigoso para SELL Boom)
-            if ema_fast > ema_mid > ema_slow:
-                confidence -= 0.25
-                reasons.append("EMAs↑CONTRA⚠️")
-            # V7.8: RSI zona segura para SELL restaurado V7.3 [15-55]
-            if 15 < rsi < 55:
-                confidence += 0.20
-                reasons.append(f"RSI={rsi:.0f}ok")
-            elif rsi > 65:
-                confidence -= 0.10
-                reasons.append(f"RSI={rsi:.0f}alto⚠️")
-            # Pós-spike (melhor momento)
-            if spike_found and 3 <= candles_since <= 20:
-                confidence += 0.20
-                reasons.append(f"pós-spike({candles_since}v)")
-            elif not spike_found:
-                confidence += 0.10
-                reasons.append("drift-longo")
-            # MACD confirmando
-            if macd_hist < 0 and macd_hist < macd_prev:
-                confidence += 0.15
-                reasons.append("MACD↓")
-            elif macd_hist < 0:
-                confidence += 0.05
-            # BB posição
-            if bb_pos < 0.40:
-                confidence += 0.10
-                reasons.append(f"BB={bb_pos:.2f}")
-            # Red flag
-            if rsi < 8:
-                confidence -= 0.15
-                reasons.append("RSI<8⚠️spike")
-            # Stochastic: %K < %D = momentum caindo = drift DOWN ativo
-            if stoch_k < 80 and stoch_k < stoch_d:
-                confidence += 0.15
-                reasons.append(f"Stoch={stoch_k:.0f}<D={stoch_d:.0f}✓")
-            elif stoch_k > 80:
-                confidence -= 0.10
-                reasons.append(f"Stoch={stoch_k:.0f}>80⚠️")
-
-        elif stype == "crash":
-            direction = "BUY"
-            # EMAs ascendentes
-            if ema_fast > ema_mid > ema_slow:
-                confidence += 0.25
-                reasons.append("EMAs↑alinhadas")
-            elif ema_fast > ema_mid:
-                confidence += 0.15
-                reasons.append("EMA5>EMA13")
-            # PENALIDADE: EMAs totalmente CONTRA (downtrend = perigoso para BUY Crash)
-            if ema_fast < ema_mid < ema_slow:
-                confidence -= 0.25
-                reasons.append("EMAs↓CONTRA⚠️")
-            # V7.8: RSI zona segura para BUY restaurado V7.3 [45-85]
-            if 45 < rsi < 85:
-                confidence += 0.20
-                reasons.append(f"RSI={rsi:.0f}ok")
-            elif rsi < 30:
-                confidence -= 0.10
-                reasons.append(f"RSI={rsi:.0f}baixo⚠️")
-            # Pós-spike
-            if spike_found and 3 <= candles_since <= 20:
-                confidence += 0.20
-                reasons.append(f"pós-spike({candles_since}v)")
-            elif not spike_found:
-                confidence += 0.10
-                reasons.append("drift-longo")
-            # MACD
-            if macd_hist > 0 and macd_hist > macd_prev:
-                confidence += 0.15
-                reasons.append("MACD↑")
-            elif macd_hist > 0:
-                confidence += 0.05
-            # BB
-            if bb_pos > 0.60:
-                confidence += 0.10
-                reasons.append(f"BB={bb_pos:.2f}")
-            # Red flag
-            if rsi > 92:
-                confidence -= 0.15
-                reasons.append("RSI>92⚠️spike")
-            # Stochastic: %K > %D = momentum subindo = drift UP ativo
-            if stoch_k > 20 and stoch_k > stoch_d:
-                confidence += 0.15
-                reasons.append(f"Stoch={stoch_k:.0f}>D={stoch_d:.0f}✓")
-            elif stoch_k < 20:
-                confidence -= 0.10
-                reasons.append(f"Stoch={stoch_k:.0f}<20⚠️")
-            # Momentum extra: últimas 3 velas subindo (Crash BUY precisa confirmação)
-            if len(df) >= 4:
-                last3 = df["close"].iloc[-3:].values
-                if last3[0] < last3[1] < last3[2]:
-                    confidence += 0.10
-                    reasons.append("Mom3v↑")
-        else:
-            return ("NO_TRADE", None, f"Tipo desconhecido: {stype}", 0.0)
-
-        reason_str = ", ".join(reasons) if reasons else "sem sinais"
-        full_reason = f"DRIFT_RIDE({stype.upper()}→{direction}): {reason_str} | Stoch={stoch_k:.0f}/{stoch_d:.0f}"
-
-        if confidence >= min_conf:
-            return ("DRIFT_RIDE", direction, full_reason, confidence)
-
-        return ("NO_TRADE", None,
-                f"DriftConf insuf {stype}({direction}): {confidence:.2f}<{min_conf:.2f} — {reason_str}", confidence)
+        """
+        Original Drift Riding engine desativado. 
+        Agora o sistema Boom/Crash usa exclusivamente a MA(14) vs BB(20).
+        """
+        return ("NO_TRADE", None, "Drift Riding Legacy desativado a pedido do usuário.", 0.0)
 
     def evaluate_spike_catch(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
         """
