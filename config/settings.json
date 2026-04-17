@@ -552,5 +552,48 @@
             "atr_tp_multiplier": 2.5,
             "trailing_aggressive": true
         }
+    },
+    "trading_profiles": {
+        "active_profile": "forex_metal_crypto",
+        "profiles": {
+            "forex_metal_crypto": {
+                "name": "forex_metal_crypto",
+                "description": "Forex, Metais e Crypto - Operação padrão durante a semana",
+                "symbols": ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "BTCUSD", "GBPJPY"],
+                "symbols_synthetics": [],
+                "timeframe": "M5",
+                "max_positions_per_symbol": 2,
+                "max_positions_total": 8,
+                "risk_per_trade_pct": 1.5,
+                "daily_loss_limit_pct": 5.0,
+                "cooldown_minutes": 15,
+                "atr_sl_multiplier": 1.8,
+                "atr_tp_multiplier": 2.5,
+                "min_confidence": 0.35,
+                "lot_size": 0.1,
+                "enable_synthetics": false,
+                "synthetic_risk_per_trade_pct": 0.5,
+                "synthetic_max_positions": 3
+            },
+            "synthetic": {
+                "name": "synthetic",
+                "description": "Sintéticos - Para operar quando mercado forex fecha (finais de semana)",
+                "symbols": [],
+                "symbols_synthetics": ["Boom 1000 Index", "Crash 500 Index", "Volatility 75 Index"],
+                "timeframe": "M5",
+                "max_positions_per_symbol": 1,
+                "max_positions_total": 3,
+                "risk_per_trade_pct": 0.5,
+                "daily_loss_limit_pct": 3.0,
+                "cooldown_minutes": 10,
+                "atr_sl_multiplier": 1.5,
+                "atr_tp_multiplier": 2.5,
+                "min_confidence": 0.35,
+                "lot_size": 0.2,
+                "enable_synthetics": true,
+                "synthetic_risk_per_trade_pct": 0.5,
+                "synthetic_max_positions": 3
+            }
+        }
     }
 }

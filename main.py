@@ -5,6 +5,7 @@ Loop principal de trading automatizado.
 
 from __future__ import annotations
 
+import argparse
 import logging
 import signal
 import sys
@@ -108,8 +109,11 @@ class TradingEngine:
         logger.info("=" * 60)
         logger.info("  ORACLE PRO — Sistema de Trading Automatizado")
         logger.info("  Símbolos: %s | Timeframe: %s",
-                     ", ".join(self._settings.trading.symbols),
+                     ", ".join(self._settings.get_active_symbols()),
                      self._settings.trading.timeframe)
+        active_profile = self._settings.get_active_profile()
+        if active_profile:
+            logger.info("  Perfil: %s", active_profile.name)
         if self._settings.automatic_synthetics.enabled:
             logger.info("  Sintéticos ATIVADOS: %s",
                          ", ".join(self._settings.automatic_synthetics.active_symbols))
@@ -166,7 +170,7 @@ class TradingEngine:
                     continue
 
                 # ── 3. Iterar sobre cada símbolo ─────────────────────────────
-                for symbol in self._settings.trading.symbols:
+                for symbol in self._settings.get_active_symbols():
                     self._process_symbol(symbol, cycle)
 
                 # ── 3b. Processar sintéticos (se ativado) ────────────────────
@@ -1925,16 +1929,48 @@ def train_synthetics_model(settings: Settings) -> None:
 # ═══════════════════════════ Entry Point ═════════════════════════════════════
 
 def main() -> None:
-    settings = load_settings()
+    parser = argparse.ArgumentParser(description="Oracle Pro Trading Bot")
+    parser.add_argument("--profile", type=str, default=None,
+                      help="Perfil de trading: forex_metal_crypto, synthetic")
+    parser.add_argument("--train", action="store_true",
+                      help="Modo treinamento LSTM")
+    parser.add_argument("--train-synthetics", action="store_true",
+                      help="Modo treinamento sintéticos")
+    args = parser.parse_args()
+
+    base_settings = load_settings()
+
+    if args.profile:
+        profile = base_settings.trading_profiles.profiles.get(args.profile)
+        if not profile:
+            print(f"Perfil '{args.profile}' não encontrado!")
+            print(f"Perfis disponíveis: {list(base_settings.trading_profiles.profiles.keys())}")
+            sys.exit(1)
+
+        base_settings.trading.symbols = profile.symbols
+        base_settings.trading.timeframe = profile.timeframe
+        base_settings.trading.max_positions_per_symbol = profile.max_positions_per_symbol
+        base_settings.trading.max_positions_total = profile.max_positions_total
+        base_settings.risk.max_risk_per_trade_pct = profile.risk_per_trade_pct
+        base_settings.risk.max_daily_loss_pct = profile.daily_loss_limit_pct
+        base_settings.ai.signal_thresholds.min_confidence = profile.min_confidence
+        base_settings.automatic_synthetics.enabled = profile.enable_synthetics
+
+        print(f"Perfil ATIVADO: {profile.name} - {profile.description}")
+        print(f"Símbolos: {profile.symbols + profile.symbols_synthetics}")
+    else:
+        active_profile = base_settings.trading_profiles.get_active()
+        if active_profile:
+            print(f"Perfil ativo: {active_profile.name}")
+
+    settings = base_settings
     setup_logging(settings)
 
-    # Flag: --train para modo de treino
-    if "--train" in sys.argv:
+    if args.train:
         train_model(settings)
         return
 
-    # Flag: --train-synthetics para treino de sintéticos
-    if "--train-synthetics" in sys.argv:
+    if args.train_synthetics:
         train_synthetics_model(settings)
         return
 

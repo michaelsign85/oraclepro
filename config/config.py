@@ -436,6 +436,39 @@ class AutomaticSyntheticsConfig:
 
 
 @dataclass(frozen=True)
+class TradingProfileConfig:
+    """Configuração de perfil de trading (Forex/Metals/Crypto vs Sintéticos)."""
+    name: str
+    description: str
+    symbols: List[str] = field(default_factory=list)
+    symbols_synthetics: List[str] = field(default_factory=list)
+    timeframe: str = "M5"
+    max_positions_per_symbol: int = 2
+    max_positions_total: int = 8
+    risk_per_trade_pct: float = 1.5
+    daily_loss_limit_pct: float = 5.0
+    cooldown_minutes: int = 15
+    atr_sl_multiplier: float = 1.8
+    atr_tp_multiplier: float = 2.5
+    min_confidence: float = 0.35
+    lot_size: float = 0.1
+    enable_synthetics: bool = False
+    synthetic_risk_per_trade_pct: float = 0.5
+    synthetic_max_positions: int = 3
+
+
+@dataclass(frozen=True)
+class TradingProfilesConfig:
+    """Gerenciamento de múltiplos perfis de trading."""
+    active_profile: str = "forex_metal_crypto"
+    profiles: Dict[str, TradingProfileConfig] = field(default_factory=dict)
+
+    def get_active(self) -> Optional[TradingProfileConfig]:
+        """Retorna o perfil ativo."""
+        return self.profiles.get(self.active_profile)
+
+
+@dataclass(frozen=True)
 class Settings:
     mt5: MT5Config
     trading: TradingConfig
@@ -448,10 +481,38 @@ class Settings:
     symbol_strategies: Dict[str, SymbolStrategyConfig] = field(default_factory=dict)
     broker_profiles: BrokerProfilesConfig = field(default_factory=BrokerProfilesConfig)
     automatic_synthetics: AutomaticSyntheticsConfig = field(default_factory=AutomaticSyntheticsConfig)
+    trading_profiles: TradingProfilesConfig = field(default_factory=TradingProfilesConfig)
 
     def get_symbol_strategy(self, symbol: str) -> Optional[SymbolStrategyConfig]:
         """Retorna a estratégia configurada para o símbolo, ou None se não definida."""
         return self.symbol_strategies.get(symbol.upper())
+
+    def get_active_profile(self) -> Optional[TradingProfileConfig]:
+        """Retorna o perfil de trading ativo."""
+        return self.trading_profiles.get_active()
+
+    def get_active_symbols(self) -> List[str]:
+        """Retorna símbolos ativos baseados no perfil."""
+        profile = self.get_active_profile()
+        if not profile:
+            return self.trading.symbols
+        if profile.enable_synthetics:
+            return self.trading.symbols + profile.symbols_synthetics
+        return profile.symbols
+
+    def get_risk_per_trade_pct(self) -> float:
+        """Retorna risco por trade baseado no perfil ativo."""
+        profile = self.get_active_profile()
+        if profile:
+            return profile.risk_per_trade_pct
+        return self.risk.max_risk_per_trade_pct
+
+    def get_max_positions_total(self) -> int:
+        """Retorna max posições total baseado no perfil ativo."""
+        profile = self.get_active_profile()
+        if profile:
+            return profile.max_positions_total
+        return self.trading.max_positions_total
 
     def resolve_broker_symbol(self, logical_symbol: str) -> str:
         """
@@ -582,6 +643,22 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         volatility_strategy=VolatilityStrategyConfig(**raw_vol_strat) if raw_vol_strat else VolatilityStrategyConfig(),
     )
 
+    # ── Trading Profiles ────────────────────────────────────────────────────
+    raw_tp = raw.get("trading_profiles", {})
+    profiles_dict: Dict[str, TradingProfileConfig] = {}
+    for name, cfg in raw_tp.get("profiles", {}).items():
+        try:
+            valid_tp_fields = TradingProfileConfig.__dataclass_fields__.keys()
+            filtered_tp = {k: v for k, v in cfg.items() if k in valid_tp_fields}
+            filtered_tp["name"] = name
+            profiles_dict[name] = TradingProfileConfig(**filtered_tp)
+        except Exception as e:
+            print(f"Erro ao carregar perfil '{name}': {e}")
+    trading_profiles = TradingProfilesConfig(
+        active_profile=raw_tp.get("active_profile", "forex_metal_crypto"),
+        profiles=profiles_dict,
+    )
+
     return Settings(
         mt5=MT5Config(**mt5_raw, symbol_map=symbol_map),
         trading=TradingConfig(**raw["trading"]),
@@ -611,4 +688,5 @@ def load_settings(path: Path | str = _DEFAULT_CONFIG) -> Settings:
         symbol_strategies=symbol_strategies,
         broker_profiles=broker_profiles,
         automatic_synthetics=automatic_synthetics,
+        trading_profiles=trading_profiles,
     )
