@@ -353,6 +353,10 @@ class RiskManager:
         for pos in positions:
             activation_mult, _, _ = self._get_symbol_trail_params(pos.symbol)
 
+            # V8.2b: Pular sintéticos — têm monitor dedicado
+            if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")):
+                continue
+
             info = mt5.symbol_info(pos.symbol)
             tick = mt5.symbol_info_tick(pos.symbol)
             if tick is None or info is None:
@@ -453,6 +457,11 @@ class RiskManager:
         for pos in positions:
             # Per-symbol overrides (ou global)
             _, activation_mult_sym, trail_atr_mult_sym = self._get_symbol_trail_params(pos.symbol)
+
+            # V8.2b: Pular sintéticos — têm monitor dedicado
+            if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")):
+                continue
+
             activation_mult = (
                 adapted_params.get("trailing_activation", activation_mult_sym)
                 if adapted_params else activation_mult_sym
@@ -822,6 +831,15 @@ class RiskManager:
             try:
                 # Pular posições já fechadas pelo BB Profit Lock
                 if pos.ticket in bb_closed:
+                    continue
+
+                # V8.2b: Pular posições sintéticas (Boom/Crash/Volatility)
+                # Sintéticos têm monitor dedicado em _monitor_synthetic_positions()
+                # SPM M1 EMA8/EMA21 é muito sensível para V100 — fechava trades
+                # com $2 lucro em momentum "contra" que era só um pullback normal,
+                # enquanto o mercado subia mais 17 pontos ($17 perdidos).
+                synth_names = ("Boom", "Crash", "Volatility")
+                if any(sn in pos.symbol for sn in synth_names):
                     continue
 
                 info = mt5.symbol_info(pos.symbol)
