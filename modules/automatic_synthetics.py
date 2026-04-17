@@ -2401,13 +2401,13 @@ class AutomaticSyntheticsEngine:
                 blockReason=f"Confidence muito baixa ({ai_confidence:.2f})"
             )
 
-        # Buscar dados — Todos usam M5 (filtro mais limpo)
+        # Buscar dados com timeframes separados
         if category in ("boom", "crash"):
-            tf = "M5"   # Anti-spike usa M5 para reduzir ruído
-            bars = 250  # ~20h de dados em M5, precisa 210+ para EMA200
+            tf = "M15"  # Configurado para M15 conforme prints do usuário
+            bars = 250  # Dados suficientes para EMA200 em M15
         else:
-            tf = self.synth_cfg.timeframe  # M5 padrão
-            bars = 300  # V7: precisa 210+ para EMA200 + indicadores
+            tf = self.synth_cfg.timeframe  # M5 padrão do Dashboard (para Volatility)
+            bars = 300
 
         df = self.dc.fetch_ohlcv(symbol, tf, bars=bars)
         if df.empty or len(df) < 60:
