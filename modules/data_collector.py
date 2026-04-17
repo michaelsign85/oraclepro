@@ -91,7 +91,7 @@ class DataCollector:
             )
 
         # ── Subscrever todos os símbolos no MarketWatch ─────────────
-        all_symbols = list(self._cfg.trading.symbols)
+        all_symbols = list(self._cfg.get_active_symbols())
         if hasattr(self._cfg, 'automatic_gold') and self._cfg.automatic_gold.enabled:
             gold_sym = self._cfg.automatic_gold.symbol
             if gold_sym not in all_symbols:
