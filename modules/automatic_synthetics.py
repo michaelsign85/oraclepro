@@ -2063,6 +2063,8 @@ class AutomaticSyntheticsEngine:
         result: "win" | "loss" | "catastrophic"
         """
         self._last_trade_result[symbol] = result
+        # V8.3: Reseta o tempo do último trade no momento do FECHAMENTO (cooldown conta a partir de agora)
+        self._last_trade_time[symbol] = datetime.utcnow()
         if result in ("loss", "catastrophic"):
             self._consecutive_losses[symbol] = self._consecutive_losses.get(symbol, 0) + 1
             # V7.11: Captura EMA50 e preço no momento do loss para drift-trap detection
