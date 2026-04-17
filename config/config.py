@@ -496,8 +496,6 @@ class Settings:
         profile = self.get_active_profile()
         if not profile:
             return self.trading.symbols
-        if profile.enable_synthetics:
-            return profile.symbols_synthetics
         return profile.symbols
 
     def get_risk_per_trade_pct(self) -> float:
