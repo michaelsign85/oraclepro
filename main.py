@@ -1434,6 +1434,15 @@ class TradingEngine:
                     _acct_info = mt5.account_info()
                     vol_max_loss = max(15.0, _acct_info.balance * 0.003) if _acct_info else 20.0  # V7.14: 0.3% bal, min $15
 
+                    # ── V8.5 PEAK-USD TRACKING ───────────────────────────────────────────────
+                    # Rastreia pico de lucro em $ por ticket (separado do peak em pts)
+                    # Protege trades que chegaram a $0.70+ de lucro e reverteram para 0 ou loss
+                    _peak_usd_key = f"_synth_peak_usd_{pos.ticket}"
+                    _prev_peak_usd = getattr(self, _peak_usd_key, 0.0)
+                    if vol_profit_usd > _prev_peak_usd:
+                        setattr(self, _peak_usd_key, vol_profit_usd)
+                    _peak_usd = getattr(self, _peak_usd_key, 0.0)
+
                     # Regra 0: MAX LOSS — backup do SL server-side (só corta se SL falhar)
                     if vol_profit_usd <= -vol_max_loss:
                         logger.warning(
@@ -1464,7 +1473,7 @@ class TradingEngine:
                     # Evita que losses de $4-5 virem $20-25 quando mercado tem momentum forte contra
                     _early_loss_usd = -(entry_atr * pos.volume * 1.5)
                     _early_loss_usd = max(_early_loss_usd, -6.0)  # Mínimo -$6 para não cortar cedo demais
-                    if vol_profit_usd < _early_loss_usd and age_seconds >= 120:
+                    if vol_profit_usd < _early_loss_usd and age_seconds >= 90:  # V8.5: 120→90s
                         _rates_chk = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 4)
                         if _rates_chk is not None and len(_rates_chk) >= 3:
                             _adv = sum(1 for r in _rates_chk[-3:]
@@ -1481,6 +1490,23 @@ class TradingEngine:
                                 self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
                                 self._cleanup_peak(peak_key, pos.symbol)
                                 continue
+
+                    # ── V8.5 PEAK-USD BREAKEVEN ──────────────────────────────────────────────
+                    # Se o trade chegou a $0.70+ de lucro e caiu para $0.10 ou menos → SL para BE
+                    # Protege o "estava ganhando e reverteu" sem cortar "respirações" normais
+                    # Threshold: pico $0.70 + queda para ≤ $0.10 (perdeu 85%+ do ganho)
+                    if _peak_usd >= 0.70 and vol_profit_usd <= 0.10 and age_seconds >= 60:
+                        _be_sl = round(pos.price_open, digits)
+                        _sl_ok = (is_buy and (_be_sl > pos.sl or pos.sl == 0)) or \
+                                 (not is_buy and (_be_sl < pos.sl or pos.sl == 0))
+                        if _sl_ok:
+                            self.executor.modify_position(pos.ticket, sl=_be_sl, tp=pos.tp)
+                            logger.warning(
+                                "[%s] VOL PEAK_BE #%d: Pico=$%.2f, Atual=$%.2f → SL→BE %.5f (%ds). "
+                                "Protegendo reversão.",
+                                pos.symbol, pos.ticket, _peak_usd, vol_profit_usd,
+                                _be_sl, int(age_seconds)
+                            )
 
                     # ── V8.4 SMA20 TOUCH + RETRACE ──────────────────────────────────────────
                     # Lógica dupla por ticket (flag _sma20_past_{ticket}):
@@ -1643,6 +1669,10 @@ class TradingEngine:
         sma20_key = peak_key.replace("_synth_peak_", "_sma20_past_")
         if hasattr(self, sma20_key):
             delattr(self, sma20_key)
+        # Limpar peak USD (V8.5)
+        peak_usd_key = peak_key.replace("_synth_peak_", "_synth_peak_usd_")
+        if hasattr(self, peak_usd_key):
+            delattr(self, peak_usd_key)
         self._last_trade_time[symbol] = time.time()
 
     # ── Aguardar próximo candle ──────────────────────────────────────────────
