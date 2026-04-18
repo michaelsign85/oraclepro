@@ -1434,15 +1434,6 @@ class TradingEngine:
                     _acct_info = mt5.account_info()
                     vol_max_loss = max(15.0, _acct_info.balance * 0.003) if _acct_info else 20.0  # V7.14: 0.3% bal, min $15
 
-                    # ── V8.5 PEAK-USD TRACKING ───────────────────────────────────────────────
-                    # Rastreia pico de lucro em $ por ticket (separado do peak em pts)
-                    # Protege trades que chegaram a $0.70+ de lucro e reverteram para 0 ou loss
-                    _peak_usd_key = f"_synth_peak_usd_{pos.ticket}"
-                    _prev_peak_usd = getattr(self, _peak_usd_key, 0.0)
-                    if vol_profit_usd > _prev_peak_usd:
-                        setattr(self, _peak_usd_key, vol_profit_usd)
-                    _peak_usd = getattr(self, _peak_usd_key, 0.0)
-
                     # Regra 0: MAX LOSS — backup do SL server-side (só corta se SL falhar)
                     if vol_profit_usd <= -vol_max_loss:
                         logger.warning(
@@ -1473,7 +1464,7 @@ class TradingEngine:
                     # Evita que losses de $4-5 virem $20-25 quando mercado tem momentum forte contra
                     _early_loss_usd = -(entry_atr * pos.volume * 1.5)
                     _early_loss_usd = max(_early_loss_usd, -6.0)  # Mínimo -$6 para não cortar cedo demais
-                    if vol_profit_usd < _early_loss_usd and age_seconds >= 90:  # V8.5: 120→90s
+                    if vol_profit_usd < _early_loss_usd and age_seconds >= 120:
                         _rates_chk = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 4)
                         if _rates_chk is not None and len(_rates_chk) >= 3:
                             _adv = sum(1 for r in _rates_chk[-3:]
@@ -1491,98 +1482,31 @@ class TradingEngine:
                                 self._cleanup_peak(peak_key, pos.symbol)
                                 continue
 
-                    # ── V8.5 PEAK-USD BREAKEVEN ──────────────────────────────────────────────
-                    # Se o trade chegou a $0.70+ de lucro e caiu para $0.10 ou menos → SL para BE
-                    # Protege o "estava ganhando e reverteu" sem cortar "respirações" normais
-                    # Threshold: pico $0.70 + queda para ≤ $0.10 (perdeu 85%+ do ganho)
-                    if _peak_usd >= 0.70 and vol_profit_usd <= 0.10 and age_seconds >= 60:
-                        _be_sl = round(pos.price_open, digits)
-                        _sl_ok = (is_buy and (_be_sl > pos.sl or pos.sl == 0)) or \
-                                 (not is_buy and (_be_sl < pos.sl or pos.sl == 0))
-                        if _sl_ok:
-                            self.executor.modify_position(pos.ticket, sl=_be_sl, tp=pos.tp)
-                            logger.warning(
-                                "[%s] VOL PEAK_BE #%d: Pico=$%.2f, Atual=$%.2f → SL→BE %.5f (%ds). "
-                                "Protegendo reversão.",
-                                pos.symbol, pos.ticket, _peak_usd, vol_profit_usd,
-                                _be_sl, int(age_seconds)
-                            )
-
-                    # ── V8.4 SMA20 TOUCH + RETRACE ──────────────────────────────────────────
-                    # Lógica dupla por ticket (flag _sma20_past_{ticket}):
-                    # 1. Preço toca SMA20 pela primeira vez (profit>$1.50) → SL para BE + flag OFF
-                    # 2. Preço passa ALÉM da SMA20 (direção lucrativa) → flag ON
-                    # 3. Flag ON + preço volta à SMA20 (retração confirmada) → fechar com lucro
-                    # Resultado: toca-e-continua → ride $8-13+ | toca-e-retrai → captura $2-4
+                    # ── V8.3 SMA20 PROTECT (substitui BB_CENTRAL_EXIT) ──────────────────────
+                    # Quando preço toca SMA20 com lucro > $1.50: NÃO fechar → mover SL para breakeven
+                    # Antes: fecha a $1.5-2.5. Agora: SL na entrada, trade continua → captura $5-8+
                     if vol_profit_usd > 1.50:
                         _rates20 = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 20)
                         if _rates20 is not None and len(_rates20) == 20:
                             _sma20 = sum(r['close'] for r in _rates20) / 20.0
-                            _sma20_flag = f"_sma20_past_{pos.ticket}"
-                            _past_sma20 = getattr(self, _sma20_flag, False)
-
-                            if not is_buy:
-                                if current_price < _sma20:
-                                    # Preço foi ALÉM da SMA20 na direção lucrativa (SELL→baixo) → flag
-                                    if not _past_sma20:
-                                        setattr(self, _sma20_flag, True)
-                                        logger.info(
-                                            "[%s] VOL SMA20_PAST SELL #%d: Preço %.5f passou além "
-                                            "da SMA20=%.5f ($%.2f). Aguardando retração.",
-                                            pos.symbol, pos.ticket, current_price, _sma20, vol_profit_usd
-                                        )
-                                elif _past_sma20 and current_price >= _sma20:
-                                    # Flag ON + voltou à SMA20 → retração confirmada → fechar
-                                    logger.warning(
-                                        "[%s] VOL SMA20_RETRACE SELL #%d: Retrocedeu para "
-                                        "SMA20=%.5f. Garantindo $%.2f.",
-                                        pos.symbol, pos.ticket, _sma20, vol_profit_usd
+                            if not is_buy and current_price >= _sma20:
+                                _new_sl = round(pos.price_open, digits)
+                                if pos.sl == 0 or _new_sl < pos.sl:
+                                    self.executor.modify_position(pos.ticket, sl=_new_sl, tp=pos.tp)
+                                    logger.info(
+                                        "[%s] VOL SMA20_LOCK SELL #%d: SMA20=%.5f tocada, "
+                                        "SL→BE %.5f (profit=$%.2f). Riding on.",
+                                        pos.symbol, pos.ticket, _sma20, _new_sl, vol_profit_usd
                                     )
-                                    self.executor.close_position(pos.ticket)
-                                    self.auto_synth_engine.record_trade_result(pos.symbol, "win")
-                                    self._cleanup_peak(peak_key, pos.symbol)
-                                    continue
-                                else:
-                                    # Primeira toque da SMA20 (ainda não passou além) → SL para BE
-                                    _new_sl = round(pos.price_open, digits)
-                                    if pos.sl == 0 or _new_sl < pos.sl:
-                                        self.executor.modify_position(pos.ticket, sl=_new_sl, tp=pos.tp)
-                                        logger.info(
-                                            "[%s] VOL SMA20_LOCK SELL #%d: SMA20=%.5f 1ª toque, "
-                                            "SL→BE %.5f ($%.2f). Riding on.",
-                                            pos.symbol, pos.ticket, _sma20, _new_sl, vol_profit_usd
-                                        )
-                            else:  # is_buy
-                                if current_price > _sma20:
-                                    # Preço foi ALÉM da SMA20 na direção lucrativa (BUY→cima) → flag
-                                    if not _past_sma20:
-                                        setattr(self, _sma20_flag, True)
-                                        logger.info(
-                                            "[%s] VOL SMA20_PAST BUY #%d: Preço %.5f passou além "
-                                            "da SMA20=%.5f ($%.2f). Aguardando retração.",
-                                            pos.symbol, pos.ticket, current_price, _sma20, vol_profit_usd
-                                        )
-                                elif _past_sma20 and current_price <= _sma20:
-                                    # Flag ON + voltou à SMA20 → retração confirmada → fechar
-                                    logger.warning(
-                                        "[%s] VOL SMA20_RETRACE BUY #%d: Retrocedeu para "
-                                        "SMA20=%.5f. Garantindo $%.2f.",
-                                        pos.symbol, pos.ticket, _sma20, vol_profit_usd
+                            elif is_buy and current_price <= _sma20:
+                                _new_sl = round(pos.price_open, digits)
+                                if pos.sl == 0 or _new_sl > pos.sl:
+                                    self.executor.modify_position(pos.ticket, sl=_new_sl, tp=pos.tp)
+                                    logger.info(
+                                        "[%s] VOL SMA20_LOCK BUY #%d: SMA20=%.5f tocada, "
+                                        "SL→BE %.5f (profit=$%.2f). Riding on.",
+                                        pos.symbol, pos.ticket, _sma20, _new_sl, vol_profit_usd
                                     )
-                                    self.executor.close_position(pos.ticket)
-                                    self.auto_synth_engine.record_trade_result(pos.symbol, "win")
-                                    self._cleanup_peak(peak_key, pos.symbol)
-                                    continue
-                                else:
-                                    # Primeira toque da SMA20 (ainda não passou além) → SL para BE
-                                    _new_sl = round(pos.price_open, digits)
-                                    if pos.sl == 0 or _new_sl > pos.sl:
-                                        self.executor.modify_position(pos.ticket, sl=_new_sl, tp=pos.tp)
-                                        logger.info(
-                                            "[%s] VOL SMA20_LOCK BUY #%d: SMA20=%.5f 1ª toque, "
-                                            "SL→BE %.5f ($%.2f). Riding on.",
-                                            pos.symbol, pos.ticket, _sma20, _new_sl, vol_profit_usd
-                                        )
 
                     # Faixa 0 (BREAKEVEN): lucro > 0.5×ATR → trava 25%
                     if current_pnl_pts > entry_atr * 0.5:
@@ -1658,21 +1582,13 @@ class TradingEngine:
                     )
 
     def _cleanup_peak(self, peak_key: str, symbol: str) -> None:
-        """Limpa tracking de pico, slope, sma20 e registra trade time."""
+        """Limpa tracking de pico, slope e registra trade time."""
         if hasattr(self, peak_key):
             delattr(self, peak_key)
         # Limpar slope tracking correspondente
         slope_key = peak_key.replace("_synth_peak_", "_synth_slope_")
         if hasattr(self, slope_key):
             delattr(self, slope_key)
-        # Limpar flag SMA20 retrace
-        sma20_key = peak_key.replace("_synth_peak_", "_sma20_past_")
-        if hasattr(self, sma20_key):
-            delattr(self, sma20_key)
-        # Limpar peak USD (V8.5)
-        peak_usd_key = peak_key.replace("_synth_peak_", "_synth_peak_usd_")
-        if hasattr(self, peak_usd_key):
-            delattr(self, peak_usd_key)
         self._last_trade_time[symbol] = time.time()
 
     # ── Aguardar próximo candle ──────────────────────────────────────────────
