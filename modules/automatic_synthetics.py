@@ -737,10 +737,10 @@ class _TrendShiftEngine:
         expected = "DOWN" if ctx.stype == "boom" else "UP"
         contra = "UP" if expected == "DOWN" else "DOWN"
         confidence = 0.0
-        if ctx.regime in ("LOW_ACTIVITY", "SIDEWAYS"):
+        if ctx.regime == "LOW_ACTIVITY":
             return (False, f"regime invalido: {ctx.regime}", 0.0)
-        if ctx.adx < self.strat.adx_sideways:
-            return (False, f"ADX baixo: {ctx.adx:.1f}<{self.strat.adx_sideways:.1f}", 0.0)
+        if ctx.adx < self.strat.trend_shift_adx_min:
+            return (False, f"ADX baixo: {ctx.adx:.1f}<{self.strat.trend_shift_adx_min:.1f}", 0.0)
         if ctx.stype == "boom":
             checks = [
                 (ctx.ema20 < ctx.ema50, "EMA20<EMA50"),
@@ -759,7 +759,7 @@ class _TrendShiftEngine:
         if failed:
             return (False, "TrendShift falhou: " + ", ".join(failed), 0.0)
         reasons = [label for ok, label in checks if ok]
-        confidence += 0.48
+        confidence += 0.36 if ctx.regime == "SIDEWAYS" else 0.48
         if m15_trend == contra:
             return (False, f"M15 claramente contra: {m15_trend}", 0.0)
         if h1_trend == contra:
@@ -773,6 +773,9 @@ class _TrendShiftEngine:
         if ctx.regime == "STRONG_TREND":
             confidence += 0.08
             reasons.append("STRONG_TREND")
+        elif ctx.regime == "SIDEWAYS":
+            confidence -= 0.06
+            reasons.append("SIDEWAYS_REDUCED")
         return (True, "TrendShift OK: " + ", ".join(reasons), confidence)
 
 
@@ -785,18 +788,26 @@ class _PullbackEntryEngine:
             return (False, "dados insuficientes para candle de retomada", 0.0)
         last = df.iloc[-1]
         prev = df.iloc[-2]
-        if ctx.ema20_distance_atr > self.strat.max_entry_ema20_distance_atr:
+        if ctx.ema20_distance_atr > self.strat.continuation_ema20_distance_atr:
             return (False, f"preco distante EMA20: {ctx.ema20_distance_atr:.2f} ATR", 0.0)
         pulled_back = (
             abs(float(prev["close"]) - ctx.ema20) <= ctx.atr * self.strat.pullback_ema20_atr_mult
             or abs(float(last["open"]) - ctx.ema20) <= ctx.atr * self.strat.pullback_ema20_atr_mult
             or float(last["high"]) >= ctx.ema20 >= float(last["low"])
         )
-        if not pulled_back:
-            return (False, f"sem pullback valido ate EMA20 (dist={ctx.ema20_distance_atr:.2f} ATR)", 0.0)
         if ctx.stype == "boom":
             if not (self.strat.boom_rsi_entry_min <= ctx.rsi <= self.strat.boom_rsi_entry_max):
                 return (False, f"RSI fora zona Boom SELL: {ctx.rsi:.1f}", 0.0)
+            if not pulled_back:
+                drift_resume = (
+                    ctx.adx >= self.strat.continuation_adx_min
+                    and ctx.price < ctx.ema20
+                    and (float(last["close"]) < float(last["open"]) or float(last["close"]) < float(prev["close"]))
+                    and (ctx.stoch_k < ctx.stoch_d or ctx.stoch_k < ctx.stoch_k_prev)
+                )
+                if drift_resume:
+                    return (True, f"ContinuationEntry OK: drift_sell_sem_pullback_perfeito, dist={ctx.ema20_distance_atr:.2f}ATR", 0.28)
+                return (False, f"sem pullback/continuacao SELL valido (dist={ctx.ema20_distance_atr:.2f} ATR)", 0.0)
             if not (ctx.stoch_k_prev >= ctx.stoch_d_prev and ctx.stoch_k < ctx.stoch_d):
                 return (False, f"Stochastic nao virou para baixo ({ctx.stoch_k:.1f}/{ctx.stoch_d:.1f})", 0.0)
             if not float(last["close"]) < float(last["open"]):
@@ -806,6 +817,16 @@ class _PullbackEntryEngine:
             return (True, "PullbackEntry OK: pullback_EMA20, RSI_sell_zone, Stoch_down, bearish_resume", 0.36)
         if not (self.strat.crash_rsi_entry_min <= ctx.rsi <= self.strat.crash_rsi_entry_max):
             return (False, f"RSI fora zona Crash BUY: {ctx.rsi:.1f}", 0.0)
+        if not pulled_back:
+            drift_resume = (
+                ctx.adx >= self.strat.continuation_adx_min
+                and ctx.price > ctx.ema20
+                and (float(last["close"]) > float(last["open"]) or float(last["close"]) > float(prev["close"]))
+                and (ctx.stoch_k > ctx.stoch_d or ctx.stoch_k > ctx.stoch_k_prev)
+            )
+            if drift_resume:
+                return (True, f"ContinuationEntry OK: drift_buy_sem_pullback_perfeito, dist={ctx.ema20_distance_atr:.2f}ATR", 0.28)
+            return (False, f"sem pullback/continuacao BUY valido (dist={ctx.ema20_distance_atr:.2f} ATR)", 0.0)
         if not (ctx.stoch_k_prev <= ctx.stoch_d_prev and ctx.stoch_k > ctx.stoch_d):
             return (False, f"Stochastic nao virou para cima ({ctx.stoch_k:.1f}/{ctx.stoch_d:.1f})", 0.0)
         if not float(last["close"]) > float(last["open"]):
@@ -2058,9 +2079,13 @@ class AutomaticSyntheticsEngine:
         # v4: Spread relativo ao ATR (se ATR disponível)
         if atr > 0:
             is_boom_crash = ("Boom" in symbol or "Crash" in symbol)
-            max_ratio = (self.synth_cfg.spread_atr_max_ratio_boom_crash
-                         if is_boom_crash
-                         else self.synth_cfg.spread_atr_max_ratio)
+            is_synthetic_crypto = _classify_synthetic(symbol) == "synthetic_crypto"
+            if is_boom_crash:
+                max_ratio = self.synth_cfg.spread_atr_max_ratio_boom_crash
+            elif is_synthetic_crypto:
+                max_ratio = self.synth_cfg.spread_atr_max_ratio_synthetic_crypto
+            else:
+                max_ratio = self.synth_cfg.spread_atr_max_ratio
             acceptable, ratio = _is_spread_acceptable_atr(
                 spread_value, atr, max_ratio
             )

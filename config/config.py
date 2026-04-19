@@ -270,6 +270,9 @@ class BoomCrashStrategyConfig:
     min_ema20_slope_atr: float = 0.03        # slope EMA20 minimo em ATR
     pullback_ema20_atr_mult: float = 1.25    # pullback deve chegar perto da EMA20
     max_entry_ema20_distance_atr: float = 2.20
+    continuation_ema20_distance_atr: float = 4.50  # permite drift continuation sem pullback perfeito
+    continuation_adx_min: float = 16.0
+    trend_shift_adx_min: float = 14.0
     min_confidence: float = 0.68
     ai_confirm_boost: float = 0.05
     ai_contra_penalty: float = 0.10
@@ -446,6 +449,7 @@ class AutomaticSyntheticsConfig:
     # Spread vs ATR filter (Boom/Crash tem spreads maiores, ratio separado)
     spread_atr_max_ratio: float = 0.15              # Volatility: spread <= 15% ATR
     spread_atr_max_ratio_boom_crash: float = 0.60   # Boom/Crash: spread <= 60% ATR (era 0.35, bloqueava Boom 300 que tem ~0.50 natural)
+    spread_atr_max_ratio_synthetic_crypto: float = 0.50  # BTCUSD sintético: spread natural maior vs ATR M5
     # Equity protection
     equity_drawdown_pause_pct: float = 2.0    # pausa se equity cair >2% em 15min
     equity_drawdown_window_min: int = 15      # janela de tempo em minutos
