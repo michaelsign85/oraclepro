@@ -568,6 +568,8 @@ def _get_adaptive_risk_percent(base_pct: float, regime: str,
         pct *= 0.5               # Metade do risco em lateral
     elif regime == "LOW_ACTIVITY":
         pct *= 0.3               # 30% do risco em mercado morto
+    elif regime == "HIGH_VOLATILITY":
+        pct *= 0.7               # Reduz risco quando o ATR esta muito acima da media
 
     # Spike risk adjustment (ordem: maior primeiro!)
     if spike_risk > 1.3:
@@ -602,577 +604,415 @@ def _get_adaptive_cooldown(last_result: str, consecutive_losses: int = 0) -> int
 
 # ═══════════════════════════ Boom & Crash Strategy ═══════════════════════════
 
-class _AntiSpikeEngine:
-    """
-    Anti-Spike Trend Continuation Strategy para Boom & Crash.
-
-    Conceito:
-    - Boom: spike UP esporádico → tendência segura = SELL (drift desce)
-    - Crash: spike DOWN esporádico → tendência segura = BUY (drift sobe)
-
-    Regras de entrada (ALL must pass):
-    1. TREND: EMA50 vs EMA200 confirma direção
-    2. PRICE: Preço está do lado correto da EMA50
-    3. RSI 14: Zona segura TYPE-SPECIFIC (Boom 15-55 / Crash 45-85)
-    4. SPIKE DISTANCE: Mínimo 15-25 velas desde último spike (por índice)
-    5. ANTI-SPIKE FILTER: RSI extremo, >10 velas CONTRA-drift, preço >15 ATR da EMA
-
-    Saída:
-    - TP: ATR × 2 ou 5 velas de profit
-    - SL: ATR × 1.5
-    - Breakeven após 2 velas em lucro
-    - Max 10 velas forçar saída
-    """
-
-    def __init__(self, settings: Settings) -> None:
-        self.cfg = settings.automatic_synthetics
-        self.strat = self.cfg.boom_crash_strategy
-
-    def _get_index_number(self, symbol: str) -> int:
-        """Extrai o número do índice (300, 500, 1000)."""
-        for n in (300, 500, 1000):
-            if str(n) in symbol:
-                return n
-        return 1000  # fallback
-
-    def _get_min_candles_after_spike(self, symbol: str) -> int:
-        """Retorna min candles pós-spike por tipo de índice."""
-        idx = self._get_index_number(symbol)
-        if idx == 300:
-            return self.strat.min_candles_after_spike_300
-        elif idx == 500:
-            return self.strat.min_candles_after_spike_500
-        return self.strat.min_candles_after_spike_1000
-
-    def _get_risk_pct(self, symbol: str) -> float:
-        """Retorna risk % por tipo de índice."""
-        idx = self._get_index_number(symbol)
-        if idx == 300:
-            return self.strat.risk_pct_300
-        elif idx == 500:
-            return self.strat.risk_pct_500
-        return self.strat.risk_pct_1000
-
-    def _get_spike_detect_mult(self, symbol: str) -> float:
-        """Retorna multiplicador de detecção de spike por índice.
-        300: 1.5 (spikes frequentes, ATR já incorpora)
-        500: 2.0 (spikes médios)
-        1000: 2.5 (spikes grandes e espaçados)
-        """
-        idx = self._get_index_number(symbol)
-        if idx == 300:
-            return self.strat.spike_detect_mult_300
-        elif idx == 500:
-            return self.strat.spike_detect_mult_500
-        return self.strat.spike_detect_mult_1000
-
-    def _detect_last_spike(self, df: pd.DataFrame, atr: float, stype: str,
-                           symbol: str = "") -> int:
-        """
-        Conta velas desde o último spike (v4: detecção por corpo + wick + range).
-        Usa mult por índice para calibrar sensibilidade.
-        Retorna candles_since_spike (999 se nenhum encontrado).
-        """
-        mult = self._get_spike_detect_mult(symbol) if symbol else self.strat.spike_candle_atr_mult
-        return _detect_last_spike_enhanced(df, atr, stype, mult)
-
-    def _count_consecutive_candles(self, df: pd.DataFrame) -> Tuple[int, str]:
-        """
-        Conta velas consecutivas na mesma direção (últimas).
-        Retorna (count, direction: 'up' | 'down').
-        """
-        count = 0
-        last_dir = None
-        for i in range(len(df) - 1, max(len(df) - 20, -1), -1):
-            c = df.iloc[i]
-            d = "up" if c["close"] > c["open"] else "down"
-            if last_dir is None:
-                last_dir = d
-                count = 1
-            elif d == last_dir:
-                count += 1
-            else:
-                break
-        return (count, last_dir or "up")
-
-    def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
-        """
-        V8: MA14 / Bollinger Band Crossover Strategy (Normal Trade Mode)
-        - Boom: Drift DOWN. Signal SELL quando MA(14) cruza abaixo da linha central BB(20).
-        - Crash: Drift UP. Signal BUY quando MA(14) cruza acima da linha central BB(20).
-        Não caça spikes; opera a pura tendência limpa usando a média 14 confirmando
-        o rompimento do eixo da Banda de Bollinger de 20 períodos.
-        """
-        stype = _classify_synthetic(symbol)
-        if stype not in ("boom", "crash"):
-            return ("NO_TRADE", None, f"Não é Boom/Crash: {symbol}", 0.0)
-
-        if len(df) < 30:
-            return ("NO_TRADE", None, f"Dados insuficientes ({len(df)}<30 barras)", 0.0)
-
-        close = df["close"]
-        price = close.iloc[-1]
-
-        # ── Moving Average 14 (MA14) ──
-        ma14_series = close.rolling(14).mean()
-        ma14 = ma14_series.iloc[-1]
-        
-        # Para ser robusto no scalp/tick: verificamos o último candle FECHADO vs o anterior
-        # Isso evita "flicker" de sinais durante a vela em andamento
-        ma14_c1 = ma14_series.iloc[-2] # Última vela fechada
-        ma14_c2 = ma14_series.iloc[-3] # Penúltima vela fechada
-
-        # ── Bollinger Bands 20, 2 (SMA 20 é a linha central) ──
-        sma20_series = close.rolling(20).mean()
-        sma20_c1 = sma20_series.iloc[-2]
-        sma20_c2 = sma20_series.iloc[-3]
-        
-        sma20_current = sma20_series.iloc[-1]
-
-        # ── Momentum Filter (RSI 14) ──
-        # Evita entrar no final do movimento (ex: comprar quando já está sobrecomprado)
-        delta = close.diff()
-        gain = delta.where(delta > 0, 0.0).rolling(14).mean()
-        loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
-        rs = gain / loss.replace(0, np.nan)
-        rsi = 100 - (100 / (1 + rs))
-        current_rsi = rsi.iloc[-1] if not pd.isna(rsi.iloc[-1]) else 50.0
-
-        # ── Trend Filter Proxy (EMA 200) ──
-        # Serve como proxy para a 'Tendência em outras temporalidades'
-        ema200 = close.ewm(span=200, adjust=False).mean().iloc[-1]
-
-        reason = ""
-        direction = ""
-
-        if stype == "boom":
-            direction = "SELL"
-            # Crossover de baixa: MA14 corta a SMA20 de cima para baixo
-            cross_down = (ma14_c2 >= sma20_c2) and (ma14_c1 < sma20_c1)
-            
-            if cross_down:
-                # 1. Validação de RSI: Já está muito sobrevendido?
-                if current_rsi < 30:
-                    return ("NO_TRADE", None, f"Cross ignorado: Força esgotada (RSI={current_rsi:.1f}<30)", 0.0)
-                
-                # 2. Validação Multi-Timeframe / Macro Trend
-                # Em Boom (SELL), prefere operar abaixo da EMA200 ou com RSI caindo
-                if price > ema200 and current_rsi > 60:
-                    return ("NO_TRADE", None, f"Cross ignorado: Macro Contra (Preço acima EMA200 com RSI alto)", 0.0)
-
-                reason = f"MA_BB_CROSS(SELL): Confirmação de Fluxo | RSI={current_rsi:.1f} | EMA200={ema200:.2f}"
-                return ("MA_BB_TREND", direction, reason, 0.90)
-                
-            return ("NO_TRADE", None, f"Aguardando MA14 cruzar BB(20) p/ baixo (MA14={ma14:.2f}, BB={sma20_current:.2f})", 0.0)
-
-        elif stype == "crash":
-            direction = "BUY"
-            # Crossover de alta: MA14 corta a SMA20 de baixo para cima
-            cross_up = (ma14_c2 <= sma20_c2) and (ma14_c1 > sma20_c1)
-            
-            if cross_up:
-                # 1. Validação de RSI: Já está muito sobrecomprado?
-                if current_rsi > 70:
-                    return ("NO_TRADE", None, f"Cross ignorado: Mercado já muito esticado (RSI={current_rsi:.1f}>70)", 0.0)
-                
-                # 2. Validação Diferencial (Marco Trend)
-                # O preço idealmente deve apontar para engolir a EMA200 ou estar acima dela
-                if price < ema200 and current_rsi < 40:
-                    return ("NO_TRADE", None, f"Cross ignorado: Preso sob a EMA200 sem força (RSI={current_rsi:.1f})", 0.0)
-
-                reason = f"MA_BB_CROSS(BUY): Confirmação de Fluxo | RSI={current_rsi:.1f} | EMA200={ema200:.2f}"
-                return ("MA_BB_TREND", direction, reason, 0.90)
-
-            return ("NO_TRADE", None, f"Aguardando MA14 cruzar BB(20) p/ cima (MA14={ma14:.2f}, BB={sma20_current:.2f})", 0.0)
-
-        return ("NO_TRADE", None, "Indefinido", 0.0)
-
-    def calculate_sl_tp(self, direction: str, price: float, atr: float,
-                        df: pd.DataFrame = None, symbol: str = "") -> Tuple[float, float]:
-        """
-        Boom/Crash TP e SL baseados nas Bandas de Bollinger.
-        - TP: Toca ou quase toca a banda oposta da Bollinger (Superior p/ Buy, Inferior p/ Sell)
-        - SL: Toca na banda contrária (proteção básica)
-        """
-        if df is None or len(df) < 20:
-            # Fallback seguro
-            return (price - atr * 3.0, price + atr * 2.0) if direction == "BUY" else (price + atr * 3.0, price - atr * 2.0)
-
-        close = df["close"]
-        sma20 = close.rolling(20).mean().iloc[-1]
-        std20 = close.rolling(20).std().iloc[-1]
-        
-        bb_upper = sma20 + (2.0 * std20)
-        bb_lower = sma20 - (2.0 * std20)
-
-        if direction == "BUY": # Crash
-            tp = bb_upper
-            # Se a banda superior estiver muito perto, garantir pelo menos 1.5x ATR de alvo
-            if tp <= price + (atr * 0.5):
-                tp = price + atr * 1.5
-                
-            # SL = Fundo da Bollinger (banda inferior segura)
-            sl = bb_lower
-            if sl >= price: sl = price - atr * 1.0
-            
-            return sl, tp
-        else: # SELL (Boom)
-            tp = bb_lower
-            # Garantir distância se a banda tiver espremida
-            if tp >= price - (atr * 0.5):
-                tp = price - atr * 1.5
-                
-            # SL = Teto da Bollinger (banda superior)
-            sl = bb_upper
-            if sl <= price: sl = price + atr * 1.0
-            
-            return sl, tp
-
-    def sl_dist_for_lot(self, atr: float) -> float:
-        """Distância de SL para cálculo de lote (usa hard SL mult)."""
-        return atr * self.strat.hard_sl_atr_mult
+@dataclass
+class _BoomCrashContext:
+    stype: str
+    direction: str
+    price: float
+    ema20: float
+    ema50: float
+    ema20_prev: float
+    ema20_slope: float
+    rsi: float
+    atr: float
+    adx: float
+    stoch_k: float
+    stoch_d: float
+    stoch_k_prev: float
+    stoch_d_prev: float
+    regime: str
+    atr_ratio: float
+    ema20_distance_atr: float
+    candles_since_spike: int
+    spike_risk: float
+    recent_spike_magnitude: float
+    consecutive_count: int
+    consecutive_dir: str
 
 
-# ═══════════════════════════ Drift Riding (Fallback) ════════════════════════
+def _last_valid(series: pd.Series, fallback: float) -> float:
+    if series.empty:
+        return fallback
+    value = series.iloc[-1]
+    if pd.isna(value) or not np.isfinite(value):
+        return fallback
+    return float(value)
 
-class _DriftRidingEngine:
-    """
-    Estratégia DRIFT RIDING original (scoring/confidence).
-    Boom = SELL (drift desce) · Crash = BUY (drift sobe).
-    Usa EMAs [5,13,34], RSI, MACD, BB como sistema de pontuação.
-    Funciona como fallback quando Anti-Spike bloqueia.
-    """
 
-    _EMA_SPANS = [5, 13, 34]
-    _RSI_PERIOD = 7
-    _MIN_CONFIDENCE = 0.50
+def _compute_atr_series(df: pd.DataFrame, period: int = 14) -> pd.Series:
+    close = df["close"]
+    tr = pd.concat([
+        df["high"] - df["low"],
+        (df["high"] - close.shift()).abs(),
+        (df["low"] - close.shift()).abs()
+    ], axis=1).max(axis=1)
+    return tr.rolling(period).mean()
 
-    def __init__(self, settings: Settings) -> None:
-        self.cfg = settings.automatic_synthetics
-        self.strat = self.cfg.boom_crash_strategy
 
-    def _get_index_number(self, symbol: str) -> int:
-        """Extrai o número do índice (300, 500, 1000)."""
+def _classify_trend_context(df: Optional[pd.DataFrame], cfg: object) -> str:
+    """Return UP, DOWN or NEUTRAL from EMA20/EMA50, EMA20 slope and price."""
+    if df is None or df.empty or len(df) < max(cfg.ema_slow, cfg.rsi_period) + 5:
+        return "NEUTRAL"
+    close = df["close"]
+    ema20 = close.ewm(span=cfg.ema_fast, adjust=False).mean()
+    ema50 = close.ewm(span=cfg.ema_slow, adjust=False).mean()
+    atr = _last_valid(_compute_atr_series(df, cfg.atr_period), 0.0)
+    price = float(close.iloc[-1])
+    slope = float(ema20.iloc[-1] - ema20.iloc[-4])
+    min_slope = atr * cfg.min_ema20_slope_atr if atr > 0 else 0.0
+    if ema20.iloc[-1] > ema50.iloc[-1] and price > ema20.iloc[-1] and slope > min_slope:
+        return "UP"
+    if ema20.iloc[-1] < ema50.iloc[-1] and price < ema20.iloc[-1] and slope < -min_slope:
+        return "DOWN"
+    return "NEUTRAL"
+
+
+class _MarketRegimeDetector:
+    def __init__(self, strat) -> None:
+        self.strat = strat
+
+    def detect(self, df: pd.DataFrame) -> Tuple[str, float, float]:
+        atr_series = _compute_atr_series(df, self.strat.atr_period)
+        atr = _last_valid(atr_series, 0.0)
+        if atr <= 0:
+            return ("LOW_ACTIVITY", 0.0, 0.0)
+        lookback = min(self.strat.atr_activity_lookback, len(atr_series))
+        atr_ref = atr_series.iloc[-lookback:].mean()
+        atr_ratio = 1.0 if pd.isna(atr_ref) or atr_ref <= 0 else float(atr / atr_ref)
+        if atr_ratio < self.strat.atr_activity_factor:
+            return ("LOW_ACTIVITY", atr, atr_ratio)
+        if atr_ratio > self.strat.atr_high_activity_factor:
+            return ("HIGH_VOLATILITY", atr, atr_ratio)
+        adx = _compute_adx(df, self.strat.adx_period)
+        if adx < self.strat.adx_sideways:
+            return ("SIDEWAYS", atr, atr_ratio)
+        if adx >= self.strat.adx_strong_trend:
+            return ("STRONG_TREND", atr, atr_ratio)
+        return ("NORMAL_TREND", atr, atr_ratio)
+
+
+class _SpikeRiskModel:
+    def __init__(self, strat) -> None:
+        self.strat = strat
+
+    @staticmethod
+    def get_index_number(symbol: str) -> int:
         for n in (300, 500, 1000):
             if str(n) in symbol:
                 return n
         return 1000
 
-    def _get_spike_detect_mult(self, symbol: str) -> float:
-        """Retorna multiplicador de detecção de spike por índice."""
-        idx = self._get_index_number(symbol)
+    def expected_interval(self, symbol: str) -> int:
+        idx = self.get_index_number(symbol)
+        if idx == 300:
+            return self.strat.spike_risk_expected_300
+        if idx == 500:
+            return self.strat.spike_risk_expected_500
+        return self.strat.spike_risk_expected_1000
+
+    def min_candles_after_spike(self, symbol: str) -> int:
+        idx = self.get_index_number(symbol)
+        if idx == 300:
+            return self.strat.min_candles_after_spike_300
+        if idx == 500:
+            return self.strat.min_candles_after_spike_500
+        return self.strat.min_candles_after_spike_1000
+
+    def spike_detect_mult(self, symbol: str) -> float:
+        idx = self.get_index_number(symbol)
         if idx == 300:
             return self.strat.spike_detect_mult_300
-        elif idx == 500:
+        if idx == 500:
             return self.strat.spike_detect_mult_500
         return self.strat.spike_detect_mult_1000
 
-    def _detect_recent_spike(self, df: pd.DataFrame, atr: float, stype: str,
-                             symbol: str = "") -> Tuple[bool, int]:
-        """Detecta spike recente usando detecção melhorada (v4: corpo+wick+range)."""
-        mult = self._get_spike_detect_mult(symbol) if symbol else self.strat.spike_candle_atr_mult
-        candles_since = _detect_last_spike_enhanced(df, atr, stype, mult)
-        return (candles_since < 999, candles_since)
 
-    def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
-        """
-        Original Drift Riding engine desativado. 
-        Agora o sistema Boom/Crash usa exclusivamente a MA(14) vs BB(20).
-        """
-        return ("NO_TRADE", None, "Drift Riding Legacy desativado a pedido do usuário.", 0.0)
+class _TrendShiftEngine:
+    def __init__(self, strat) -> None:
+        self.strat = strat
 
-    def evaluate_spike_catch(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
-        """
-        V7.16: SPIKE CATCHER melhorado com confluência multi-sinal.
-
-        Melhorias baseadas nas melhores estratégias documentadas pela comunidade:
-        1. RSI Divergência — preço faz novo extremo, RSI não confirma (FORTE)
-        2. Stochastic Crossover — K cruzando D em zona extrema (não apenas zona)
-        3. Padrões de vela reversal — Pin Bar, Engolfo, Doji
-        4. Bollinger Band Squeeze — bandas comprimindo = spike próximo
-        5. Sessão europeia — horário de pico de spikes (07-13 UTC)
-        6. EMA50 distance como sinal positivo (preço afastado = drift esticado)
-        """
-        if not self.strat.spike_catch_enabled:
-            return ("NO_TRADE", None, "SpikeCatch desativado", 0.0)
-
-        stype = _classify_synthetic(symbol)
-        if stype not in ("boom", "crash"):
-            return ("NO_TRADE", None, f"Não é Boom/Crash: {symbol}", 0.0)
-        if len(df) < 60:
-            return ("NO_TRADE", None, "Dados insuficientes", 0.0)
-
-        ind = _compute_base_indicators(df, self._EMA_SPANS, self._RSI_PERIOD)
-        ema_fast = ind[f"ema{self._EMA_SPANS[0]}"]
-        ema_mid = ind[f"ema{self._EMA_SPANS[1]}"]
-        ema_slow = ind[f"ema{self._EMA_SPANS[2]}"]
-        rsi = ind["rsi"]
-        macd_hist = ind["macd_hist"]
-        bb_pos = ind["bb_position"]
-        atr = ind["atr"]
-
-        if atr <= 0 or pd.isna(atr):
-            return ("NO_TRADE", None, "ATR inválido", 0.0)
-
-        # V7.16: Stochastic estendido com crossover detection
-        stoch_k, stoch_d, stoch_k_prev, stoch_d_prev = _compute_stochastic_extended(df, 5, 3)
-        spike_found, candles_since = self._detect_recent_spike(df, atr, stype, symbol)
-
-        # ── REQUISITO 1: Spike deve estar OVERDUE ──
-        idx_number = self._get_index_number(symbol)
-        expected_map = {300: self.strat.spike_risk_expected_300,
-                        500: self.strat.spike_risk_expected_500,
-                        1000: self.strat.spike_risk_expected_1000}
-        spike_risk = _compute_spike_risk(candles_since, expected_map.get(idx_number, 80))
-
-        if spike_risk < self.strat.spike_catch_min_risk:
-            return ("NO_TRADE", None,
-                    f"SC_SpikeRisk={spike_risk:.2f}<{self.strat.spike_catch_min_risk}(baixo)", 0.0)
-
-        # ── REQUISITO 2: Regime deve ser ativo (não lateral/morto) ──
-        regime = _detect_market_regime(
-            df, self.strat.adx_period, self.strat.atr_period,
-            self.strat.adx_sideways, self.strat.adx_strong_trend
-        )
-        if regime in ("LOW_ACTIVITY", "SIDEWAYS"):
-            return ("NO_TRADE", None, f"SC_regime={regime}", 0.0)
-
-        # V7.16: Novos sinais
-        has_divergence, div_strength = _detect_rsi_divergence(df, self._RSI_PERIOD, 20, stype)
-        has_reversal_candle, candle_pattern = _detect_reversal_candle(df, atr, stype)
-        is_squeezing, squeeze_ratio = _detect_bb_squeeze(df)
-        is_euro_session = _is_european_session()
-
-        # EMA50 distance (usa EMA34 que é nosso slow span como proxy de EMA50)
-        ema_distance_atr = abs(ind["price"] - ema_slow) / atr if atr > 0 else 0
-
-        # ── SCORING: Confluência multi-sinal ──
+    def confirm(self, ctx: _BoomCrashContext, m15_trend: str, h1_trend: str) -> Tuple[bool, str, float]:
+        expected = "DOWN" if ctx.stype == "boom" else "UP"
+        contra = "UP" if expected == "DOWN" else "DOWN"
         confidence = 0.0
-        reasons = []
-
-        if stype == "boom":
-            catch_direction = "BUY"
-
-            # ── SINAL 1: EMAs descendentes (drift DOWN forte) ──
-            if ema_fast < ema_mid < ema_slow:
-                confidence += 0.20
-                reasons.append("EMAs↓esticado")
-            elif ema_fast < ema_mid:
-                confidence += 0.10
-                reasons.append("EMA5<13")
-
-            # ── SINAL 2: RSI em zona extrema (com 3 níveis por info do usuário) ──
-            if rsi <= 12:
-                confidence += 0.30
-                reasons.append(f"RSI={rsi:.0f}EXTREMO↓")
-            elif rsi < 20:
-                confidence += 0.25
-                reasons.append(f"RSI={rsi:.0f}extremo↓")
-            elif rsi < 30:
-                confidence += 0.15
-                reasons.append(f"RSI={rsi:.0f}baixo")
-            elif rsi > 55:
-                confidence -= 0.10
-                reasons.append(f"RSI={rsi:.0f}alto(drift fraco)")
-
-            # ── SINAL 3: RSI DIVERGÊNCIA (NOVO V7.16 - o mais poderoso) ──
-            if has_divergence:
-                confidence += 0.30
-                reasons.append(f"DIV_RSI↑(str={div_strength:.2f})")
-
-            # ── SINAL 4: Stochastic com CROSSOVER (MELHORADO V7.16) ──
-            stoch_cross_up = stoch_k_prev < stoch_d_prev and stoch_k > stoch_d
-            if stoch_k < 20 and stoch_cross_up:
-                # Crossover bullish em zona oversold = sinal forte
-                confidence += 0.25
-                reasons.append(f"Stoch={stoch_k:.0f}×D↑(cross)")
-            elif stoch_k < 20:
-                confidence += 0.10
-                reasons.append(f"Stoch={stoch_k:.0f}oversold")
-            elif stoch_cross_up and stoch_k < 40:
-                confidence += 0.15
-                reasons.append(f"Stoch={stoch_k:.0f}×D↑")
-
-            # ── SINAL 5: MACD esgotando ──
-            if macd_hist < 0:
-                confidence += 0.10
-                reasons.append("MACD↓(esgotando)")
-
-            # ── SINAL 6: BB Squeeze (NOVO V7.16) ──
-            if is_squeezing:
-                confidence += 0.10
-                reasons.append(f"BB_squeeze({squeeze_ratio:.2f})")
-            elif bb_pos < 0.20:
-                confidence += 0.10
-                reasons.append(f"BB={bb_pos:.2f}↓extremo")
-
-            # ── SINAL 7: Padrão de vela reversal (NOVO V7.16) ──
-            if has_reversal_candle:
-                confidence += 0.15
-                reasons.append(f"Vela:{candle_pattern}")
-
-            # ── SINAL 8: EMA distance positiva (NOVO V7.16) ──
-            if ema_distance_atr >= 5.0:
-                confidence += 0.10
-                reasons.append(f"EMA_dist={ema_distance_atr:.1f}ATR(esticado)")
-
-        elif stype == "crash":
-            catch_direction = "SELL"
-
-            # ── SINAL 1: EMAs ascendentes (drift UP forte) ──
-            if ema_fast > ema_mid > ema_slow:
-                confidence += 0.20
-                reasons.append("EMAs↑esticado")
-            elif ema_fast > ema_mid:
-                confidence += 0.10
-                reasons.append("EMA5>13")
-
-            # ── SINAL 2: RSI em zona extrema (3 níveis: 70, 85, 95) ──
-            if rsi >= 95:
-                confidence += 0.30
-                reasons.append(f"RSI={rsi:.0f}EXTREMO↑")
-            elif rsi > 85:
-                confidence += 0.25
-                reasons.append(f"RSI={rsi:.0f}extremo↑")
-            elif rsi > 70:
-                confidence += 0.15
-                reasons.append(f"RSI={rsi:.0f}alto")
-            elif rsi < 45:
-                confidence -= 0.10
-                reasons.append(f"RSI={rsi:.0f}baixo(drift fraco)")
-
-            # ── SINAL 3: RSI DIVERGÊNCIA (NOVO V7.16) ──
-            if has_divergence:
-                confidence += 0.30
-                reasons.append(f"DIV_RSI↓(str={div_strength:.2f})")
-
-            # ── SINAL 4: Stochastic com CROSSOVER (MELHORADO V7.16) ──
-            stoch_cross_down = stoch_k_prev > stoch_d_prev and stoch_k < stoch_d
-            if stoch_k > 80 and stoch_cross_down:
-                confidence += 0.25
-                reasons.append(f"Stoch={stoch_k:.0f}×D↓(cross)")
-            elif stoch_k > 80:
-                confidence += 0.10
-                reasons.append(f"Stoch={stoch_k:.0f}overbought")
-            elif stoch_cross_down and stoch_k > 60:
-                confidence += 0.15
-                reasons.append(f"Stoch={stoch_k:.0f}×D↓")
-
-            # ── SINAL 5: MACD esgotando ──
-            if macd_hist > 0:
-                confidence += 0.10
-                reasons.append("MACD↑(esgotando)")
-
-            # ── SINAL 6: BB Squeeze (NOVO V7.16) ──
-            if is_squeezing:
-                confidence += 0.10
-                reasons.append(f"BB_squeeze({squeeze_ratio:.2f})")
-            elif bb_pos > 0.80:
-                confidence += 0.10
-                reasons.append(f"BB={bb_pos:.2f}↑extremo")
-
-            # ── SINAL 7: Padrão de vela reversal (NOVO V7.16) ──
-            if has_reversal_candle:
-                confidence += 0.15
-                reasons.append(f"Vela:{candle_pattern}")
-
-            # ── SINAL 8: EMA distance positiva (NOVO V7.16) ──
-            if ema_distance_atr >= 5.0:
-                confidence += 0.10
-                reasons.append(f"EMA_dist={ema_distance_atr:.1f}ATR(esticado)")
-
+        if ctx.regime in ("LOW_ACTIVITY", "SIDEWAYS"):
+            return (False, f"regime invalido: {ctx.regime}", 0.0)
+        if ctx.adx < self.strat.adx_sideways:
+            return (False, f"ADX baixo: {ctx.adx:.1f}<{self.strat.adx_sideways:.1f}", 0.0)
+        if ctx.stype == "boom":
+            checks = [
+                (ctx.ema20 < ctx.ema50, "EMA20<EMA50"),
+                (ctx.ema20_slope < 0, "slope EMA20 negativo"),
+                (ctx.price < ctx.ema20, "preco abaixo EMA20"),
+                (ctx.rsi < 50, "RSI<50"),
+            ]
         else:
-            return ("NO_TRADE", None, f"Tipo desconhecido: {stype}", 0.0)
+            checks = [
+                (ctx.ema20 > ctx.ema50, "EMA20>EMA50"),
+                (ctx.ema20_slope > 0, "slope EMA20 positivo"),
+                (ctx.price > ctx.ema20, "preco acima EMA20"),
+                (ctx.rsi > 50, "RSI>50"),
+            ]
+        failed = [label for ok, label in checks if not ok]
+        if failed:
+            return (False, "TrendShift falhou: " + ", ".join(failed), 0.0)
+        reasons = [label for ok, label in checks if ok]
+        confidence += 0.48
+        if m15_trend == contra:
+            return (False, f"M15 claramente contra: {m15_trend}", 0.0)
+        if h1_trend == contra:
+            return (False, f"H1 fortemente contra: {h1_trend}", 0.0)
+        if m15_trend == expected:
+            confidence += 0.12
+            reasons.append(f"M15={m15_trend}")
+        if h1_trend == expected:
+            confidence += 0.08
+            reasons.append(f"H1={h1_trend}")
+        if ctx.regime == "STRONG_TREND":
+            confidence += 0.08
+            reasons.append("STRONG_TREND")
+        return (True, "TrendShift OK: " + ", ".join(reasons), confidence)
 
-        # ── BONUS comuns ──
-        # Spike risk alto = mais certeza
-        if spike_risk > 2.0:
-            confidence += 0.15
-            reasons.append(f"SR={spike_risk:.1f}(muito_alto)")
-        elif spike_risk > 1.5:
-            confidence += 0.10
-            reasons.append(f"SR={spike_risk:.1f}(alto)")
 
-        # Sessão europeia = pico de spikes
-        if is_euro_session:
-            confidence += 0.05
-            reasons.append("Sessão_EU")
+class _PullbackEntryEngine:
+    def __init__(self, strat) -> None:
+        self.strat = strat
 
-        reason_str = ", ".join(reasons) if reasons else "sem sinais"
-        full_reason = (f"SPIKE_CATCH({stype.upper()}→{catch_direction}): {reason_str}"
-                       f" | SR={spike_risk:.2f}, Stoch={stoch_k:.0f}/{stoch_d:.0f}")
+    def confirm(self, ctx: _BoomCrashContext, df: pd.DataFrame) -> Tuple[bool, str, float]:
+        if len(df) < 3:
+            return (False, "dados insuficientes para candle de retomada", 0.0)
+        last = df.iloc[-1]
+        prev = df.iloc[-2]
+        if ctx.ema20_distance_atr > self.strat.max_entry_ema20_distance_atr:
+            return (False, f"preco distante EMA20: {ctx.ema20_distance_atr:.2f} ATR", 0.0)
+        pulled_back = (
+            abs(float(prev["close"]) - ctx.ema20) <= ctx.atr * self.strat.pullback_ema20_atr_mult
+            or abs(float(last["open"]) - ctx.ema20) <= ctx.atr * self.strat.pullback_ema20_atr_mult
+            or float(last["high"]) >= ctx.ema20 >= float(last["low"])
+        )
+        if not pulled_back:
+            return (False, f"sem pullback valido ate EMA20 (dist={ctx.ema20_distance_atr:.2f} ATR)", 0.0)
+        if ctx.stype == "boom":
+            if not (self.strat.boom_rsi_entry_min <= ctx.rsi <= self.strat.boom_rsi_entry_max):
+                return (False, f"RSI fora zona Boom SELL: {ctx.rsi:.1f}", 0.0)
+            if not (ctx.stoch_k_prev >= ctx.stoch_d_prev and ctx.stoch_k < ctx.stoch_d):
+                return (False, f"Stochastic nao virou para baixo ({ctx.stoch_k:.1f}/{ctx.stoch_d:.1f})", 0.0)
+            if not float(last["close"]) < float(last["open"]):
+                return (False, "candle de retomada nao fechou bearish", 0.0)
+            if not float(last["close"]) < ctx.ema20:
+                return (False, "fechamento ainda nao retomou abaixo da EMA20", 0.0)
+            return (True, "PullbackEntry OK: pullback_EMA20, RSI_sell_zone, Stoch_down, bearish_resume", 0.36)
+        if not (self.strat.crash_rsi_entry_min <= ctx.rsi <= self.strat.crash_rsi_entry_max):
+            return (False, f"RSI fora zona Crash BUY: {ctx.rsi:.1f}", 0.0)
+        if not (ctx.stoch_k_prev <= ctx.stoch_d_prev and ctx.stoch_k > ctx.stoch_d):
+            return (False, f"Stochastic nao virou para cima ({ctx.stoch_k:.1f}/{ctx.stoch_d:.1f})", 0.0)
+        if not float(last["close"]) > float(last["open"]):
+            return (False, "candle de retomada nao fechou bullish", 0.0)
+        if not float(last["close"]) > ctx.ema20:
+            return (False, "fechamento ainda nao retomou acima da EMA20", 0.0)
+        return (True, "PullbackEntry OK: pullback_EMA20, RSI_buy_zone, Stoch_up, bullish_resume", 0.36)
 
-        min_conf = self.strat.spike_catch_min_confidence
-        if confidence >= min_conf:
-            return ("SPIKE_CATCH", catch_direction, full_reason, confidence)
 
-        return ("NO_TRADE", None,
-                f"SC_conf insuf {stype}({catch_direction}): {confidence:.2f}<{min_conf:.2f} — {reason_str}", confidence)
+class _AntiSpikeFilter:
+    def __init__(self, strat, spike_model: _SpikeRiskModel) -> None:
+        self.strat = strat
+        self.spike_model = spike_model
 
+    def check(self, symbol: str, ctx: _BoomCrashContext, df: pd.DataFrame) -> Tuple[bool, str, float]:
+        blockers = []
+        risk_penalty = 0.0
+        min_after = self.spike_model.min_candles_after_spike(symbol)
+        if ctx.candles_since_spike < min_after:
+            blockers.append(f"spike recente: {ctx.candles_since_spike}<{min_after}")
+        if ctx.spike_risk > self.strat.spike_risk_max:
+            blockers.append(f"spike risk alto: {ctx.spike_risk:.2f}>{self.strat.spike_risk_max:.2f}")
+        elif ctx.spike_risk > 1.0:
+            risk_penalty += 0.08
+        if ctx.stype == "boom":
+            if ctx.rsi > self.strat.boom_rsi_block_high or ctx.rsi < self.strat.boom_rsi_block_low:
+                blockers.append(f"RSI extremo Boom: {ctx.rsi:.1f}")
+            if ctx.consecutive_dir == "down" and ctx.consecutive_count > self.strat.max_consecutive_same_dir:
+                blockers.append(f"sequencia drift down excessiva: {ctx.consecutive_count}")
+        else:
+            if ctx.rsi < self.strat.crash_rsi_block_low or ctx.rsi > self.strat.crash_rsi_block_high:
+                blockers.append(f"RSI extremo Crash: {ctx.rsi:.1f}")
+            if ctx.consecutive_dir == "up" and ctx.consecutive_count > self.strat.max_consecutive_same_dir:
+                blockers.append(f"sequencia drift up excessiva: {ctx.consecutive_count}")
+        if ctx.ema20_distance_atr > self.strat.max_ema_distance_atr:
+            blockers.append(f"distancia EMA20 excessiva: {ctx.ema20_distance_atr:.2f} ATR")
+        if _is_move_exhausted(df, ctx.atr, self.strat.exhaust_lookback, self.strat.exhaust_atr_mult):
+            blockers.append("movimento exausto")
+        if ctx.regime == "HIGH_VOLATILITY":
+            risk_penalty += 0.05
+        if blockers:
+            return (False, "AntiSpike bloqueou: " + "; ".join(blockers), risk_penalty)
+        return (True, f"AntiSpike OK: since_spike={ctx.candles_since_spike}, SR={ctx.spike_risk:.2f}", risk_penalty)
 
-# ═══════════════════════════ Coordenador Boom/Crash ═════════════════════════
 
 class BoomCrashEngine:
     """
-    Coordenador Boom/Crash com DUAS estratégias complementares:
-
-    1. Anti-Spike (pós-spike): Entra COM o drift após spike recente.
-       Segura, conservadora, $1 target.
-    2. SpikeCatcher (pré-spike): Entra CONTRA o drift quando spike está overdue.
-       Mais agressiva, $3 target, lucra com o spike em si.
-
-    DriftRiding DESABILITADO como fallback: análise mostrou que 100% dos losses
-    vieram de DriftRiding entrando quando AntiSpike bloqueava (corretamente).
-
-    Fluxo:
-    1. Anti-Spike → condições pós-spike perfeitas → entra COM drift
-    2. SpikeCatcher → spike overdue + drift esticado → entra CONTRA drift
-    3. Ambas falham → NO_TRADE
+    Active Boom/Crash engine: Hybrid Trend Shift + Pullback + Anti-Spike.
+    Trades only with structural drift: Boom SELL, Crash BUY.
     """
 
     def __init__(self, settings: Settings) -> None:
         self.cfg = settings.automatic_synthetics
         self.strat = self.cfg.boom_crash_strategy
-        self._anti_spike = _AntiSpikeEngine(settings)
-        self._drift_ride = _DriftRidingEngine(settings)
+        self._regime = _MarketRegimeDetector(self.strat)
+        self._spike_model = _SpikeRiskModel(self.strat)
+        self._trend_shift = _TrendShiftEngine(self.strat)
+        self._pullback = _PullbackEntryEngine(self.strat)
+        self._anti_spike = _AntiSpikeFilter(self.strat, self._spike_model)
+        self.last_regime: str = "UNKNOWN"
+        self.last_spike_risk: float = 0.0
+        self.last_context: Optional[_BoomCrashContext] = None
 
     def _get_risk_pct(self, symbol: str) -> float:
-        """Proxy para o per-index risk (usado por _calculate_lot)."""
-        return self._anti_spike._get_risk_pct(symbol)
+        idx = self._spike_model.get_index_number(symbol)
+        if idx == 300:
+            return self.strat.risk_pct_300
+        if idx == 500:
+            return self.strat.risk_pct_500
+        return self.strat.risk_pct_1000
 
-    def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
-        """AntiSpike (pós-spike) ou SpikeCatcher (pré-spike)."""
-        # 1. Tentar Anti-Spike (pós-spike, COM o drift)
-        strat, direction, reason, conf = self._anti_spike.evaluate(symbol, df)
-        if strat != "NO_TRADE":
-            logger.info("[BoomCrash] %s → ANTI_SPIKE selecionada (conf=%.2f)", symbol, conf)
-            return (strat, direction, reason, conf)
+    def _count_consecutive_candles(self, df: pd.DataFrame) -> Tuple[int, str]:
+        count = 0
+        last_dir = None
+        for i in range(len(df) - 1, max(len(df) - 20, -1), -1):
+            c = df.iloc[i]
+            direction = "up" if c["close"] > c["open"] else "down"
+            if last_dir is None:
+                last_dir = direction
+                count = 1
+            elif direction == last_dir:
+                count += 1
+            else:
+                break
+        return (count, last_dir or "up")
 
-        anti_spike_reason = reason
+    def _build_context(self, symbol: str, df: pd.DataFrame) -> Tuple[Optional[_BoomCrashContext], str]:
+        stype = _classify_synthetic(symbol)
+        if stype not in ("boom", "crash"):
+            return (None, f"Nao e Boom/Crash: {symbol}")
+        min_bars = max(self.strat.ema_slow, self.strat.atr_activity_lookback, 60) + 5
+        if df.empty or len(df) < min_bars:
+            return (None, f"Dados insuficientes ({len(df)}<{min_bars} barras)")
+        if not {"open", "high", "low", "close"}.issubset(set(df.columns)):
+            return (None, "OHLC incompleto")
+        close = df["close"]
+        price = float(close.iloc[-1])
+        ema20_series = close.ewm(span=self.strat.ema_fast, adjust=False).mean()
+        ema50_series = close.ewm(span=self.strat.ema_slow, adjust=False).mean()
+        ema20 = _last_valid(ema20_series, price)
+        ema50 = _last_valid(ema50_series, price)
+        ema20_prev = float(ema20_series.iloc[-4]) if len(ema20_series) >= 4 and not pd.isna(ema20_series.iloc[-4]) else ema20
+        ema20_slope = ema20 - ema20_prev
+        delta = close.diff()
+        gain = delta.where(delta > 0, 0.0).rolling(self.strat.rsi_period).mean()
+        loss = (-delta.where(delta < 0, 0.0)).rolling(self.strat.rsi_period).mean()
+        rs = gain / loss.replace(0, np.nan)
+        rsi = _last_valid(100 - (100 / (1 + rs)), 50.0)
+        regime, atr, atr_ratio = self._regime.detect(df)
+        if atr <= 0:
+            return (None, "ATR invalido")
+        adx = _compute_adx(df, self.strat.adx_period)
+        stoch_k, stoch_d, stoch_k_prev, stoch_d_prev = _compute_stochastic_extended(
+            df, self.strat.stoch_k_period, self.strat.stoch_d_period
+        )
+        spike_mult = self._spike_model.spike_detect_mult(symbol)
+        candles_since = _detect_last_spike_enhanced(df, atr, stype, spike_mult)
+        recent_spike = _get_max_recent_spike_magnitude(df, atr, stype, 50, spike_mult)
+        spike_risk = _compute_spike_risk(candles_since, self._spike_model.expected_interval(symbol))
+        consecutive_count, consecutive_dir = self._count_consecutive_candles(df)
+        direction = "SELL" if stype == "boom" else "BUY"
+        ema20_distance_atr = abs(price - ema20) / atr if atr > 0 else 99.0
+        return (_BoomCrashContext(
+            stype=stype, direction=direction, price=price,
+            ema20=ema20, ema50=ema50, ema20_prev=ema20_prev, ema20_slope=ema20_slope,
+            rsi=rsi, atr=atr, adx=adx, stoch_k=stoch_k, stoch_d=stoch_d,
+            stoch_k_prev=stoch_k_prev, stoch_d_prev=stoch_d_prev,
+            regime=regime, atr_ratio=atr_ratio, ema20_distance_atr=ema20_distance_atr,
+            candles_since_spike=candles_since, spike_risk=spike_risk,
+            recent_spike_magnitude=recent_spike,
+            consecutive_count=consecutive_count, consecutive_dir=consecutive_dir,
+        ), "OK")
 
-        # 2. Tentar SpikeCatcher (pré-spike, CONTRA o drift)
-        strat3, direction3, reason3, conf3 = self._drift_ride.evaluate_spike_catch(symbol, df)
-        if strat3 != "NO_TRADE":
-            logger.info("[BoomCrash] %s → SPIKE_CATCH selecionada (conf=%.2f) [AS: %s]",
-                        symbol, conf3, anti_spike_reason[:80])
-            return (strat3, direction3, reason3, conf3)
-
-        # 3. Ambas falharam → NO_TRADE
-        sc_info = reason3[:60]
-        combined = f"AS:{anti_spike_reason[:60]} | SC:{sc_info}"
-        return ("NO_TRADE", None, combined, max(conf, conf3))
+    def evaluate(self, symbol: str, df: pd.DataFrame,
+                 df_m15: Optional[pd.DataFrame] = None,
+                 df_h1: Optional[pd.DataFrame] = None,
+                 ai_confidence: float = 0.5,
+                 ai_direction: Optional[str] = None) -> Tuple[str, Optional[str], str, float]:
+        ctx, err = self._build_context(symbol, df)
+        if ctx is None:
+            return ("NO_TRADE", None, err, 0.0)
+        self.last_context = ctx
+        self.last_regime = ctx.regime
+        self.last_spike_risk = ctx.spike_risk
+        m15_trend = _classify_trend_context(df_m15, self.strat)
+        h1_trend = _classify_trend_context(df_h1, self.strat)
+        trend_ok, trend_reason, trend_conf = self._trend_shift.confirm(ctx, m15_trend, h1_trend)
+        if not trend_ok:
+            return ("NO_TRADE", None, trend_reason, trend_conf)
+        pullback_ok, pullback_reason, pullback_conf = self._pullback.confirm(ctx, df)
+        if not pullback_ok:
+            return ("NO_TRADE", None, pullback_reason + " | " + trend_reason, trend_conf)
+        spike_ok, spike_reason, risk_penalty = self._anti_spike.check(symbol, ctx, df)
+        if not spike_ok:
+            return ("NO_TRADE", None, spike_reason + " | " + trend_reason, max(0.0, trend_conf + pullback_conf - risk_penalty))
+        confidence = trend_conf + pullback_conf
+        if ctx.regime == "STRONG_TREND":
+            confidence += 0.06
+        elif ctx.regime == "HIGH_VOLATILITY":
+            confidence -= 0.05
+        confidence -= risk_penalty
+        if ai_direction:
+            if ai_direction == ctx.direction:
+                confidence += self.strat.ai_confirm_boost * max(0.0, min(ai_confidence, 1.0))
+            elif ai_confidence >= 0.65:
+                confidence -= self.strat.ai_contra_penalty * ai_confidence
+        confidence = max(0.0, min(confidence, 1.0))
+        if confidence < self.strat.min_confidence:
+            return ("NO_TRADE", None,
+                    f"conf baixa {confidence:.2f}<{self.strat.min_confidence:.2f} | {trend_reason} | {pullback_reason} | {spike_reason}",
+                    confidence)
+        reason = (
+            f"HYBRID_TREND_PULLBACK({ctx.stype.upper()}->{ctx.direction}): "
+            f"{trend_reason} | {pullback_reason} | {spike_reason} | "
+            f"Regime={ctx.regime}, ADX={ctx.adx:.1f}, RSI={ctx.rsi:.1f}, "
+            f"Stoch={ctx.stoch_k:.0f}/{ctx.stoch_d:.0f}, EMA20dist={ctx.ema20_distance_atr:.2f}ATR, "
+            f"M15={m15_trend}, H1={h1_trend}"
+        )
+        logger.info("[BoomCrash] %s -> HYBRID_TREND_PULLBACK selecionada (conf=%.2f)", symbol, confidence)
+        return ("HYBRID_TREND_PULLBACK", ctx.direction, reason, confidence)
 
     def calculate_sl_tp(self, direction: str, price: float, atr: float,
                         df: pd.DataFrame = None, symbol: str = "") -> Tuple[float, float]:
-        """SL/TP delegado para Anti-Spike (mesmos parâmetros para ambas)."""
-        return self._anti_spike.calculate_sl_tp(direction, price, atr, df, symbol)
+        stype = _classify_synthetic(symbol)
+        regime = self.last_regime if self.last_regime != "UNKNOWN" else "NORMAL_TREND"
+        recent_spike = 0.0
+        if df is not None and len(df) >= 20 and stype in ("boom", "crash") and atr > 0:
+            recent_spike = _get_max_recent_spike_magnitude(
+                df, atr, stype, 50, self._spike_model.spike_detect_mult(symbol)
+            )
+        sl_dist = max(atr * self.strat.hard_sl_atr_mult, recent_spike * self.strat.hard_sl_spike_mult)
+        if sl_dist <= 0:
+            sl_dist = atr * self.strat.atr_sl_multiplier
+        if regime == "STRONG_TREND":
+            tp_mult = self.strat.strong_trend_tp_atr
+        elif regime == "SIDEWAYS":
+            tp_mult = self.strat.sideways_tp_atr
+        else:
+            tp_mult = self.strat.normal_trend_tp_atr
+        if regime == "HIGH_VOLATILITY":
+            tp_mult = max(self.strat.normal_trend_tp_atr, 1.8)
+        tp_dist = max(atr * tp_mult, atr * 1.2)
+        if direction == "BUY":
+            return (price - sl_dist, price + tp_dist)
+        return (price + sl_dist, price - tp_dist)
 
     def sl_dist_for_lot(self, atr: float) -> float:
-        """Distância fictícia de SL para cálculo de lote (delegado)."""
-        return self._anti_spike.sl_dist_for_lot(atr)
+        return atr * self.strat.hard_sl_atr_mult
 
-
-# ═══════════════════════════ Volatility Multi-Strategy Engine (V7) ══════════
 
 class VolatilityEngine:
     """
@@ -2181,19 +2021,16 @@ class AutomaticSyntheticsEngine:
                            symbol, sym_min, hard_max, balance)
             return 0.0
 
-        # --- Camada 5: Cap por $ máximo de perda (MICRO-SCALP / SPIKE_CATCH) ---
-        # V7.6: Usa _calc_loss_per_lot (order_calc_profit) para cálculo exato
+        # --- Camada 5: Cap por $ maximo de perda ---
+        # V7.6: Usa _calc_loss_per_lot (order_calc_profit) para calculo exato
         price_now = info.ask if info.ask > 0 else info.last
         if category in ("boom", "crash") and sl_dist > 0:
-            if strategy == "SPIKE_CATCH":
-                max_loss_usd = self.boom_crash.strat.spike_catch_max_loss_usd
-            else:
-                max_loss_usd = self.boom_crash.strat.scalp_max_loss_usd
+            max_loss_usd = risk_cash
             loss_per_lot = self._calc_loss_per_lot(symbol, "BUY", price_now, sl_dist)
             if loss_per_lot > 0:
                 max_lot_for_loss = max_loss_usd / loss_per_lot
                 lot_size = min(lot_size, max_lot_for_loss)
-                logger.info("[Synthetics] %s CAP SCALP: max_lot=%.4f (SL=%.2f, $/lot=%.2f, max$=%.2f)",
+                logger.info("[Synthetics] %s BC CAP RISK: max_lot=%.4f (SL=%.2f, $/lot=%.2f, max$=%.2f)",
                             symbol, max_lot_for_loss, sl_dist, loss_per_lot, max_loss_usd)
 
         # V7.14: Volatility — cap lote proporcional ao saldo (0.30%, era 0.20%)
@@ -2218,14 +2055,14 @@ class AutomaticSyntheticsEngine:
 
         # Se lot floor ficou abaixo do mínimo, verifica se max_loss permite
         if lot_size < sym_min:
-            # BOOM/CRASH: Se sym_min causaria perda > 2x scalp_max_loss, BLOQUEIA
+            # BOOM/CRASH: se o volume minimo excede o orcamento de risco, bloqueia.
             if category in ("boom", "crash") and sl_dist > 0:
-                scalp_max = self.boom_crash.strat.scalp_max_loss_usd
                 # V7.6: Usa _calc_loss_per_lot em vez de tick formula
                 loss_at_min = sym_min * self._calc_loss_per_lot(symbol, "BUY", price_now, sl_dist)
-                if loss_at_min > scalp_max * 2:
+                max_loss_allowed = max(risk_cash * 1.2, risk_cash)
+                if loss_at_min > max_loss_allowed:
                     logger.warning("[Synthetics] %s BLOQUEADO: sym_min (%.2f) causaria $%.2f de perda > $%.2f max",
-                                   symbol, sym_min, loss_at_min, scalp_max * 2)
+                                   symbol, sym_min, loss_at_min, max_loss_allowed)
                     return 0.0
             # V7.14: VOLATILITY — Se sym_min com SL causa perda > cap proporcional, BLOQUEIA
             if category == "volatility" and sl_dist > 0:
@@ -2403,10 +2240,13 @@ class AutomaticSyntheticsEngine:
                 blockReason=f"Confidence muito baixa ({ai_confidence:.2f})"
             )
 
+        df_m15 = None
+        df_h1 = None
+
         # Buscar dados com timeframes separados
         if category in ("boom", "crash"):
-            tf = "M15"  # Configurado para M15 conforme prints do usuário
-            bars = 250  # Dados suficientes para EMA200 em M15
+            tf = "M5"
+            bars = 250
         else:
             tf = self.synth_cfg.timeframe  # M5 padrão do Dashboard (para Volatility)
             bars = 300
@@ -2416,37 +2256,36 @@ class AutomaticSyntheticsEngine:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason=f"Dados insuficientes ({len(df)} barras)")
 
-        # ── Multi-Timeframe: M15 + H1 confirmam tendência (Boom/Crash) ──
-        # V6: HTF bloqueia TODAS as estratégias (SpikeCatcher contra HTF perdia consistentemente)
-        htf_blocked = False
         if category in ("boom", "crash"):
-            htf_block = self._check_higher_timeframe_trend(symbol, category)
-            if htf_block:
-                htf_blocked = True  # guardar para checar depois do evaluate
+            try:
+                df_m15 = self.dc.fetch_ohlcv(symbol, "M15", bars=120)
+                df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=100)
+            except Exception as exc:
+                logger.debug("[Synthetics] %s falha ao buscar MTF Boom/Crash: %s", symbol, exc)
 
         # Selecionar estratégia baseada no tipo de símbolo
         if category in ("boom", "crash"):
-            strategy, direction, reason, confidence = self.boom_crash.evaluate(symbol, df)
+            strategy, direction, reason, confidence = self.boom_crash.evaluate(
+                symbol, df,
+                df_m15=df_m15,
+                df_h1=df_h1,
+                ai_confidence=ai_confidence,
+                ai_direction=ai_direction,
+            )
         elif category == "volatility":
             strategy, direction, reason, confidence = self.volatility.evaluate(symbol, df)
         else:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason=f"Tipo desconhecido: {category}")
 
-        # Boost de confiança se IA concorda
-        if ai_direction and direction and ai_direction == direction:
+        # Boost legado de confianca para Volatility. Boom/Crash aplica IA no engine hibrido.
+        if category == "volatility" and ai_direction and direction and ai_direction == direction:
             confidence = min(confidence + 0.15, 1.0)
 
         logger.info(
             "[Synthetics] %s | Cat=%s | Strat=%s | Dir=%s | Conf=%.2f | %s",
             symbol, category, strategy, direction, confidence, reason
         )
-
-        # HTF contra-tendência: bloqueia TODAS as estratégias (V6: SpikeCatcher também)
-        # Dados mostraram que SpikeCatcher contra HTF perde consistentemente
-        if htf_blocked:
-            return SyntheticDecision(allowed=False, symbol=symbol, category=category,
-                                    blockReason=htf_block)
 
         if strategy == "NO_TRADE" or not direction:
             return SyntheticDecision(
@@ -2456,7 +2295,6 @@ class AutomaticSyntheticsEngine:
             )
 
         # ── V7.15d: Hard cap em losses consecutivos por símbolo ──────────
-        # Crash 1000 abriu 6 SPIKE_CATCH seguidos, todos loss ($-5.65 total).
         # Drift-trap exige cruzar EMA50, mas em drift forte o preço fica no
         # mesmo lado indefinidamente. Cap hard: max 3 losses → pausa de 30 min.
         consec_losses = self._consecutive_losses.get(symbol, 0)
@@ -2483,7 +2321,6 @@ class AutomaticSyntheticsEngine:
         # ── V7.11: Drift-Trap Protection ──────────────────────────────
         # Após 2+ losses consecutivos, exigir que o preço tenha CRUZADO a EMA50
         # para o outro lado. Impede re-entrada no mesmo drift que já causou loss.
-        # Boom 300: 4 BUY SpikeCatcher consecutivos perderam $6.52 porque o drift
         # DOWN continuava e o spike UP nunca veio — cooldown expirava, sinais
         # permaneciam iguais, e o bot re-entrava no mesmo cenário falho.
         if consec_losses >= 2 and symbol in self._loss_ema50:
@@ -2522,7 +2359,7 @@ class AutomaticSyntheticsEngine:
         # M5 RSI suaviza demais — M1 mostra exaustão do drift ANTES do spike.
         # Boom SELL: drift DOWN → M1 RSI baixo = exaustão → spike UP iminente → NÃO entrar
         # Crash BUY: drift UP → M1 RSI alto = exaustão → spike DOWN iminente → NÃO entrar
-        if category in ("boom", "crash") and strategy != "SPIKE_CATCH":
+        if category in ("boom", "crash"):
             try:
                 df_m1 = self.dc.fetch_ohlcv(symbol, "M1", bars=30)
                 if not df_m1.empty and len(df_m1) >= 14:
@@ -2576,7 +2413,7 @@ class AutomaticSyntheticsEngine:
 
         if category in ("boom", "crash"):
             sl, tp = self.boom_crash.calculate_sl_tp(direction, price, atr, df, symbol)
-            sl_dist = self.boom_crash.sl_dist_for_lot(atr)
+            sl_dist = abs(price - sl)
         else:
             sl, tp = self.volatility.calculate_sl_tp(direction, price, atr, df, strategy=strategy)
             sl_dist = abs(price - sl)
@@ -2585,22 +2422,11 @@ class AutomaticSyntheticsEngine:
         regime_for_lot = _detect_market_regime(df, 14, 14)
         spike_risk_for_lot = 0.0
         if category in ("boom", "crash"):
-            stype = _classify_synthetic(symbol)
-            # Usar mult por índice para detecção de spike
-            spike_mult = self.boom_crash._anti_spike._get_spike_detect_mult(symbol)
-            candles_since = _detect_last_spike_enhanced(df, atr, stype, spike_mult)
-            idx_num = self.boom_crash._anti_spike._get_index_number(symbol)
-            expected_map = {300: self.boom_crash.strat.spike_risk_expected_300,
-                            500: self.boom_crash.strat.spike_risk_expected_500,
-                            1000: self.boom_crash.strat.spike_risk_expected_1000}
-            spike_risk_for_lot = _compute_spike_risk(candles_since, expected_map.get(idx_num, 80))
+            regime_for_lot = self.boom_crash.last_regime or regime_for_lot
+            spike_risk_for_lot = self.boom_crash.last_spike_risk
 
-        # v4: Spread vs ATR check (com ATR agora disponível)
-        # SpikeCatcher tolera spread mais alto (target $3 compensa, volatilidade pré-spike é normal)
-        if strategy == "SPIKE_CATCH":
-            spread_ok = True  # SpikeCatcher ignora spread/ATR (já validou absolutamente)
-        else:
-            spread_ok = not self._check_spread(symbol, atr)
+        # v4: Spread vs ATR check (com ATR agora disponivel)
+        spread_ok = not self._check_spread(symbol, atr)
         if not spread_ok:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason="Spread vs ATR excedeu limites")

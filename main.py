@@ -1278,19 +1278,16 @@ class TradingEngine:
             except Exception as exc:
                 logger.error("[AIRA] Erro ao reanalisar %s: %s", sym, exc)
 
-    # ── Monitor Boom/Crash — Saída Rápida Pós-Spike ─────────────────────────
+    # ── Monitor Boom/Crash - Smart Exit / Position Monitor
 
     def _monitor_synthetic_positions(self) -> None:
         """
         Monitora TODAS as posições sintéticas (Boom/Crash + Volatility).
 
-        Boom/Crash — DUAS estratégias:
-        1. MICRO-SCALP (Anti-Spike, pós-spike, COM drift):
-           - Target: $1 | Stop: $1.50 | Max: 8 min
-        2. SPIKE_CATCH (pré-spike, CONTRA drift):
-           - Target: $3 | Stop: $2 | Max: 5 min
-        - Trailing e breakeven adaptativos por estratégia
-        - Detecta estratégia via pos.comment
+        Boom/Crash:
+        - Hybrid Trend Shift + Pullback + Anti-Spike
+        - Hard SL/TP no broker, breakeven por ATR e trailing progressivo
+        - Thesis invalidation conservadora quando a estrutura M5 quebra
 
         Volatility:
         - Breakeven agressivo (após 0.1% de lucro em pontos)
@@ -1304,8 +1301,8 @@ class TradingEngine:
 
         synth_names = ("Boom", "Crash", "Volatility")
 
-        # Scalp config (Boom/Crash)
-        scalp_cfg = self._settings.automatic_synthetics.boom_crash_strategy
+        # Boom/Crash strategy config
+        boom_crash_cfg = self._settings.automatic_synthetics.boom_crash_strategy
 
         for pos in positions:
             try:
@@ -1349,84 +1346,100 @@ class TradingEngine:
                     current_peak = max(prev_peak, current_pnl_pts)  # peak em pts
                     setattr(self, peak_key, current_peak)
 
-                # ═══ BOOM/CRASH: MICRO-SCALP $1 ou SPIKE_CATCH $3 ═══
                 if is_boom_crash:
-                    profit_usd = pos.profit  # PnL em dólares (direto do MT5)
-                    is_spike_catch = "SPIKE_CATCH" in (pos.comment or "")
+                    cfg = boom_crash_cfg
+                    profit_usd = pos.profit
+                    entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, 0.0)
 
-                    # Parâmetros variam por estratégia
-                    if is_spike_catch:
-                        target_usd = scalp_cfg.spike_catch_target_usd      # $3
-                        max_loss_usd = scalp_cfg.spike_catch_max_loss_usd  # $2
-                        max_seconds = scalp_cfg.spike_catch_max_seconds    # 5 min
-                        trail_trigger = scalp_cfg.spike_catch_trail_trigger_usd  # $1.50
-                        trail_lock = scalp_cfg.spike_catch_trail_lock_pct  # 50%
-                        tag = "SPIKE_CATCH"
+                    rates_m5 = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 60)
+                    if rates_m5 is not None and len(rates_m5) >= 20:
+                        tr_src = rates_m5[-20:]
+                        tr_vals = [max(tr_src[i]['high'] - tr_src[i]['low'],
+                                       abs(tr_src[i]['high'] - tr_src[i - 1]['close']),
+                                       abs(tr_src[i]['low'] - tr_src[i - 1]['close']))
+                                   for i in range(1, len(tr_src))]
+                        live_atr = sum(tr_vals) / len(tr_vals) if tr_vals else 0.0
+                        entry_atr = live_atr if entry_atr <= 0 else entry_atr
                     else:
-                        target_usd = scalp_cfg.scalp_target_usd            # $1
-                        max_loss_usd = scalp_cfg.scalp_max_loss_usd        # $1.50
-                        max_seconds = scalp_cfg.scalp_max_seconds           # 8 min
-                        trail_trigger = scalp_cfg.scalp_trail_trigger_usd   # $0.60
-                        trail_lock = scalp_cfg.scalp_trail_lock_pct         # 40%
-                        tag = "SCALP"
+                        live_atr = entry_atr
 
-                    # Regra 1: TARGET
-                    if profit_usd >= target_usd:
-                        logger.info(
-                            "[%s] %s TARGET #%d: $%.2f >= $%.2f target (%ds). LUCRO!",
-                            pos.symbol, tag, pos.ticket, profit_usd,
-                            target_usd, int(age_seconds)
-                        )
-                        self.executor.close_position(pos.ticket)
-                        self.auto_synth_engine.record_trade_result(pos.symbol, "win")
-                        self._cleanup_peak(peak_key, pos.symbol)
-                        continue
+                    if entry_atr <= 0:
+                        entry_atr = max(abs(pos.price_open) * 0.001, info.point * 50)
 
-                    # Regra 2: STOP LOSS
-                    if profit_usd <= -max_loss_usd:
+                    # Broker-side SL is primary. This is a backup only if a loss grows beyond plan.
+                    backup_loss_usd = max(5.0, abs(entry_atr * pos.volume * cfg.hard_sl_atr_mult))
+                    if profit_usd <= -backup_loss_usd:
                         logger.warning(
-                            "[%s] %s STOP #%d: $%.2f <= -$%.2f max_loss (%ds). CORTE.",
-                            pos.symbol, tag, pos.ticket, profit_usd,
-                            max_loss_usd, int(age_seconds)
+                            "[%s] HYBRID BACKUP_SL #%d: $%.2f <= -$%.2f (%ds). Corte de protecao.",
+                            pos.symbol, pos.ticket, profit_usd, backup_loss_usd, int(age_seconds)
                         )
                         self.executor.close_position(pos.ticket)
                         self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Regra 3: MAX TIME
-                    if age_seconds >= max_seconds:
-                        result = "win" if profit_usd > 0 else "loss"
-                        logger.info(
-                            "[%s] %s TIMEOUT #%d: %ds >= %ds. Profit=$%.2f — %s.",
-                            pos.symbol, tag, pos.ticket, int(age_seconds),
-                            max_seconds, profit_usd, result.upper()
-                        )
-                        self.executor.close_position(pos.ticket)
-                        self.auto_synth_engine.record_trade_result(pos.symbol, result)
-                        self._cleanup_peak(peak_key, pos.symbol)
-                        continue
+                    # Breakeven: after a meaningful ATR move, protect the trade without choking it.
+                    if current_pnl_pts > entry_atr * cfg.breakeven_atr_trigger:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                 min_dist, digits, is_buy, lock_pct=0.10)
 
-                    # Regra 4: TRAILING
-                    if current_peak >= trail_trigger:
-                        lock_value = current_peak * trail_lock
-                        if profit_usd < lock_value:
-                            logger.info(
-                                "[%s] %s TRAIL #%d: Peak=$%.2f, Atual=$%.2f < Lock=$%.2f (%ds)",
-                                pos.symbol, tag, pos.ticket, current_peak, profit_usd,
-                                lock_value, int(age_seconds)
+                    # Progressive trailing: lock part of the open move after continuation is confirmed.
+                    if current_pnl_pts > entry_atr * cfg.trailing_start_atr:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                 min_dist, digits, is_buy, lock_pct=cfg.trailing_lock_pct)
+
+                    # Conservative thesis invalidation: only close if loss is meaningful and structure flipped.
+                    if age_seconds >= cfg.thesis_min_age_seconds and current_pnl_pts < -(entry_atr * cfg.thesis_loss_atr):
+                        trend_against = False
+                        rsi_val = 50.0
+                        if rates_m5 is not None and len(rates_m5) >= 25:
+                            closes = [float(r['close']) for r in rates_m5]
+
+                            def _ema(vals, period):
+                                k = 2.0 / (period + 1)
+                                value = vals[0]
+                                for val in vals[1:]:
+                                    value = val * k + value * (1 - k)
+                                return value
+
+                            ema20 = _ema(closes[-40:], 20) if len(closes) >= 40 else _ema(closes, 20)
+                            ema50 = _ema(closes[-60:], 50) if len(closes) >= 60 else _ema(closes, 50)
+                            diffs = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
+                            gains = [max(d, 0.0) for d in diffs[-14:]]
+                            losses = [max(-d, 0.0) for d in diffs[-14:]]
+                            avg_gain = sum(gains) / 14 if len(gains) == 14 else 0.0
+                            avg_loss = sum(losses) / 14 if len(losses) == 14 else 0.0
+                            if avg_loss > 0:
+                                rsi_val = 100 - 100 / (1 + avg_gain / avg_loss)
+                            elif avg_gain > 0:
+                                rsi_val = 100.0
+                            last_close = closes[-1]
+                            if is_buy:
+                                trend_against = ema20 < ema50 and last_close < ema20 and rsi_val < 45
+                            else:
+                                trend_against = ema20 > ema50 and last_close > ema20 and rsi_val > 55
+
+                        if trend_against:
+                            logger.warning(
+                                "[%s] HYBRID THESIS_INVALID #%d: pnl_pts=%.2f (< -%.2f ATR), RSI=%.1f. Fechando antes do SL.",
+                                pos.symbol, pos.ticket, current_pnl_pts, cfg.thesis_loss_atr, rsi_val
                             )
                             self.executor.close_position(pos.ticket)
-                            self.auto_synth_engine.record_trade_result(pos.symbol, "win" if profit_usd > 0 else "loss")
+                            self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
                             self._cleanup_peak(peak_key, pos.symbol)
                             continue
 
-                    # Regra 5: BREAKEVEN — se chegou a $0.15+, proteger via SL
-                    if profit_usd >= scalp_cfg.scalp_breakeven_usd and current_pnl_pts > 0:
-                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.30)
-
-                # ═══ VOLATILITY: Max loss proporcional + Trailing por faixas ═══
+                    max_seconds = cfg.max_candles * 300
+                    if age_seconds >= max_seconds and profit_usd <= 0:
+                        logger.info(
+                            "[%s] HYBRID TIMEOUT #%d: %ds >= %ds, Profit=$%.2f. Encerrando trade sem continuacao.",
+                            pos.symbol, pos.ticket, int(age_seconds), max_seconds, profit_usd
+                        )
+                        self.executor.close_position(pos.ticket)
+                        self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
+                        self._cleanup_peak(peak_key, pos.symbol)
+                        continue
+                # --- VOLATILITY: Max loss proporcional + Trailing por faixas ═══
                 # V7.6: Removido corte $5 fixo (contraprodutivo: matava trades antes do SL)
                 # Agora o SL server-side 3×ATR é o principal, monitoring é backup
                 else:

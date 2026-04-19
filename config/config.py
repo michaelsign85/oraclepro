@@ -254,23 +254,36 @@ class BrokerProfilesConfig:
 @dataclass(frozen=True)
 class BoomCrashStrategyConfig:
     """
-    Anti-Spike Trend Continuation (Drift Riding) para Boom & Crash.
-    Boom = SELL (drift desce) · Crash = BUY (drift sobe).
-    Entra em zona segura entre spikes, surfa 5 velas, sai antes do próximo.
+    Hybrid Trend Shift + Pullback + Anti-Spike para Boom & Crash.
+    Boom = SELL (drift desce). Crash = BUY (drift sobe).
+    A IA atua apenas como ajuste de confianca/risco, nunca como preditor de spike.
     """
-    # Trend detection (EMA 50/200 padrão profissional)
-    ema_fast: int = 50
-    ema_slow: int = 200
-    # RSI 14 com zona segura restrita
+    # Trend shift + pullback
+    ema_fast: int = 20
+    ema_slow: int = 50
     rsi_period: int = 14
-    rsi_safe_min: float = 45.0               # RSI mínimo para entrar
-    rsi_safe_max: float = 60.0               # RSI máximo para entrar
-    rsi_danger_high: float = 65.0            # RSI acima disso = spike provável, NÃO entrar
-    rsi_danger_low: float = 35.0             # RSI abaixo disso = spike provável, NÃO entrar
-    # ATR 14
     atr_period: int = 14
+    adx_period: int = 14
+    stoch_k_period: int = 5
+    stoch_d_period: int = 3
+    stoch_slowing: int = 3
+    min_ema20_slope_atr: float = 0.03        # slope EMA20 minimo em ATR
+    pullback_ema20_atr_mult: float = 1.25    # pullback deve chegar perto da EMA20
+    max_entry_ema20_distance_atr: float = 2.20
+    min_confidence: float = 0.68
+    ai_confirm_boost: float = 0.05
+    ai_contra_penalty: float = 0.10
+    # RSI por tipo
+    boom_rsi_entry_min: float = 38.0
+    boom_rsi_entry_max: float = 58.0
+    boom_rsi_block_low: float = 25.0
+    boom_rsi_block_high: float = 65.0
+    crash_rsi_entry_min: float = 42.0
+    crash_rsi_entry_max: float = 62.0
+    crash_rsi_block_low: float = 35.0
+    crash_rsi_block_high: float = 75.0
     # Spike detection
-    spike_candle_atr_mult: float = 3.0       # Vela > 3x ATR = spike
+    spike_candle_atr_mult: float = 3.0       # vela > mult x ATR = spike
     # Per-index: min candles after spike (calibrado com spike_detect_mult)
     # Regra: ~50-60% do intervalo esperado entre spikes
     min_candles_after_spike_300: int = 2      # V7.15e: 3→2 (300 spikes frequentes, cooldown curto)
@@ -278,14 +291,20 @@ class BoomCrashStrategyConfig:
     min_candles_after_spike_1000: int = 5     # V7.15e: 8→5 (8v=40min bloqueava demais, 5v=25min)
     # Spike probability filter
     max_consecutive_same_dir: int = 10        # >10 velas contra-drift = spike provável
-    max_ema_distance_atr: float = 15.0         # Preço > 15 ATR da EMA50 = anômalo (drift normal = 5-12 ATR)
+    max_ema_distance_atr: float = 2.20        # distancia max ate EMA20 na entrada
     # SL/TP
-    atr_sl_multiplier: float = 1.5            # SL = ATR × 1.5
-    atr_tp_multiplier: float = 2.0            # TP = ATR × 2
+    atr_sl_multiplier: float = 3.0            # Hard SL base = ATR x 3
+    atr_tp_multiplier: float = 2.0            # NORMAL_TREND = ATR x 2
+    strong_trend_tp_atr: float = 2.5
+    normal_trend_tp_atr: float = 2.0
+    sideways_tp_atr: float = 1.2
     target_candles: int = 5                   # Alvo alternativo: sair em 5 velas
-    max_candles: int = 10                     # Máximo: 10 velas forçar saída
-    # Breakeven rápido
-    breakeven_after_candles: int = 2          # Mover SL para BE após 2 velas em lucro
+    max_candles: int = 12                     # timeout conservador em velas M5
+    breakeven_atr_trigger: float = 0.80
+    trailing_start_atr: float = 1.20
+    trailing_lock_pct: float = 0.45
+    thesis_loss_atr: float = 1.20
+    thesis_min_age_seconds: int = 300
     # Risk per index type (conservador: risco menor por trade)
     risk_pct_300: float = 0.25                # 300 = mais conservador (era 0.3)
     risk_pct_500: float = 0.40                # 500 = equilíbrio (era 0.5)
@@ -296,10 +315,9 @@ class BoomCrashStrategyConfig:
     # ATR atividade mínima
     atr_activity_lookback: int = 50           # Janela para ATR médio de referência
     atr_activity_factor: float = 0.6          # ATR atual >= ATR_ref × 0.6
-    # ADX regime detector
-    adx_period: int = 14
     adx_sideways: float = 18.0               # ADX < 18 = SIDEWAYS
-    adx_strong_trend: float = 30.0           # ADX >= 30 = STRONG TREND
+    adx_strong_trend: float = 28.0           # ADX >= 28 = STRONG TREND
+    atr_high_activity_factor: float = 1.8     # ATR atual muito acima da media = HIGH_VOLATILITY
     # Spike detection multiplier por índice (mult × ATR para considerar spike)
     # 300: spikes a cada ~1 vela M5, ATR já incorpora → mult menor
     # 500: spikes a cada ~8 velas M5 → mult médio
@@ -315,22 +333,6 @@ class BoomCrashStrategyConfig:
     # Exaustão de movimento
     exhaust_lookback: int = 5                 # Soma corpo últimas N velas
     exhaust_atr_mult: float = 5.0             # Soma > N × ATR → esticado
-    # ── Micro-Scalp: saída rápida por $ ──
-    scalp_target_usd: float = 1.00            # Fechar ao atingir $1 de lucro
-    scalp_max_loss_usd: float = 1.50          # Fechar ao perder $1.50
-    scalp_max_seconds: int = 480              # Máximo 8 minutos (480s) de exposição
-    scalp_trail_trigger_usd: float = 0.60     # Iniciar trailing ao atingir $0.60
-    scalp_trail_lock_pct: float = 0.40        # Travar 40% do pico de lucro ($)
-    scalp_breakeven_usd: float = 0.15         # Mover SL para breakeven após $0.15 de lucro
-    # ── SpikeCatcher: ganhar COM os spikes (direção INVERTIDA) ──
-    spike_catch_enabled: bool = True           # Ativar SpikeCatcher
-    spike_catch_min_risk: float = 1.5          # SpikeRisk mínimo para ativar (era 1.0, entrava fácil demais)
-    spike_catch_min_confidence: float = 0.65   # Confiança mínima do drift (era 0.50, muito permissivo)
-    spike_catch_target_usd: float = 3.00       # Alvo: $3 (spike dá move grande)
-    spike_catch_max_loss_usd: float = 2.00     # Stop: $2 (drift contra por pouco)
-    spike_catch_max_seconds: int = 300         # Máximo 5 minutos (spike vem rápido ou não vem)
-    spike_catch_trail_trigger_usd: float = 1.50  # Trailing a partir de $1.50
-    spike_catch_trail_lock_pct: float = 0.50   # Travar 50% do pico
 
 
 @dataclass(frozen=True)
