@@ -1446,10 +1446,41 @@ class TradingEngine:
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # V7.15: Faixas de trailing baseadas em ATR (não mais %)
-                    # Resolvem o problema de % ser muito apertado para Vol 100 (0.03%=0.2pts)
-                    # ATR padrão ~5pts Vol100, ~120pts Vol75 — faixas escalam corretamente
-                    entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, pos.price_open * 0.007)
+                    # V8.3: ATR REAL-TIME — evita fallback errado após restart do bot.
+                    # Fallback pos.price_open*0.007 dava 238pts para V75@34000 vs ATR real ~65pts
+                    # → faixas de trailing triggavam tarde demais e BB_CENTRAL_EXIT fechava antes.
+                    _rates_live = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 15)
+                    if _rates_live is not None and len(_rates_live) >= 14:
+                        _tr = [max(_rates_live[i]['high'] - _rates_live[i]['low'],
+                                   abs(_rates_live[i]['high'] - _rates_live[i-1]['close']),
+                                   abs(_rates_live[i]['low'] - _rates_live[i-1]['close']))
+                               for i in range(1, len(_rates_live))]
+                        entry_atr = sum(_tr) / len(_tr)
+                    else:
+                        entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, pos.price_open * 0.003)
+
+                    # ── V8.3 EARLY LOSS EXIT ──────────────────────────────────────────────────────
+                    # Corte preventivo: loss > 1.5×ATR×lot E 2+ velas M5 adversas → fecha cedo
+                    # Evita que losses de $4-5 virem $20-25 quando mercado tem momentum forte contra
+                    _early_loss_usd = -(entry_atr * pos.volume * 1.5)
+                    _early_loss_usd = max(_early_loss_usd, -6.0)  # Mínimo -$6 para não cortar cedo demais
+                    if vol_profit_usd < _early_loss_usd and age_seconds >= 120:
+                        _rates_chk = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 4)
+                        if _rates_chk is not None and len(_rates_chk) >= 3:
+                            _adv = sum(1 for r in _rates_chk[-3:]
+                                       if (is_buy and r['close'] < r['open']) or
+                                          (not is_buy and r['close'] > r['open']))
+                            if _adv >= 2:
+                                logger.warning(
+                                    "[%s] VOL EARLY_EXIT #%d: Loss=$%.2f (lim=$%.2f), "
+                                    "%d velas adversas (%ds). CORTE preventivo.",
+                                    pos.symbol, pos.ticket, vol_profit_usd,
+                                    _early_loss_usd, _adv, int(age_seconds)
+                                )
+                                self.executor.close_position(pos.ticket)
+                                self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
+                                self._cleanup_peak(peak_key, pos.symbol)
+                                continue
 
                     # ── VOLATILITY BB CENTRAL EXIT ──
                     # Proteção pedida pelo usuário: Fechar operação se tocar a BB Central (retroceder)
