@@ -506,6 +506,96 @@ class TradingEngine:
 
     # ── Filtro de Qualidade Multi-Timeframe ──────────────────────────────────
 
+    def _btc_multi_tf_extreme_context(self, symbol: str, df_current: pd.DataFrame) -> dict:
+        """
+        BTC-only guard for exhausted moves near Bollinger extremes.
+
+        Isolated from forex/metals. A SELL after BTC has already stretched into
+        the lower band on several timeframes is usually a late continuation
+        entry, not a high-quality short.
+        """
+        if symbol.upper() != "BTCUSD":
+            return {"oversold_count": 0, "overbought_count": 0, "details": []}
+
+        import MetaTrader5 as mt5_mod
+
+        def _frame_state(label: str, frame: pd.DataFrame) -> dict | None:
+            if frame is None or len(frame) < 30:
+                return None
+
+            close = frame["close"]
+            high = frame["high"]
+            low = frame["low"]
+
+            if "rsi" in frame.columns:
+                rsi = float(frame["rsi"].iloc[-1])
+            else:
+                delta = close.diff()
+                gain = delta.where(delta > 0, 0.0).rolling(14).mean()
+                loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
+                rs = gain / loss.replace(0, float("nan"))
+                rsi_s = 100 - (100 / (1 + rs))
+                rsi = float(rsi_s.iloc[-1]) if not pd.isna(rsi_s.iloc[-1]) else 50.0
+
+            if "bb_upper" in frame.columns and "bb_lower" in frame.columns:
+                bb_upper = float(frame["bb_upper"].iloc[-1])
+                bb_lower = float(frame["bb_lower"].iloc[-1])
+            else:
+                mid = close.rolling(20).mean()
+                std = close.rolling(20).std()
+                bb_upper = float((mid + 2 * std).iloc[-1])
+                bb_lower = float((mid - 2 * std).iloc[-1])
+
+            bb_width = bb_upper - bb_lower
+            if bb_width <= 0 or pd.isna(bb_width):
+                return None
+
+            last_close = float(close.iloc[-1])
+            last_low = float(low.iloc[-1])
+            last_high = float(high.iloc[-1])
+            bb_pos = (last_close - bb_lower) / bb_width
+
+            near_lower = bb_pos <= 0.22 or last_low <= bb_lower + bb_width * 0.08
+            near_upper = bb_pos >= 0.78 or last_high >= bb_upper - bb_width * 0.08
+            return {
+                "label": label,
+                "rsi": rsi,
+                "bb_pos": bb_pos,
+                "oversold": rsi <= 40 and near_lower,
+                "overbought": rsi >= 60 and near_upper,
+            }
+
+        states = []
+        current = _frame_state(self._settings.trading.timeframe, df_current)
+        if current:
+            states.append(current)
+
+        for label, tf in (
+            ("M15", mt5_mod.TIMEFRAME_M15),
+            ("M30", mt5_mod.TIMEFRAME_M30),
+            ("H1", mt5_mod.TIMEFRAME_H1),
+        ):
+            try:
+                rates = mt5_mod.copy_rates_from_pos(symbol, tf, 0, 80)
+                if rates is None or len(rates) < 30:
+                    continue
+                state = _frame_state(label, pd.DataFrame(rates))
+                if state:
+                    states.append(state)
+            except Exception:
+                continue
+
+        details = [
+            f"{s['label']}:RSI={s['rsi']:.0f},BB={s['bb_pos']:.2f}"
+            for s in states
+            if s["oversold"] or s["overbought"]
+        ]
+        return {
+            "oversold_count": sum(1 for s in states if s["oversold"]),
+            "overbought_count": sum(1 for s in states if s["overbought"]),
+            "details": details,
+        }
+
     def _signal_quality_filter(
         self, direction: str, df_m1: pd.DataFrame, symbol: str
     ) -> str:
@@ -603,6 +693,22 @@ class TradingEngine:
             if "rsi" in df_m1.columns:
                 rsi_val = df_m1["rsi"].iloc[-1]
 
+            btc_extreme = self._btc_multi_tf_extreme_context(symbol, df_m1)
+            btc_oversold_stack = btc_extreme.get("oversold_count", 0) >= 2
+            btc_overbought_stack = btc_extreme.get("overbought_count", 0) >= 2
+            if direction == "SELL" and btc_oversold_stack:
+                logger.info(
+                    "[%s] SELL BLOQUEADO - BTC exausto na BB inferior em multi-TF (%s)",
+                    symbol, ", ".join(btc_extreme.get("details", [])),
+                )
+                return "BLOCK"
+            if direction == "BUY" and btc_overbought_stack:
+                logger.info(
+                    "[%s] BUY BLOQUEADO - BTC exausto na BB superior em multi-TF (%s)",
+                    symbol, ", ".join(btc_extreme.get("details", [])),
+                )
+                return "BLOCK"
+
             # ── 2.5 Bollinger Bands Edge Filter (Evitar comprar no topo) ─
             if "bb_upper" in df_m1.columns and "bb_lower" in df_m1.columns:
                 bb_upper = df_m1["bb_upper"].iloc[-1]
@@ -649,13 +755,13 @@ class TradingEngine:
             # H1 neutro mas M15 contra → BLOCK (caso GBPUSD: H1 não detectou, M15 mostra)
             if htf_trend == "NEUTRAL" and m15_contra:
                 if rsi_val is not None:
-                    if direction == "BUY" and rsi_val <= 35:
+                    if direction == "BUY" and (rsi_val <= 35 or btc_oversold_stack):
                         logger.debug(
                             "[%s] BUY contra M15 (%s) mas RSI=%.1f (oversold) → REVERSAL",
                             symbol, m15_trend, rsi_val,
                         )
                         return "REVERSAL"
-                    if direction == "SELL" and rsi_val >= 65:
+                    if direction == "SELL" and (rsi_val >= 65 or btc_overbought_stack):
                         logger.debug(
                             "[%s] SELL contra M15 (%s) mas RSI=%.1f (overbought) → REVERSAL",
                             symbol, m15_trend, rsi_val,
@@ -669,6 +775,12 @@ class TradingEngine:
 
             # H1 contra + M15 contra → BLOCK definitivo (sem RSI override)
             if h1_contra and m15_contra:
+                if (direction == "BUY" and btc_oversold_stack) or (direction == "SELL" and btc_overbought_stack):
+                    logger.info(
+                        "[%s] %s contra H1/M15, mas BTC em reversao multi-TF (%s) - REVERSAL",
+                        symbol, direction, ", ".join(btc_extreme.get("details", [])),
+                    )
+                    return "REVERSAL"
                 logger.info(
                     "[%s] %s REJEITADO — H1 (%s) E M15 (%s) ambos contra. BLOCK definitivo.",
                     symbol, direction, htf_trend, m15_trend,
@@ -678,13 +790,13 @@ class TradingEngine:
             # H1 contra mas M15 alinhado → RSI reversal check (M15 dá suporte)
             if h1_contra and m15_aligned:
                 if rsi_val is not None:
-                    if direction == "BUY" and rsi_val <= 35:
+                    if direction == "BUY" and (rsi_val <= 35 or btc_oversold_stack):
                         logger.debug(
                             "[%s] BUY contra %s (%s) mas M15 (%s) + RSI=%.1f → REVERSAL",
                             symbol, htf_label, htf_trend, m15_trend, rsi_val,
                         )
                         return "REVERSAL"
-                    if direction == "SELL" and rsi_val >= 65:
+                    if direction == "SELL" and (rsi_val >= 65 or btc_overbought_stack):
                         logger.debug(
                             "[%s] SELL contra %s (%s) mas M15 (%s) + RSI=%.1f → REVERSAL",
                             symbol, htf_label, htf_trend, m15_trend, rsi_val,
