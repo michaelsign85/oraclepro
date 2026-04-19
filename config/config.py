@@ -365,14 +365,14 @@ class VolatilityStrategyConfig:
     tp_rsi_sell_max: float = 55.0
     tp_adx_min: float = 15.0                       # V7.7: 20→15 (ADX=16-17 bloqueava tudo em SIDEWAYS)
     tp_ema_touch_atr_mult: float = 1.0            # Price dentro de 1×ATR da EMA50
-    tp_sl_atr: float = 4.0                         # V7.14: 3.0→4.0 (Vol precisa respiro, SL curto matava trades certos)
-    tp_tp_atr: float = 6.0                         # V7.14: 5.0→6.0 (R/R 1:1.5)
+    tp_sl_atr: float = 2.5                         # V8.2b: reduz loss grande sem estrangular pullback
+    tp_tp_atr: float = 4.0                         # V8.2b: TP mais realista para exits/trailing
     # ── Strategy 2: Breakout Continuation ──
     bo_ema_fast: int = 20
     bo_ema_slow: int = 50
     bo_lookback: int = 10                          # Máxima/mínima de 10 velas
-    bo_sl_atr: float = 3.0                         # V7.14: 2.0→3.0 (breakout precisa espaço)
-    bo_tp_atr: float = 5.0                         # V7.14: 3.5→5.0 (R/R 1:1.67)
+    bo_sl_atr: float = 2.0                         # V8.2b: breakout falso nao merece SL largo
+    bo_tp_atr: float = 3.5                         # V8.2b: TP proporcional ao SL
     # ── Strategy 3: Mean Reversion (extremos) ──
     mr_rsi_buy: float = 30.0                        # V7.7: 25→30 (Vol RSI=24-39, precisa capturar)
     mr_rsi_sell: float = 70.0                        # V7.7: 75→70
@@ -385,7 +385,22 @@ class VolatilityStrategyConfig:
     ve_atr_mult: float = 1.5                        # ATR atual > média × 1.5
     ve_sl_atr: float = 2.5                          # V7.14: 1.5→2.5 (expansão = ATR alto, precisa SL maior)
     ve_tp_atr: float = 4.0                          # V7.14: 3.0→4.0
-
+    # V8.2b: overrides para Volatility 100, que tem comportamento diferente do V75.
+    v100_tp_sl_atr: float = 2.0
+    v100_tp_tp_atr: float = 3.5
+    v100_bo_sl_atr: float = 2.0
+    v100_bo_tp_atr: float = 3.5
+    v100_mr_rsi_buy: float = 35.0
+    v100_mr_rsi_sell: float = 65.0
+    v100_mr_adx_max: float = 20.0
+    v100_tp_rsi_buy_min: float = 40.0
+    v100_tp_rsi_buy_max: float = 70.0
+    v100_tp_rsi_sell_min: float = 30.0
+    v100_tp_rsi_sell_max: float = 60.0
+    v100_tp_adx_min: float = 12.0
+    v100_tp_ema_touch_atr_mult: float = 1.5
+    v100_ve_sl_atr: float = 3.5
+    v100_ve_tp_atr: float = 5.5
 
 
 @dataclass(frozen=True)
