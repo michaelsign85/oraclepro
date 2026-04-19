@@ -354,7 +354,11 @@ class RiskManager:
             activation_mult, _, _ = self._get_symbol_trail_params(pos.symbol)
 
             # V8.2b: Pular sintéticos — têm monitor dedicado
-            if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")):
+            synth_cfg = getattr(self._settings, "automatic_synthetics", None)
+            synthetic_btc_active = bool(
+                synth_cfg and synth_cfg.enabled and "BTCUSD" in getattr(synth_cfg, "active_symbols", [])
+            )
+            if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")) or (synthetic_btc_active and pos.symbol == "BTCUSD"):
                 continue
 
             info = mt5.symbol_info(pos.symbol)
@@ -459,7 +463,11 @@ class RiskManager:
             _, activation_mult_sym, trail_atr_mult_sym = self._get_symbol_trail_params(pos.symbol)
 
             # V8.2b: Pular sintéticos — têm monitor dedicado
-            if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")):
+            synth_cfg = getattr(self._settings, "automatic_synthetics", None)
+            synthetic_btc_active = bool(
+                synth_cfg and synth_cfg.enabled and "BTCUSD" in getattr(synth_cfg, "active_symbols", [])
+            )
+            if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")) or (synthetic_btc_active and pos.symbol == "BTCUSD"):
                 continue
 
             activation_mult = (
@@ -823,7 +831,12 @@ class RiskManager:
             return
 
         # ── BB Profit Lock (metals/crypto) — executa ANTES do SPM ────
-        bb_closed = self._bb_profit_lock(positions)
+        synth_cfg = getattr(self._settings, "automatic_synthetics", None)
+        synthetic_btc_active = bool(
+            synth_cfg and synth_cfg.enabled and "BTCUSD" in getattr(synth_cfg, "active_symbols", [])
+        )
+        bb_positions = [p for p in positions if not (synthetic_btc_active and p.symbol == "BTCUSD")]
+        bb_closed = self._bb_profit_lock(bb_positions)
 
         tf = self._get_mt5_timeframe()
 
@@ -839,7 +852,7 @@ class RiskManager:
                 # com $2 lucro em momentum "contra" que era só um pullback normal,
                 # enquanto o mercado subia mais 17 pontos ($17 perdidos).
                 synth_names = ("Boom", "Crash", "Volatility")
-                if any(sn in pos.symbol for sn in synth_names):
+                if any(sn in pos.symbol for sn in synth_names) or (synthetic_btc_active and pos.symbol == "BTCUSD"):
                     continue
 
                 info = mt5.symbol_info(pos.symbol)

@@ -852,6 +852,9 @@ class TradingEngine:
                 # V8.2b: Pular sintéticos — têm monitor dedicado
                 if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")):
                     continue
+                synth_cfg = self._settings.automatic_synthetics
+                if synth_cfg.enabled and pos.symbol == "BTCUSD" and "BTCUSD" in synth_cfg.active_symbols:
+                    continue
 
                 # ── Cooldown: ignorar posições abertas há menos de 10 min ────
                 pos_age = self._get_position_age_sec(pos)
@@ -1166,6 +1169,9 @@ class TradingEngine:
 
             if any(s in sym for s in ("Boom", "Crash", "Volatility")):
                 continue
+            synth_cfg = self._settings.automatic_synthetics
+            if synth_cfg.enabled and sym == "BTCUSD" and "BTCUSD" in synth_cfg.active_symbols:
+                continue
 
             self._last_aira_check[sym] = now
 
@@ -1299,6 +1305,10 @@ class TradingEngine:
         if not positions:
             return
 
+        synth_cfg = self._settings.automatic_synthetics
+        synthetic_btc_active = (
+            synth_cfg.enabled and "BTCUSD" in getattr(synth_cfg, "active_symbols", [])
+        )
         synth_names = ("Boom", "Crash", "Volatility")
 
         # Boom/Crash strategy config
@@ -1306,7 +1316,11 @@ class TradingEngine:
 
         for pos in positions:
             try:
-                if not any(sn in pos.symbol for sn in synth_names):
+                is_synthetic_position = (
+                    any(sn in pos.symbol for sn in synth_names)
+                    or (synthetic_btc_active and pos.symbol == "BTCUSD")
+                )
+                if not is_synthetic_position:
                     continue
 
                 tick = mt5.symbol_info_tick(pos.symbol)
@@ -1318,6 +1332,7 @@ class TradingEngine:
                     continue
 
                 is_boom_crash = "Boom" in pos.symbol or "Crash" in pos.symbol
+                is_synth_btc = pos.symbol == "BTCUSD"
                 is_buy = (pos.type == mt5.ORDER_TYPE_BUY)
                 digits = info.digits
                 min_dist = info.trade_stops_level * info.point
@@ -1445,13 +1460,18 @@ class TradingEngine:
                 else:
                     vol_profit_usd = pos.profit
                     _acct_info = mt5.account_info()
-                    vol_max_loss = max(15.0, _acct_info.balance * 0.003) if _acct_info else 20.0  # V7.14: 0.3% bal, min $15
+                    vol_max_loss = (
+                        max(10.0, _acct_info.balance * 0.0025)
+                        if is_synth_btc and _acct_info
+                        else max(15.0, _acct_info.balance * 0.003) if _acct_info else 20.0
+                    )
+                    monitor_label = "BTC" if is_synth_btc else "VOL"
 
                     # Regra 0: MAX LOSS — backup do SL server-side (só corta se SL falhar)
                     if vol_profit_usd <= -vol_max_loss:
                         logger.warning(
-                            "[%s] VOL MAX_LOSS #%d: $%.2f <= -$%.2f max_loss (%ds). CORTE.",
-                            pos.symbol, pos.ticket, vol_profit_usd,
+                            "[%s] %s MAX_LOSS #%d: $%.2f <= -$%.2f max_loss (%ds). CORTE.",
+                            pos.symbol, monitor_label, pos.ticket, vol_profit_usd,
                             vol_max_loss, int(age_seconds)
                         )
                         self.executor.close_position(pos.ticket)
@@ -1687,10 +1707,15 @@ class TradingEngine:
         # Se tiver posições sintéticas, checa a cada 3s (proteção ativa)
         has_synth = False
         has_forex = False
-        synth_enabled = self._settings.automatic_synthetics.enabled
+        synth_cfg = self._settings.automatic_synthetics
+        synthetic_btc_active = (
+            synth_cfg.enabled and "BTCUSD" in getattr(synth_cfg, "active_symbols", [])
+        )
         open_positions = self.executor.get_open_positions() or []
         for p in open_positions:
-            if any(sn in p.symbol for sn in ("Boom", "Crash", "Volatility")):
+            if any(sn in p.symbol for sn in ("Boom", "Crash", "Volatility")) or (
+                synthetic_btc_active and p.symbol == "BTCUSD"
+            ):
                 has_synth = True
             else:
                 has_forex = True  # posição forex / metals / crypto aberta

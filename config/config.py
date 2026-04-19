@@ -417,6 +417,9 @@ class AutomaticSyntheticsConfig:
         "Volatility 10 Index", "Volatility 25 Index", "Volatility 50 Index",
         "Volatility 75 Index", "Volatility 100 Index",
     ])
+    symbols_synthetic_crypto: List[str] = field(default_factory=lambda: [
+        "BTCUSD",
+    ])
     active_symbols: List[str] = field(default_factory=lambda: [
         "Boom 300 Index", "Boom 500 Index", "Boom 1000 Index",
         "Crash 300 Index", "Crash 500 Index", "Crash 1000 Index",

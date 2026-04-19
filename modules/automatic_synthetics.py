@@ -54,6 +54,8 @@ class SyntheticDecision:
 def _classify_synthetic(symbol: str) -> str:
     """Classifica se o símbolo é boom, crash ou volatility."""
     s = symbol.lower()
+    if s in ("btcusd", "btc/usd") or "bitcoin" in s:
+        return "synthetic_crypto"
     if "boom" in s:
         return "boom"
     if "crash" in s:
@@ -1797,6 +1799,196 @@ class VolatilityEngine:
 
 # ═══════════════════════════ Motor Principal ════════════════════════════════
 
+class SyntheticBtcEngine:
+    """
+    BTCUSD isolado para o perfil synthetic.
+
+    Nao usa o pipeline Forex/Metals/Crypto. A logica e tecnica, conservadora e
+    voltada para operar apenas quando volatilidade, tendencia e estrutura estao
+    coerentes no M5.
+    """
+
+    def __init__(self, settings: Settings) -> None:
+        self.cfg = settings.automatic_synthetics
+
+    def _compute_indicators(self, df: pd.DataFrame) -> dict:
+        close = df["close"]
+        high = df["high"]
+        low = df["low"]
+
+        ema20 = close.ewm(span=20, adjust=False).mean()
+        ema50 = close.ewm(span=50, adjust=False).mean()
+        ema200 = close.ewm(span=200, adjust=False).mean()
+
+        delta = close.diff()
+        gain = delta.where(delta > 0, 0.0).rolling(14).mean()
+        loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
+        rs = gain / loss.replace(0, np.nan)
+        rsi = 100 - (100 / (1 + rs))
+
+        tr = pd.concat([
+            high - low,
+            (high - close.shift()).abs(),
+            (low - close.shift()).abs(),
+        ], axis=1).max(axis=1)
+        atr = tr.rolling(14).mean()
+        atr_avg = atr.rolling(50).mean()
+
+        ema_fast = close.ewm(span=12, adjust=False).mean()
+        ema_slow = close.ewm(span=26, adjust=False).mean()
+        macd = ema_fast - ema_slow
+        macd_signal = macd.ewm(span=9, adjust=False).mean()
+        macd_hist = macd - macd_signal
+
+        sma20 = close.rolling(20).mean()
+        std20 = close.rolling(20).std()
+        bb_upper = sma20 + 2 * std20
+        bb_lower = sma20 - 2 * std20
+        bb_width = bb_upper - bb_lower
+        bb_pos = (close - bb_lower) / bb_width.replace(0, np.nan)
+
+        high_20 = high.rolling(20).max()
+        low_20 = low.rolling(20).min()
+        price = close.iloc[-1]
+        atr_value = atr.iloc[-1] if not pd.isna(atr.iloc[-1]) else 0.0
+
+        return {
+            "price": price,
+            "open": df["open"].iloc[-1],
+            "ema20": ema20.iloc[-1],
+            "ema50": ema50.iloc[-1],
+            "ema200": ema200.iloc[-1],
+            "ema20_prev": ema20.iloc[-4] if len(ema20) >= 4 else ema20.iloc[-1],
+            "rsi": rsi.iloc[-1] if not pd.isna(rsi.iloc[-1]) else 50.0,
+            "atr": atr_value,
+            "atr_avg": atr_avg.iloc[-1] if not pd.isna(atr_avg.iloc[-1]) else atr_value,
+            "adx": _compute_adx(df, 14),
+            "macd_hist": macd_hist.iloc[-1] if not pd.isna(macd_hist.iloc[-1]) else 0.0,
+            "macd_hist_prev": macd_hist.iloc[-2] if len(macd_hist) > 1 and not pd.isna(macd_hist.iloc[-2]) else 0.0,
+            "bb_pos": bb_pos.iloc[-1] if not pd.isna(bb_pos.iloc[-1]) else 0.5,
+            "high_20_prev": high_20.iloc[-2] if len(high_20) > 1 and not pd.isna(high_20.iloc[-2]) else price,
+            "low_20_prev": low_20.iloc[-2] if len(low_20) > 1 and not pd.isna(low_20.iloc[-2]) else price,
+        }
+
+    def _loss_filter(self, df: pd.DataFrame, ind: dict) -> Optional[str]:
+        atr = ind["atr"]
+        atr_avg = ind["atr_avg"]
+        if atr <= 0:
+            return "BTC ATR invalido"
+        if atr_avg > 0 and atr < atr_avg * 0.55:
+            return f"BTC LOW_ACTIVITY: ATR={atr:.2f}<0.55x media"
+        if atr_avg > 0 and atr > atr_avg * 2.80:
+            return f"BTC HIGH_VOLATILITY: ATR={atr / atr_avg:.2f}x media"
+        if _is_move_exhausted(df, atr, lookback=5, mult=6.0):
+            return "BTC movimento esticado: 5v > 6xATR"
+        return None
+
+    def _eval_trend_pullback(self, ind: dict) -> Tuple[Optional[str], str, float]:
+        price = ind["price"]
+        ema20 = ind["ema20"]
+        ema50 = ind["ema50"]
+        ema200 = ind["ema200"]
+        atr = ind["atr"]
+        rsi = ind["rsi"]
+        adx = ind["adx"]
+        macd = ind["macd_hist"]
+        macd_prev = ind["macd_hist_prev"]
+        ema20_slope = ema20 - ind["ema20_prev"]
+
+        if adx < 18:
+            return (None, f"BTC_TP: ADX={adx:.0f}<18", 0.0)
+        ema_dist = min(abs(price - ema20), abs(price - ema50)) / atr if atr > 0 else 999
+        if ema_dist > 1.25:
+            return (None, f"BTC_TP: dist_EMA={ema_dist:.1f}ATR>1.25", 0.0)
+
+        if ema20 > ema50 > ema200 and price > ema50 and ema20_slope > 0:
+            if 42 <= rsi <= 66 and macd >= macd_prev:
+                conf = 0.68 + (0.10 if adx >= 28 else 0.0) + (0.07 if macd > 0 else 0.0)
+                return ("BUY", f"BTC_TREND_PB: EMA20>50>200, pullback={ema_dist:.1f}ATR, RSI={rsi:.0f}, ADX={adx:.0f}", conf)
+            return (None, f"BTC_TP_BUY: RSI={rsi:.0f} ou MACD sem retomada", 0.0)
+
+        if ema20 < ema50 < ema200 and price < ema50 and ema20_slope < 0:
+            if 34 <= rsi <= 58 and macd <= macd_prev:
+                conf = 0.68 + (0.10 if adx >= 28 else 0.0) + (0.07 if macd < 0 else 0.0)
+                return ("SELL", f"BTC_TREND_PB: EMA20<50<200, pullback={ema_dist:.1f}ATR, RSI={rsi:.0f}, ADX={adx:.0f}", conf)
+            return (None, f"BTC_TP_SELL: RSI={rsi:.0f} ou MACD sem retomada", 0.0)
+
+        return (None, "BTC_TP: EMAs sem tendencia alinhada", 0.0)
+
+    def _eval_breakout(self, ind: dict) -> Tuple[Optional[str], str, float]:
+        price = ind["price"]
+        atr = ind["atr"]
+        rsi = ind["rsi"]
+        adx = ind["adx"]
+        margin = atr * 0.15
+        if adx < 20:
+            return (None, f"BTC_BO: ADX={adx:.0f}<20", 0.0)
+        if price > ind["high_20_prev"] + margin and ind["ema20"] > ind["ema50"] and 52 <= rsi <= 72 and ind["macd_hist"] > 0:
+            return ("BUY", f"BTC_BREAKOUT: high20 {price:.2f}>{ind['high_20_prev']:.2f}, RSI={rsi:.0f}, ADX={adx:.0f}", 0.70 + (0.10 if adx >= 30 else 0.0))
+        if price < ind["low_20_prev"] - margin and ind["ema20"] < ind["ema50"] and 28 <= rsi <= 48 and ind["macd_hist"] < 0:
+            return ("SELL", f"BTC_BREAKOUT: low20 {price:.2f}<{ind['low_20_prev']:.2f}, RSI={rsi:.0f}, ADX={adx:.0f}", 0.70 + (0.10 if adx >= 30 else 0.0))
+        return (None, f"BTC_BO: sem breakout valido (RSI={rsi:.0f}, ADX={adx:.0f})", 0.0)
+
+    def _eval_mean_reversion(self, ind: dict) -> Tuple[Optional[str], str, float]:
+        rsi = ind["rsi"]
+        bb_pos = ind["bb_pos"]
+        adx = ind["adx"]
+        bullish = ind["price"] > ind["open"]
+        bearish = ind["price"] < ind["open"]
+        if adx > 18:
+            return (None, f"BTC_MR: ADX={adx:.0f}>18", 0.0)
+        if rsi <= 28 and bb_pos <= 0.08 and bullish and ind["macd_hist"] > ind["macd_hist_prev"]:
+            return ("BUY", f"BTC_MEAN_REV: RSI={rsi:.0f}, BB={bb_pos:.2f}, candle bullish", 0.62)
+        if rsi >= 72 and bb_pos >= 0.92 and bearish and ind["macd_hist"] < ind["macd_hist_prev"]:
+            return ("SELL", f"BTC_MEAN_REV: RSI={rsi:.0f}, BB={bb_pos:.2f}, candle bearish", 0.62)
+        return (None, f"BTC_MR: RSI={rsi:.0f}, BB={bb_pos:.2f} sem extremo confirmado", 0.0)
+
+    def evaluate(self, symbol: str, df: pd.DataFrame) -> Tuple[str, Optional[str], str, float]:
+        if len(df) < 220:
+            return ("NO_TRADE", None, f"BTC dados insuficientes ({len(df)}<220 barras)", 0.0)
+        ind = self._compute_indicators(df)
+        block = self._loss_filter(df, ind)
+        if block:
+            return ("NO_TRADE", None, block, 0.0)
+
+        candidates = []
+        for name, fn in (
+            ("BTC_TREND_PULLBACK", self._eval_trend_pullback),
+            ("BTC_BREAKOUT", self._eval_breakout),
+            ("BTC_MEAN_REVERT", self._eval_mean_reversion),
+        ):
+            direction, reason, conf = fn(ind)
+            if direction:
+                candidates.append((name, direction, reason, conf))
+
+        if not candidates:
+            details = []
+            for fn in (self._eval_trend_pullback, self._eval_breakout, self._eval_mean_reversion):
+                _, reason, _ = fn(ind)
+                details.append(reason[:48])
+            return ("NO_TRADE", None, "BTC sem sinal: " + " | ".join(details), 0.0)
+
+        strategy, direction, reason, confidence = max(candidates, key=lambda x: x[3])
+        return (strategy, direction, reason, confidence)
+
+    def calculate_sl_tp(self, direction: str, price: float, atr: float,
+                        strategy: str = "") -> Tuple[float, float]:
+        if strategy == "BTC_TREND_PULLBACK":
+            sl_mult, tp_mult = 2.2, 3.4
+        elif strategy == "BTC_BREAKOUT":
+            sl_mult, tp_mult = 2.0, 3.0
+        elif strategy == "BTC_MEAN_REVERT":
+            sl_mult, tp_mult = 1.6, 2.2
+        else:
+            sl_mult, tp_mult = 2.0, 3.0
+
+        sl_dist = atr * sl_mult
+        tp_dist = atr * tp_mult
+        if direction == "BUY":
+            return (price - sl_dist, price + tp_dist)
+        return (price + sl_dist, price - tp_dist)
+
+
 class AutomaticSyntheticsEngine:
     """
     Motor dedicado para operação de sintéticos (Deriv).
@@ -1813,6 +2005,7 @@ class AutomaticSyntheticsEngine:
 
         self.boom_crash = BoomCrashEngine(settings)
         self.volatility = VolatilityEngine(settings)
+        self.synthetic_btc = SyntheticBtcEngine(settings)
 
         self._last_trade_time: Dict[str, datetime] = {}
         # v4: Estado para cooldown adaptativo e equity protection
@@ -2083,6 +2276,14 @@ class AutomaticSyntheticsEngine:
                 lot_size = min(lot_size, max_lot_for_loss)
                 logger.info("[Synthetics] %s VOL CAP $%.1f (0.30%%bal): max_lot=%.4f (SL=%.2f, $/lot=%.2f)",
                             symbol, max_loss_usd, max_lot_for_loss, sl_dist, loss_per_lot)
+        elif category == "synthetic_crypto" and sl_dist > 0:
+            max_loss_usd = max(10.0, balance * 0.0025)
+            loss_per_lot = self._calc_loss_per_lot(symbol, "BUY", price_now, sl_dist)
+            if loss_per_lot > 0:
+                max_lot_for_loss = max_loss_usd / loss_per_lot
+                lot_size = min(lot_size, max_lot_for_loss)
+                logger.info("[Synthetics] %s BTC CAP $%.1f (0.25%%bal): max_lot=%.4f (SL=%.2f, $/lot=%.2f)",
+                            symbol, max_loss_usd, max_lot_for_loss, sl_dist, loss_per_lot)
 
         # Primeiro aplica limites, depois floor para volume_step (garante alinhamento)
         lot_size = min(lot_size, hard_max, sym_max)
@@ -2112,6 +2313,15 @@ class AutomaticSyntheticsEngine:
                     logger.warning(
                         "[Synthetics] %s VOL BLOQUEADO: sym_min=%.2f com SL=%.1fpts causaria $%.2f > $%.2f max",
                         symbol, sym_min, sl_dist, loss_at_min, vol_max
+                    )
+                    return 0.0
+            if category == "synthetic_crypto" and sl_dist > 0:
+                btc_max = max(10.0, balance * 0.0025)
+                loss_at_min = sym_min * self._calc_loss_per_lot(symbol, "BUY", price_now, sl_dist)
+                if loss_at_min > btc_max:
+                    logger.warning(
+                        "[Synthetics] %s BTC BLOQUEADO: sym_min=%.2f com SL=%.1fpts causaria $%.2f > $%.2f max",
+                        symbol, sym_min, sl_dist, loss_at_min, btc_max
                     )
                     return 0.0
             lot_size = sym_min
@@ -2184,6 +2394,31 @@ class AutomaticSyntheticsEngine:
             return f"VOL_HTF_CONTRA: SELL bloqueado H1 UP (EMA20={ema20:.2f}>EMA50={ema50:.2f}, P={price:.2f})"
         if direction == "BUY" and ema20 < ema50 and price < ema20:
             return f"VOL_HTF_CONTRA: BUY bloqueado H1 DOWN (EMA20={ema20:.2f}<EMA50={ema50:.2f}, P={price:.2f})"
+        return None
+
+    def _check_btc_htf_trend(self, symbol: str, direction: str) -> Optional[str]:
+        """Filtro macro do BTC sintético: M15 e H1 não podem estar claramente contra."""
+        contra = []
+        for tf in ("M15", "H1"):
+            try:
+                df_htf = self.dc.fetch_ohlcv(symbol, tf, bars=120)
+            except Exception as exc:
+                logger.debug("[BTC_HTF] %s falha ao buscar %s: %s", symbol, tf, exc)
+                continue
+            if df_htf.empty or len(df_htf) < 60:
+                continue
+            close = df_htf["close"]
+            ema20 = close.ewm(span=20, adjust=False).mean().iloc[-1]
+            ema50 = close.ewm(span=50, adjust=False).mean().iloc[-1]
+            price = close.iloc[-1]
+            if direction == "BUY" and ema20 < ema50 and price < ema20:
+                contra.append(f"{tf}:DOWN")
+            elif direction == "SELL" and ema20 > ema50 and price > ema20:
+                contra.append(f"{tf}:UP")
+        if "H1:DOWN" in contra and direction == "BUY":
+            return f"BTC_HTF_CONTRA: BUY bloqueado ({', '.join(contra)})"
+        if "H1:UP" in contra and direction == "SELL":
+            return f"BTC_HTF_CONTRA: SELL bloqueado ({', '.join(contra)})"
         return None
 
     # ── Spike Recovery Analysis ──────────────────────────────────────────────
@@ -2339,6 +2574,8 @@ class AutomaticSyntheticsEngine:
             )
         elif category == "volatility":
             strategy, direction, reason, confidence = self.volatility.evaluate(symbol, df)
+        elif category == "synthetic_crypto":
+            strategy, direction, reason, confidence = self.synthetic_btc.evaluate(symbol, df)
         else:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason=f"Tipo desconhecido: {category}")
@@ -2386,6 +2623,15 @@ class AutomaticSyntheticsEngine:
                             blockReason=f"DIR_BLOCK: {dir_losses} {direction} losses consecutivos, pausa {remaining:.0f}min"
                         )
                     self._consec_dir_losses.setdefault(symbol, {})[direction] = 0
+        elif category == "synthetic_crypto":
+            btc_htf_block = self._check_btc_htf_trend(symbol, direction)
+            if btc_htf_block:
+                logger.info("[Synthetics] %s %s", symbol, btc_htf_block)
+                return SyntheticDecision(
+                    allowed=False, symbol=symbol, category=category,
+                    selectedStrategy=strategy, confidenceScore=confidence,
+                    blockReason=btc_htf_block
+                )
 
         # ── V7.15d: Hard cap em losses consecutivos por símbolo ──────────
         # Drift-trap exige cruzar EMA50, mas em drift forte o preço fica no
@@ -2490,8 +2736,11 @@ class AutomaticSyntheticsEngine:
                 (_low - _close.shift()).abs()
             ], axis=1).max(axis=1)
             atr = _tr.rolling(self.boom_crash.strat.atr_period).mean().iloc[-1]
-        else:
+        elif category == "volatility":
             ind = _compute_base_indicators(df, self.volatility.strat.ema_spans)
+            atr = ind["atr"]
+        else:
+            ind = self.synthetic_btc._compute_indicators(df)
             atr = ind["atr"]
         if atr <= 0 or pd.isna(atr):
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
@@ -2507,8 +2756,11 @@ class AutomaticSyntheticsEngine:
         if category in ("boom", "crash"):
             sl, tp = self.boom_crash.calculate_sl_tp(direction, price, atr, df, symbol)
             sl_dist = abs(price - sl)
-        else:
+        elif category == "volatility":
             sl, tp = self.volatility.calculate_sl_tp(direction, price, atr, df, strategy=strategy, symbol=symbol)
+            sl_dist = abs(price - sl)
+        else:
+            sl, tp = self.synthetic_btc.calculate_sl_tp(direction, price, atr, strategy=strategy)
             sl_dist = abs(price - sl)
 
         # v4: Regime + spike risk para lot sizing adaptativo
@@ -2543,9 +2795,14 @@ class AutomaticSyntheticsEngine:
 
         # V7.6: Guard final — verifica se lot × SL_efetivo cabe no cap proporcional
         # Usa order_calc_profit para cálculo exato
-        if category == "volatility" and info and lot > 0:
+        if category in ("volatility", "synthetic_crypto") and info and lot > 0:
             _acct = mt5.account_info()
-            vol_max_loss = max(15.0, _acct.balance * 0.0030) if _acct else 20.0  # V7.14: 0.20%→0.30% (min $15)
+            if category == "synthetic_crypto" and _acct:
+                vol_max_loss = max(10.0, _acct.balance * 0.0025)
+            elif _acct:
+                vol_max_loss = max(15.0, _acct.balance * 0.0030)
+            else:
+                vol_max_loss = 20.0
             stops_level = getattr(info, 'trade_stops_level', 0)
             point = getattr(info, 'point', 0)
             # V7.14: stops_level×3 era excessivo (323pts vs SL calc 206pts)
@@ -2600,4 +2857,4 @@ class AutomaticSyntheticsEngine:
 
     def is_synthetic_symbol(self, symbol: str) -> bool:
         """Verifica se um símbolo é sintético."""
-        return _classify_synthetic(symbol) in ("boom", "crash", "volatility")
+        return _classify_synthetic(symbol) in ("boom", "crash", "volatility", "synthetic_crypto")

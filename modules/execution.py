@@ -106,7 +106,13 @@ class OrderExecutor:
         end_mins = end_h * 60 + end_m
 
         # Sintéticos (Boom, Crash, Volatility) operam 24/7 — pular filtro de horário
-        is_synth = any(sn in symbol for sn in ("Boom", "Crash", "Volatility"))
+        synth_cfg = getattr(self._settings, "automatic_synthetics", None)
+        synthetic_btc_active = bool(
+            synth_cfg and synth_cfg.enabled and "BTCUSD" in getattr(synth_cfg, "active_symbols", [])
+        )
+        is_synth = any(sn in symbol for sn in ("Boom", "Crash", "Volatility")) or (
+            synthetic_btc_active and symbol == "BTCUSD"
+        )
 
         if not is_synth:
             if end_mins <= start_mins:
