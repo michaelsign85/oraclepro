@@ -1446,67 +1446,36 @@ class TradingEngine:
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # V8.3: ATR REAL-TIME — evita fallback errado após restart do bot.
-                    # Fallback pos.price_open*0.007 dava 238pts para V75@34000 vs ATR real ~65pts
-                    # → faixas de trailing triggavam tarde demais e BB_CENTRAL_EXIT fechava antes.
-                    _rates_live = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 15)
-                    if _rates_live is not None and len(_rates_live) >= 14:
-                        _tr = [max(_rates_live[i]['high'] - _rates_live[i]['low'],
-                                   abs(_rates_live[i]['high'] - _rates_live[i-1]['close']),
-                                   abs(_rates_live[i]['low'] - _rates_live[i-1]['close']))
-                               for i in range(1, len(_rates_live))]
-                        entry_atr = sum(_tr) / len(_tr)
-                    else:
-                        entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, pos.price_open * 0.003)
+                    # V7.15: Faixas de trailing baseadas em ATR (não mais %)
+                    # Resolvem o problema de % ser muito apertado para Vol 100 (0.03%=0.2pts)
+                    # ATR padrão ~5pts Vol100, ~120pts Vol75 — faixas escalam corretamente
+                    entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, pos.price_open * 0.007)
 
-                    # ── V8.3 EARLY LOSS EXIT ─────────────────────────────────────────────────
-                    # Corte preventivo: loss > 1.5×ATR×lot E 2+ velas M5 adversas → fecha cedo
-                    # Evita que losses de $4-5 virem $20-25 quando mercado tem momentum forte contra
-                    _early_loss_usd = -(entry_atr * pos.volume * 1.5)
-                    _early_loss_usd = max(_early_loss_usd, -6.0)  # Mínimo -$6 para não cortar cedo demais
-                    if vol_profit_usd < _early_loss_usd and age_seconds >= 120:
-                        _rates_chk = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 4)
-                        if _rates_chk is not None and len(_rates_chk) >= 3:
-                            _adv = sum(1 for r in _rates_chk[-3:]
-                                       if (is_buy and r['close'] < r['open']) or
-                                          (not is_buy and r['close'] > r['open']))
-                            if _adv >= 2:
+                    # ── VOLATILITY BB CENTRAL EXIT ──
+                    # Proteção pedida pelo usuário: Fechar operação se tocar a BB Central (retroceder)
+                    if vol_profit_usd > 1.50:  # Garante pelo menos $1.50 de lucro antes de ativar
+                        rates20 = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 20)
+                        if rates20 is not None and len(rates20) == 20:
+                            sma20 = sum(r['close'] for r in rates20) / 20.0
+                            
+                            if not is_buy and current_price >= sma20:
                                 logger.warning(
-                                    "[%s] VOL EARLY_EXIT #%d: Loss=$%.2f (lim=$%.2f), "
-                                    "%d velas adversas (%ds). CORTE preventivo.",
-                                    pos.symbol, pos.ticket, vol_profit_usd,
-                                    _early_loss_usd, _adv, int(age_seconds)
+                                    "[%s] VOL BB_CENTRAL_EXIT SELL #%d: Retraiu e tocou SMA20 (%.5f). Garantiu $%.2f",
+                                    pos.symbol, pos.ticket, sma20, vol_profit_usd
                                 )
                                 self.executor.close_position(pos.ticket)
-                                self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
+                                self.auto_synth_engine.record_trade_result(pos.symbol, "win")
                                 self._cleanup_peak(peak_key, pos.symbol)
                                 continue
-
-                    # ── V8.3 SMA20 PROTECT (substitui BB_CENTRAL_EXIT) ──────────────────────
-                    # Quando preço toca SMA20 com lucro > $1.50: NÃO fechar → mover SL para breakeven
-                    # Antes: fecha a $1.5-2.5. Agora: SL na entrada, trade continua → captura $5-8+
-                    if vol_profit_usd > 1.50:
-                        _rates20 = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 20)
-                        if _rates20 is not None and len(_rates20) == 20:
-                            _sma20 = sum(r['close'] for r in _rates20) / 20.0
-                            if not is_buy and current_price >= _sma20:
-                                _new_sl = round(pos.price_open, digits)
-                                if pos.sl == 0 or _new_sl < pos.sl:
-                                    self.executor.modify_position(pos.ticket, sl=_new_sl, tp=pos.tp)
-                                    logger.info(
-                                        "[%s] VOL SMA20_LOCK SELL #%d: SMA20=%.5f tocada, "
-                                        "SL→BE %.5f (profit=$%.2f). Riding on.",
-                                        pos.symbol, pos.ticket, _sma20, _new_sl, vol_profit_usd
-                                    )
-                            elif is_buy and current_price <= _sma20:
-                                _new_sl = round(pos.price_open, digits)
-                                if pos.sl == 0 or _new_sl > pos.sl:
-                                    self.executor.modify_position(pos.ticket, sl=_new_sl, tp=pos.tp)
-                                    logger.info(
-                                        "[%s] VOL SMA20_LOCK BUY #%d: SMA20=%.5f tocada, "
-                                        "SL→BE %.5f (profit=$%.2f). Riding on.",
-                                        pos.symbol, pos.ticket, _sma20, _new_sl, vol_profit_usd
-                                    )
+                            elif is_buy and current_price <= sma20:
+                                logger.warning(
+                                    "[%s] VOL BB_CENTRAL_EXIT BUY #%d: Retraiu e tocou SMA20 (%.5f). Garantiu $%.2f",
+                                    pos.symbol, pos.ticket, sma20, vol_profit_usd
+                                )
+                                self.executor.close_position(pos.ticket)
+                                self.auto_synth_engine.record_trade_result(pos.symbol, "win")
+                                self._cleanup_peak(peak_key, pos.symbol)
+                                continue
 
                     # Faixa 0 (BREAKEVEN): lucro > 0.5×ATR → trava 25%
                     if current_pnl_pts > entry_atr * 0.5:
