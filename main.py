@@ -1449,64 +1449,90 @@ class TradingEngine:
                     # V8.3: ATR REAL-TIME — evita fallback errado após restart do bot.
                     # Fallback pos.price_open*0.007 dava 238pts para V75@34000 vs ATR real ~65pts
                     # → faixas de trailing triggavam tarde demais e BB_CENTRAL_EXIT fechava antes.
-                    _rates_live = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 15)
+                    # Busca 25 velas para: ATR (últimas 15) + EMA21 (21+) + check candles (últimas 3)
+                    _rates_live = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 25)
                     if _rates_live is not None and len(_rates_live) >= 14:
-                        _tr = [max(_rates_live[i]['high'] - _rates_live[i]['low'],
-                                   abs(_rates_live[i]['high'] - _rates_live[i-1]['close']),
-                                   abs(_rates_live[i]['low'] - _rates_live[i-1]['close']))
-                               for i in range(1, len(_rates_live))]
+                        _tr_src = _rates_live[-15:]
+                        _tr = [max(_tr_src[i]['high'] - _tr_src[i]['low'],
+                                   abs(_tr_src[i]['high'] - _tr_src[i-1]['close']),
+                                   abs(_tr_src[i]['low'] - _tr_src[i-1]['close']))
+                               for i in range(1, len(_tr_src))]
                         entry_atr = sum(_tr) / len(_tr)
                     else:
                         entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, pos.price_open * 0.003)
 
-                    # ── V8.3 EARLY LOSS EXIT ──────────────────────────────────────────────────────
-                    # Corte preventivo: loss > 1.5×ATR×lot E 2+ velas M5 adversas → fecha cedo
-                    # Evita que losses de $4-5 virem $20-25 quando mercado tem momentum forte contra
+                    # ── AIRA LOSS EXIT ────────────────────────────────────────────────────────────
+                    # Corte inteligente: loss > 1.5×ATR×lot E 2+ velas adversas E age >= 120s
+                    # AIRA confirma: só corta se EMA virou contra (sem recuperação)
+                    # Se EMA ainda alinhado = pullback em tendência → aguarda recuperação
                     _early_loss_usd = -(entry_atr * pos.volume * 1.5)
-                    _early_loss_usd = max(_early_loss_usd, -6.0)  # Mínimo -$6 para não cortar cedo demais
+                    _early_loss_usd = max(_early_loss_usd, -6.0)  # Mínimo -$6
                     if vol_profit_usd < _early_loss_usd and age_seconds >= 120:
-                        _rates_chk = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 4)
-                        if _rates_chk is not None and len(_rates_chk) >= 3:
-                            _adv = sum(1 for r in _rates_chk[-3:]
+                        _adv = 0
+                        if _rates_live is not None and len(_rates_live) >= 3:
+                            _adv = sum(1 for r in _rates_live[-3:]
                                        if (is_buy and r['close'] < r['open']) or
                                           (not is_buy and r['close'] > r['open']))
-                            if _adv >= 2:
+                        if _adv >= 2:
+                            _tech_loss = self._synth_m5_tech_check(_rates_live, is_buy) \
+                                if _rates_live is not None else {'ema_aligned': False, 'rsi': 50.0}
+                            if not _tech_loss['ema_aligned']:
+                                # EMA virou contra: momentum confirmado, sem chance de recuperação
                                 logger.warning(
-                                    "[%s] VOL EARLY_EXIT #%d: Loss=$%.2f (lim=$%.2f), "
-                                    "%d velas adversas (%ds). CORTE preventivo.",
+                                    "[%s] VOL AIRA_LOSS_CUT #%d: Loss=$%.2f (lim=$%.2f), "
+                                    "%d velas adversas, EMA contra (RSI=%.1f). CORTE.",
                                     pos.symbol, pos.ticket, vol_profit_usd,
-                                    _early_loss_usd, _adv, int(age_seconds)
+                                    _early_loss_usd, _adv, _tech_loss['rsi']
                                 )
                                 self.executor.close_position(pos.ticket)
                                 self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
                                 self._cleanup_peak(peak_key, pos.symbol)
                                 continue
+                            else:
+                                # EMA ainda alinhado: pullback em tendência, pode recuperar
+                                logger.info(
+                                    "[%s] VOL AIRA_HOLD #%d: Loss=$%.2f, %d velas adversas "
+                                    "MAS EMA ainda alinhado (RSI=%.1f). Aguardando recuperação.",
+                                    pos.symbol, pos.ticket, vol_profit_usd, _adv, _tech_loss['rsi']
+                                )
 
-                    # ── VOLATILITY BB CENTRAL EXIT ──
-                    # Proteção pedida pelo usuário: Fechar operação se tocar a BB Central (retroceder)
-                    if vol_profit_usd > 1.50:  # Garante pelo menos $1.50 de lucro antes de ativar
-                        rates20 = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 20)
-                        if rates20 is not None and len(rates20) == 20:
-                            sma20 = sum(r['close'] for r in rates20) / 20.0
-                            
-                            if not is_buy and current_price >= sma20:
-                                logger.warning(
-                                    "[%s] VOL BB_CENTRAL_EXIT SELL #%d: Retraiu e tocou SMA20 (%.5f). Garantiu $%.2f",
-                                    pos.symbol, pos.ticket, sma20, vol_profit_usd
-                                )
-                                self.executor.close_position(pos.ticket)
-                                self.auto_synth_engine.record_trade_result(pos.symbol, "win")
-                                self._cleanup_peak(peak_key, pos.symbol)
-                                continue
-                            elif is_buy and current_price <= sma20:
-                                logger.warning(
-                                    "[%s] VOL BB_CENTRAL_EXIT BUY #%d: Retraiu e tocou SMA20 (%.5f). Garantiu $%.2f",
-                                    pos.symbol, pos.ticket, sma20, vol_profit_usd
-                                )
-                                self.executor.close_position(pos.ticket)
-                                self.auto_synth_engine.record_trade_result(pos.symbol, "win")
-                                self._cleanup_peak(peak_key, pos.symbol)
-                                continue
+                    # ── VOLATILITY SMA20 SMART EXIT (AIRA WIN) ──────────────────────────────────
+                    # Antes: fechava qualquer toque na SMA20 → micro wins de $1.50-$2.50
+                    # Agora: verifica EMA8/21 — se trend intacto → move SL para BE e deixa rodar
+                    #        só fecha quando EMA virou contra (reversão técnica confirmada)
+                    if vol_profit_usd > 1.50:
+                        rates22 = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 22)
+                        if rates22 is not None and len(rates22) >= 20:
+                            sma20 = sum(r['close'] for r in rates22[-20:]) / 20.0
+                            price_at_sma20 = (
+                                (not is_buy and current_price >= sma20) or
+                                (is_buy and current_price <= sma20)
+                            )
+                            if price_at_sma20:
+                                _tech_win = self._synth_m5_tech_check(rates22, is_buy)
+                                if _tech_win['ema_aligned']:
+                                    # EMA ainda alinhado: SMA20 é suporte/resistência, não reversão
+                                    # Move SL para próximo da entrada e deixa trade continuar
+                                    logger.info(
+                                        "[%s] VOL SMA20_HOLD #%d: Tocou SMA20 (%.5f) mas EMA "
+                                        "alinhado (RSI=%.1f, $%.2f). SL→BE, trade continua.",
+                                        pos.symbol, pos.ticket, sma20,
+                                        _tech_win['rsi'], vol_profit_usd
+                                    )
+                                    self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                             min_dist, digits, is_buy, lock_pct=0.10)
+                                else:
+                                    # EMA virou contra: reversão confirmada — fechar e garantir lucro
+                                    logger.warning(
+                                        "[%s] VOL SMA20_REV_EXIT #%d: Tocou SMA20 (%.5f) + "
+                                        "EMA virou contra (RSI=%.1f). Fechando $%.2f.",
+                                        pos.symbol, pos.ticket, sma20,
+                                        _tech_win['rsi'], vol_profit_usd
+                                    )
+                                    self.executor.close_position(pos.ticket)
+                                    self.auto_synth_engine.record_trade_result(pos.symbol, "win")
+                                    self._cleanup_peak(peak_key, pos.symbol)
+                                    continue
 
                     # Faixa 0 (BREAKEVEN): lucro > 0.5×ATR → trava 25%
                     if current_pnl_pts > entry_atr * 0.5:
@@ -1540,6 +1566,43 @@ class TradingEngine:
 
             except Exception as exc:
                 logger.debug("Erro monitor sintéticos [%s]: %s", pos.symbol, exc)
+
+    def _synth_m5_tech_check(self, rates: list, is_buy: bool) -> dict:
+        """
+        Análise técnica leve (EMA8/21 + RSI7) sobre rates M5 já carregados.
+        Usada pelo AIRA Sintético para decisões de loss e win sem nova chamada MT5.
+        Retorna: {ema_aligned, rsi_aligned, rsi, ema8, ema21}
+        """
+        closes = [r['close'] for r in rates]
+
+        def _calc_ema(data, n):
+            k = 2.0 / (n + 1)
+            v = data[0]
+            for x in data[1:]:
+                v = x * k + v * (1 - k)
+            return v
+
+        ema8  = _calc_ema(closes, 8)  if len(closes) >= 8  else closes[-1]
+        ema21 = _calc_ema(closes, 21) if len(closes) >= 21 else closes[-1]
+
+        # RSI(7) simples
+        rsi = 50.0
+        if len(closes) >= 8:
+            diffs  = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
+            gains  = [max(d, 0)  for d in diffs[-7:]]
+            losses = [max(-d, 0) for d in diffs[-7:]]
+            ag = sum(gains)  / 7
+            al = sum(losses) / 7
+            if al > 0:
+                rsi = 100 - 100 / (1 + ag / al)
+            elif ag > 0:
+                rsi = 100.0
+
+        ema_aligned = (ema8 > ema21) if is_buy else (ema8 < ema21)
+        rsi_aligned = (rsi > 50)     if is_buy else (rsi < 50)
+
+        return {'ema_aligned': ema_aligned, 'rsi_aligned': rsi_aligned,
+                'rsi': rsi, 'ema8': ema8, 'ema21': ema21}
 
     def _move_sl_to_protect(self, pos, current_price: float, pnl_pts: float,
                             min_dist: float, digits: int, is_buy: bool,
