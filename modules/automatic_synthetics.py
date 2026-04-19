@@ -799,6 +799,15 @@ class _PullbackEntryEngine:
             if not (self.strat.boom_rsi_entry_min <= ctx.rsi <= self.strat.boom_rsi_entry_max):
                 return (False, f"RSI fora zona Boom SELL: {ctx.rsi:.1f}", 0.0)
             if not pulled_back:
+                compact_drift = (
+                    ctx.ema20_distance_atr <= self.strat.max_entry_ema20_distance_atr
+                    and ctx.adx >= self.strat.continuation_adx_min
+                    and ctx.price < ctx.ema20
+                    and ctx.stoch_k < 65
+                    and ctx.rsi < 50
+                )
+                if compact_drift:
+                    return (True, f"ContinuationEntry OK: drift_sell_compacto, dist={ctx.ema20_distance_atr:.2f}ATR", 0.28)
                 drift_resume = (
                     ctx.adx >= self.strat.continuation_adx_min
                     and ctx.price < ctx.ema20
@@ -818,6 +827,15 @@ class _PullbackEntryEngine:
         if not (self.strat.crash_rsi_entry_min <= ctx.rsi <= self.strat.crash_rsi_entry_max):
             return (False, f"RSI fora zona Crash BUY: {ctx.rsi:.1f}", 0.0)
         if not pulled_back:
+            compact_drift = (
+                ctx.ema20_distance_atr <= self.strat.max_entry_ema20_distance_atr
+                and ctx.adx >= self.strat.continuation_adx_min
+                and ctx.price > ctx.ema20
+                and ctx.stoch_k > 35
+                and ctx.rsi > 50
+            )
+            if compact_drift:
+                return (True, f"ContinuationEntry OK: drift_buy_compacto, dist={ctx.ema20_distance_atr:.2f}ATR", 0.28)
             drift_resume = (
                 ctx.adx >= self.strat.continuation_adx_min
                 and ctx.price > ctx.ema20
@@ -1872,10 +1890,21 @@ class SyntheticBtcEngine:
         low_20 = low.rolling(20).min()
         price = close.iloc[-1]
         atr_value = atr.iloc[-1] if not pd.isna(atr.iloc[-1]) else 0.0
+        open_last = float(df["open"].iloc[-1])
+        close_prev = float(close.iloc[-2]) if len(close) > 1 else float(price)
+        last_bullish = float(price) > open_last
+        last_bearish = float(price) < open_last
+        recent_bearish = int((df["close"].iloc[-3:] < df["open"].iloc[-3:]).sum()) if len(df) >= 3 else 0
+        recent_bullish = int((df["close"].iloc[-3:] > df["open"].iloc[-3:]).sum()) if len(df) >= 3 else 0
 
         return {
             "price": price,
-            "open": df["open"].iloc[-1],
+            "open": open_last,
+            "close_prev": close_prev,
+            "last_bullish": last_bullish,
+            "last_bearish": last_bearish,
+            "recent_bearish": recent_bearish,
+            "recent_bullish": recent_bullish,
             "ema20": ema20.iloc[-1],
             "ema50": ema50.iloc[-1],
             "ema200": ema200.iloc[-1],
@@ -1916,23 +1945,31 @@ class SyntheticBtcEngine:
         macd_prev = ind["macd_hist_prev"]
         ema20_slope = ema20 - ind["ema20_prev"]
 
-        if adx < 18:
-            return (None, f"BTC_TP: ADX={adx:.0f}<18", 0.0)
+        if adx < 22:
+            return (None, f"BTC_TP: ADX={adx:.0f}<22", 0.0)
         ema_dist = min(abs(price - ema20), abs(price - ema50)) / atr if atr > 0 else 999
-        if ema_dist > 1.25:
-            return (None, f"BTC_TP: dist_EMA={ema_dist:.1f}ATR>1.25", 0.0)
+        if ema_dist > 1.10:
+            return (None, f"BTC_TP: dist_EMA={ema_dist:.1f}ATR>1.10", 0.0)
 
-        if ema20 > ema50 > ema200 and price > ema50 and ema20_slope > 0:
-            if 42 <= rsi <= 66 and macd >= macd_prev:
+        if ema20 > ema50 > ema200 and price > ema20 and ema20_slope > 0:
+            if not (ind["last_bullish"] and price > ind["close_prev"]):
+                return (None, "BTC_TP_BUY: sem candle bullish de retomada acima da EMA20", 0.0)
+            if ind["recent_bearish"] >= 2:
+                return (None, f"BTC_TP_BUY: {ind['recent_bearish']} candles bearish recentes", 0.0)
+            if 48 <= rsi <= 64 and macd > 0 and macd >= macd_prev:
                 conf = 0.68 + (0.10 if adx >= 28 else 0.0) + (0.07 if macd > 0 else 0.0)
                 return ("BUY", f"BTC_TREND_PB: EMA20>50>200, pullback={ema_dist:.1f}ATR, RSI={rsi:.0f}, ADX={adx:.0f}", conf)
-            return (None, f"BTC_TP_BUY: RSI={rsi:.0f} ou MACD sem retomada", 0.0)
+            return (None, f"BTC_TP_BUY: RSI={rsi:.0f} fora[48-64] ou MACD<=0/sem retomada", 0.0)
 
-        if ema20 < ema50 < ema200 and price < ema50 and ema20_slope < 0:
-            if 34 <= rsi <= 58 and macd <= macd_prev:
+        if ema20 < ema50 < ema200 and price < ema20 and ema20_slope < 0:
+            if not (ind["last_bearish"] and price < ind["close_prev"]):
+                return (None, "BTC_TP_SELL: sem candle bearish de retomada abaixo da EMA20", 0.0)
+            if ind["recent_bullish"] >= 2:
+                return (None, f"BTC_TP_SELL: {ind['recent_bullish']} candles bullish recentes", 0.0)
+            if 36 <= rsi <= 52 and macd < 0 and macd <= macd_prev:
                 conf = 0.68 + (0.10 if adx >= 28 else 0.0) + (0.07 if macd < 0 else 0.0)
                 return ("SELL", f"BTC_TREND_PB: EMA20<50<200, pullback={ema_dist:.1f}ATR, RSI={rsi:.0f}, ADX={adx:.0f}", conf)
-            return (None, f"BTC_TP_SELL: RSI={rsi:.0f} ou MACD sem retomada", 0.0)
+            return (None, f"BTC_TP_SELL: RSI={rsi:.0f} fora[36-52] ou MACD>=0/sem retomada", 0.0)
 
         return (None, "BTC_TP: EMAs sem tendencia alinhada", 0.0)
 
@@ -1942,11 +1979,11 @@ class SyntheticBtcEngine:
         rsi = ind["rsi"]
         adx = ind["adx"]
         margin = atr * 0.15
-        if adx < 20:
-            return (None, f"BTC_BO: ADX={adx:.0f}<20", 0.0)
-        if price > ind["high_20_prev"] + margin and ind["ema20"] > ind["ema50"] and 52 <= rsi <= 72 and ind["macd_hist"] > 0:
+        if adx < 24:
+            return (None, f"BTC_BO: ADX={adx:.0f}<24", 0.0)
+        if price > ind["high_20_prev"] + margin and ind["ema20"] > ind["ema50"] and 54 <= rsi <= 70 and ind["macd_hist"] > 0 and ind["last_bullish"]:
             return ("BUY", f"BTC_BREAKOUT: high20 {price:.2f}>{ind['high_20_prev']:.2f}, RSI={rsi:.0f}, ADX={adx:.0f}", 0.70 + (0.10 if adx >= 30 else 0.0))
-        if price < ind["low_20_prev"] - margin and ind["ema20"] < ind["ema50"] and 28 <= rsi <= 48 and ind["macd_hist"] < 0:
+        if price < ind["low_20_prev"] - margin and ind["ema20"] < ind["ema50"] and 30 <= rsi <= 46 and ind["macd_hist"] < 0 and ind["last_bearish"]:
             return ("SELL", f"BTC_BREAKOUT: low20 {price:.2f}<{ind['low_20_prev']:.2f}, RSI={rsi:.0f}, ADX={adx:.0f}", 0.70 + (0.10 if adx >= 30 else 0.0))
         return (None, f"BTC_BO: sem breakout valido (RSI={rsi:.0f}, ADX={adx:.0f})", 0.0)
 
