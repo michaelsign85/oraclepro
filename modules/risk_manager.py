@@ -382,6 +382,7 @@ class RiskManager:
             # (BUY: profit = bid - ask_entry, spread já pago)
             buffer = 2 * info.point
             activation_dist = max(atr * activation_mult, min_dist + buffer)
+            be_buffer = atr * 0.15 if self._is_volatile_asset(pos.symbol) else 0.0
 
             if pos.type == mt5.ORDER_TYPE_BUY:
                 current = tick.bid
@@ -392,7 +393,7 @@ class RiskManager:
                     continue
 
                 # Breakeven = preço de entrada (sem adicionar spread)
-                be_sl = round(pos.price_open, digits)
+                be_sl = round(pos.price_open + be_buffer, digits)
 
                 # Garantir que SL respeita min_dist do broker
                 max_allowed_sl = round(current - min_dist, digits) if min_dist > 0 else current
@@ -417,7 +418,7 @@ class RiskManager:
                 if profit_dist < activation_dist:
                     continue
 
-                be_sl = round(pos.price_open, digits)
+                be_sl = round(pos.price_open - be_buffer, digits)
 
                 # Garantir que SL respeita min_dist do broker
                 min_allowed_sl = round(current + min_dist, digits) if min_dist > 0 else current
@@ -931,9 +932,12 @@ class RiskManager:
 
                     # Detectar regime RANGING: EMA8 ≈ EMA21 + RSI entre 40-60
                     ema_gap_pct = abs(ema8 - ema21) / close.iloc[-1] if close.iloc[-1] > 0 else 0
-                    is_ranging = (ema_gap_pct < 0.0003 and 40 <= rsi_now <= 60)
+                    is_volatile = self._is_volatile_asset(pos.symbol)
+                    ranging_gap_threshold = 0.0008 if is_volatile else 0.0003
+                    is_ranging = (ema_gap_pct < ranging_gap_threshold and 40 <= rsi_now <= 60)
+                    ranging_override_pct = 40 if is_volatile else 60
 
-                    if is_ranging:
+                    if is_ranging and loss_pct_atr < ranging_override_pct:
                         logger.info(
                             "🧠 SPM LOSS [%s #%d %s] $%.2f (%.0f%% ATR) — RANGING detectado, aguardando reversão à média",
                             pos_dir, pos.ticket, pos.symbol,
@@ -945,8 +949,17 @@ class RiskManager:
                     loss_signals = 0
                     loss_details = []
 
+                    if loss_pct_atr >= 120:
+                        logger.warning(
+                            "SPM HARD CUT %s #%d %s - PERDA CATASTROFICA $%.2f (%.0f%% ATR, %.0fmin) - fechando incondicionalmente",
+                            pos_dir, pos.ticket, pos.symbol,
+                            dollar_profit, loss_pct_atr, pos_age_sec / 60,
+                        )
+                        self._executor.close_position(pos.ticket, pos.symbol)
+                        continue
+
                     if is_buy:
-                        if rsi_now < 35 and rsi_now < rsi_prev - 2:
+                        if rsi_now < 40 and rsi_now < rsi_prev - 2:
                             loss_signals += 1
                             loss_details.append(f"RSI caindo ({rsi_prev:.0f}→{rsi_now:.0f})")
                         if macd_now < macd_prev < 0:
@@ -956,7 +969,7 @@ class RiskManager:
                             loss_signals += 1
                             loss_details.append(f"EMA8<EMA21")
                     else:
-                        if rsi_now > 65 and rsi_now > rsi_prev + 2:
+                        if rsi_now > 60 and rsi_now > rsi_prev + 2:
                             loss_signals += 1
                             loss_details.append(f"RSI subindo ({rsi_prev:.0f}→{rsi_now:.0f})")
                         if macd_now > macd_prev > 0:
@@ -970,18 +983,32 @@ class RiskManager:
                     should_cut = False
                     cut_reason = ""
 
+                    if is_volatile:
+                        if loss_pct_atr >= 50 and loss_signals >= 1:
+                            should_cut = True
+                            cut_reason = f"EMERGENCIA VOL: {loss_pct_atr:.0f}% ATR + {loss_signals}/3 sinais"
+                        elif pos_age_sec >= 900 and loss_pct_atr >= 40 and loss_signals >= 2:
+                            should_cut = True
+                            cut_reason = f"PROLONGADA VOL ({pos_age_sec/60:.0f}min): {loss_pct_atr:.0f}% ATR + {loss_signals}/3 sinais"
+                        elif loss_pct_atr >= 45 and loss_signals >= 2:
+                            should_cut = True
+                            cut_reason = f"CORTE VOL: {loss_pct_atr:.0f}% ATR + {loss_signals}/3 sinais ({pos_age_sec/60:.0f}min)"
+                        elif pos_age_sec >= 1500 and loss_pct_atr >= 35 and loss_signals >= 3:
+                            should_cut = True
+                            cut_reason = f"CORTE TOTAL VOL ({pos_age_sec/60:.0f}min): {loss_pct_atr:.0f}% ATR + TODOS sinais contra"
+
                     # Emergência: loss >= 70% ATR + 1 sinal = fechar
-                    if loss_pct_atr >= 70 and loss_signals >= 1:
+                    if not should_cut and loss_pct_atr >= 70 and loss_signals >= 1:
                         should_cut = True
                         cut_reason = f"EMERGÊNCIA: {loss_pct_atr:.0f}% ATR + {loss_signals}/3 sinais"
 
                     # 20+ min aberta: loss >= 55% ATR + 2 sinais
-                    elif pos_age_sec >= 1200 and loss_pct_atr >= 55 and loss_signals >= 2:
+                    elif not should_cut and pos_age_sec >= 1200 and loss_pct_atr >= 55 and loss_signals >= 2:
                         should_cut = True
                         cut_reason = f"PROLONGADA ({pos_age_sec/60:.0f}min): {loss_pct_atr:.0f}% ATR + {loss_signals}/3 sinais"
 
                     # 10-20 min aberta: loss >= 60% ATR + 2 sinais
-                    elif loss_pct_atr >= 60 and loss_signals >= 2:
+                    elif not should_cut and loss_pct_atr >= 60 and loss_signals >= 2:
                         should_cut = True
                         cut_reason = f"CORTE: {loss_pct_atr:.0f}% ATR + {loss_signals}/3 sinais ({pos_age_sec/60:.0f}min)"
 
