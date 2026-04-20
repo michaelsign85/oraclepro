@@ -423,10 +423,6 @@ class TradingEngine:
                         )
                         return
 
-                if symbol.upper() in {"XAUUSD", "BTCUSD"}:
-                    if self._volatility_spike_filter(signal.direction, df_enriched, symbol):
-                        return
-
                 filter_result = self._signal_quality_filter(
                     signal.direction, df_enriched, symbol
                 )
@@ -509,73 +505,6 @@ class TradingEngine:
             logger.error("[Synth:%s] Erro ao processar: %s", symbol, exc)
 
     # ── Filtro de Qualidade Multi-Timeframe ──────────────────────────────────
-
-    def _volatility_spike_filter(
-        self, direction: str, df: pd.DataFrame, symbol: str
-    ) -> bool:
-        """
-        c997e56e guard for XAU/BTC: avoid entries after extreme volatility.
-
-        Returns True when the entry should be blocked.
-        """
-        try:
-            if "atr" not in df.columns or len(df) < 50:
-                return False
-
-            atr_recent = df["atr"].iloc[-1]
-            if atr_recent <= 0:
-                return False
-
-            atr_ref = df["atr"].iloc[-30:-5].mean()
-            if atr_ref <= 0:
-                atr_ref = atr_recent
-
-            atr_ratio = atr_recent / atr_ref
-            if atr_ratio > 2.0:
-                logger.info(
-                    "[%s] %s BLOQUEADO - ATR spike (ratio=%.2f: atual=%.5f vs ref=%.5f)",
-                    symbol, direction, atr_ratio, atr_recent, atr_ref,
-                )
-                return True
-
-            for i in range(-3, 0):
-                candle = df.iloc[i]
-                body = abs(candle["close"] - candle["open"])
-                full_range = candle["high"] - candle["low"]
-
-                if body > 2.5 * atr_ref or full_range > 3.5 * atr_ref:
-                    logger.info(
-                        "[%s] %s BLOQUEADO - spike candle [%d] "
-                        "(body=%.5f range=%.5f vs ATR_ref=%.5f)",
-                        symbol, direction, i, body, full_range, atr_ref,
-                    )
-                    return True
-
-            directional_sum = 0.0
-            for i in range(-6, 0):
-                candle = df.iloc[i]
-                candle_body = candle["close"] - candle["open"]
-                if direction == "BUY" and candle_body > 0:
-                    directional_sum += candle_body
-                elif direction == "SELL" and candle_body < 0:
-                    directional_sum += abs(candle_body)
-
-            if directional_sum > 4.0 * atr_ref:
-                logger.info(
-                    "[%s] %s BLOQUEADO - move estendido "
-                    "(sum=%.5f > 4.0xATR_ref=%.5f)",
-                    symbol, direction, directional_sum, 4.0 * atr_ref,
-                )
-                return True
-
-            return False
-
-        except Exception as exc:
-            logger.warning(
-                "[%s] Erro no filtro de spike: %s - permitindo sinal",
-                symbol, exc,
-            )
-            return False
 
     def _btc_multi_tf_extreme_context(self, symbol: str, df_current: pd.DataFrame) -> dict:
         """
