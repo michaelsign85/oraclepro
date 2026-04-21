@@ -1320,7 +1320,7 @@ class TradingEngine:
 
         # LOSS: cooldown curto adaptativo (2 min no M5) — AIRA Tri-TF
         _loss_cd_map = {"M1": 60, "M5": 120, "M15": 300, "M30": 600, "H1": 900}
-        min_open_time_loss = _loss_cd_map.get(self._settings.trading.timeframe, 120)
+        min_open_time_loss_default = _loss_cd_map.get(self._settings.trading.timeframe, 120)
 
         positions = self.executor.get_open_positions()
         if not positions:
@@ -1346,6 +1346,9 @@ class TradingEngine:
                 pos_age = self._get_position_age_sec(pos)
                 is_buy  = pos.type == mt5.ORDER_TYPE_BUY
                 pos_dir = "BUY" if is_buy else "SELL"
+                category = self._settings.get_symbol_strategy(sym)
+                category_name = getattr(category, "category", "forex") if category else "forex"
+                min_open_time_loss = 300 if category_name in {"forex", "forex_volatile"} else min_open_time_loss_default
 
                 # ════════════════════════════════════════════════════════════
                 # ── AIRA LOSS: Tri-Timeframe (M5+M15+H1) — ativa em 2 min ─

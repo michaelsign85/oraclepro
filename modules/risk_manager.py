@@ -654,14 +654,12 @@ class RiskManager:
             try:
                 category = self._get_symbol_category(pos.symbol)
                 is_volatile = category in self._VOLATILE_CATEGORIES
-                is_forex = category == "forex"
 
-                # BB Lock aplica-se a metals, crypto E forex
-                if not is_volatile and not is_forex:
+                # Forex ficou mais consistente sem BB Profit Lock.
+                if not is_volatile:
                     continue
 
-                # Cooldown adaptativo: forex scalping usa 60s, metals/crypto usam 600s
-                cooldown_sec = 60 if is_forex else 600
+                cooldown_sec = 600
                 if self._get_position_age_sec(pos) < cooldown_sec:
                     continue
 
@@ -691,9 +689,7 @@ class RiskManager:
                 if atr <= 0:
                     continue
 
-                # Lucro mínimo: forex scalping=0.3×ATR | metals/crypto=0.5×ATR
-                min_profit_mult = 0.3 if is_forex else 0.5
-                if profit_dist < atr * min_profit_mult:
+                if profit_dist < atr * 0.5:
                     continue
 
                 # ── Calcular Bollinger Bands (20, 2) ─────────────────────
@@ -705,12 +701,8 @@ class RiskManager:
                 current_high = float(high.iloc[-1])
                 current_low = float(low.iloc[-1])
 
-                # Forex: margem de "quase toque" = 12% da largura da BB
-                # Garante fechamento antes do preço tocar exatamente a banda
                 bb_width = bb_upper - bb_lower
-                near_margin = bb_width * 0.12 if is_forex else 0.0
-                # Preço de tick em tempo real (mais rápido que close do candle)
-                current_rt = current  # já é tick.bid ou tick.ask, calculado acima
+                near_margin = 0.0
 
                 # Inicializar estado se necessário
                 if pos.ticket not in self._bb_state:
@@ -722,7 +714,6 @@ class RiskManager:
 
                 if is_buy:
                     # BUY → alvo é BB superior
-                    # Forex: "quase toque" (within near_margin) conta como toque
                     touch_level_buy = bb_upper - near_margin
                     if current_high >= touch_level_buy:
                         if not state["touched"]:
@@ -740,9 +731,7 @@ class RiskManager:
                                 pos.ticket, pos.symbol, current_close, bb_upper,
                             )
 
-                    # Decisão de fechamento
-                    # Forex: usa tick em tempo real; metals/crypto: usa close do candle
-                    retract_ref_buy = current_rt if is_forex else current_close
+                    retract_ref_buy = current_close
                     if state["touched"] and not state["beyond"]:
                         # Tocou e NÃO ultrapassou → se retraiu, fechar
                         if retract_ref_buy < touch_level_buy:
@@ -756,7 +745,6 @@ class RiskManager:
 
                 else:
                     # SELL → alvo é BB inferior
-                    # Forex: "quase toque" (within near_margin) conta como toque
                     touch_level_sell = bb_lower + near_margin
                     if current_low <= touch_level_sell:
                         if not state["touched"]:
@@ -774,9 +762,7 @@ class RiskManager:
                                 pos.ticket, pos.symbol, current_close, bb_lower,
                             )
 
-                    # Decisão de fechamento
-                    # Forex: usa tick em tempo real; metals/crypto: usa close do candle
-                    retract_ref_sell = current_rt if is_forex else current_close
+                    retract_ref_sell = current_close
                     if state["touched"] and not state["beyond"]:
                         # Tocou e NÃO ultrapassou → se retraiu, fechar
                         if retract_ref_sell > touch_level_sell:
