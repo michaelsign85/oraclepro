@@ -838,7 +838,7 @@ class AIBrain:
                 (adjusted_prob < sell_threshold and tech_direction == "BUY")
                 or (adjusted_prob > buy_threshold and tech_direction == "SELL")
             )
-            lstm_block_threshold = 0.40 if category in {"forex", "forex_volatile"} else 0.50
+            lstm_block_threshold = 0.40 if (symbol_strategy and symbol_strategy.category in {"forex", "forex_volatile"}) else 0.50
             if lstm_opposes and tech_strength < lstm_block_threshold:
                 direction = "NEUTRAL"
                 confidence = 0.0
