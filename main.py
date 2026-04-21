@@ -693,6 +693,20 @@ class TradingEngine:
             if "rsi" in df_m1.columns:
                 rsi_val = df_m1["rsi"].iloc[-1]
 
+            current_tf_trend = "NEUTRAL"
+            try:
+                close_cur = df_m1["close"]
+                ema8_cur = close_cur.ewm(span=8, adjust=False).mean()
+                ema21_cur = close_cur.ewm(span=21, adjust=False).mean()
+                slope_cur = ema8_cur.iloc[-1] - ema8_cur.iloc[-3]
+                gap_cur_pct = abs(ema8_cur.iloc[-1] - ema21_cur.iloc[-1]) / close_cur.iloc[-1]
+                if gap_cur_pct > 0.00015 and ema8_cur.iloc[-1] > ema21_cur.iloc[-1] and slope_cur > 0:
+                    current_tf_trend = "UP"
+                elif gap_cur_pct > 0.00015 and ema8_cur.iloc[-1] < ema21_cur.iloc[-1] and slope_cur < 0:
+                    current_tf_trend = "DOWN"
+            except Exception:
+                pass
+
             btc_extreme = self._btc_multi_tf_extreme_context(symbol, df_m1)
             btc_oversold_stack = btc_extreme.get("oversold_count", 0) >= 2
             btc_overbought_stack = btc_extreme.get("overbought_count", 0) >= 2
@@ -726,6 +740,21 @@ class TradingEngine:
                     logger.debug("[%s] BLOCK SELL — Preço (%.5f) muito colado na BB Inferior (%.5f)", symbol, close_price, bb_lower)
                     return "BLOCK"
 
+                if symbol.upper() == "BTCUSD" and rsi_val is not None:
+                    bb_pos = (close_price - bb_lower) / bb_width if bb_width > 0 else 0.5
+                    if direction == "BUY" and rsi_val >= 62 and bb_pos >= 0.65:
+                        logger.info(
+                            "[%s] BUY BLOQUEADO - BTC esticado no operacional (RSI=%.1f, BB=%.2f)",
+                            symbol, rsi_val, bb_pos,
+                        )
+                        return "BLOCK"
+                    if direction == "SELL" and rsi_val <= 38 and bb_pos <= 0.35:
+                        logger.info(
+                            "[%s] SELL BLOQUEADO - BTC esticado no operacional (RSI=%.1f, BB=%.2f)",
+                            symbol, rsi_val, bb_pos,
+                        )
+                        return "BLOCK"
+
             # ── 3. Decisão dual-timeframe (H1 + M15) ────────────────────
             h1_aligned = (
                 (direction == "BUY" and htf_trend in ("UP", "NEUTRAL"))
@@ -743,6 +772,32 @@ class TradingEngine:
                 (direction == "BUY" and m15_trend == "DOWN")
                 or (direction == "SELL" and m15_trend == "UP")
             )
+
+            if symbol.upper() == "BTCUSD":
+                trend_votes = 0
+                trend_labels = []
+                for label, trend in (
+                    ("M5", current_tf_trend),
+                    ("M15", m15_trend),
+                    (htf_label, htf_trend),
+                ):
+                    if direction == "BUY" and trend == "UP":
+                        trend_votes += 1
+                        trend_labels.append(f"{label}=UP")
+                    elif direction == "SELL" and trend == "DOWN":
+                        trend_votes += 1
+                        trend_labels.append(f"{label}=DOWN")
+                    elif trend != "NEUTRAL":
+                        trend_labels.append(f"{label}={trend}(contra)")
+                    else:
+                        trend_labels.append(f"{label}=NEUTRAL")
+
+                if trend_votes < 2:
+                    logger.info(
+                        "[%s] %s BLOQUEADO - BTC exige 2/3 TFs alinhados (%s)",
+                        symbol, direction, ", ".join(trend_labels),
+                    )
+                    return "BLOCK"
 
             # Ambos alinhados ou neutros → ALLOW
             if h1_aligned and m15_aligned:
