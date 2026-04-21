@@ -838,8 +838,7 @@ class AIBrain:
                 (adjusted_prob < sell_threshold and tech_direction == "BUY")
                 or (adjusted_prob > buy_threshold and tech_direction == "SELL")
             )
-            lstm_block_threshold = 0.40 if (symbol_strategy and symbol_strategy.category in {"forex", "forex_volatile"}) else 0.50
-            if lstm_opposes and tech_strength < lstm_block_threshold:
+            if lstm_opposes and tech_strength < 0.50:
                 direction = "NEUTRAL"
                 confidence = 0.0
                 logger.info("LSTM oposto (prob=%.2f) bloqueia %s técnico (força=%.2f < 0.50)",
@@ -860,8 +859,10 @@ class AIBrain:
 
         # Filtro RANGING: exige confiança maior em lateralização
         if regime == MarketRegime.RANGING and confidence < ranging_conf:
-            direction = "NEUTRAL"
-            confidence = 0.0
+            if tech_strength >= 0.25 and direction != "NEUTRAL":
+                confidence = max(confidence, ranging_conf)
+            else:
+                direction = "NEUTRAL"
 
         # Filtro final de confiança mínima
         if direction != "NEUTRAL" and confidence < min_conf:

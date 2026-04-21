@@ -7,7 +7,6 @@ controle de exposição diária.
 from __future__ import annotations
 
 import logging
-import time as _time
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Optional
@@ -53,19 +52,6 @@ class RiskManager:
         # Rastreia interação do preço com Bollinger Bands para ativos voláteis
         # {ticket: {"touched": bool, "beyond": bool, "touch_candle_idx": int}}
         self._bb_state: dict[int, dict] = {}
-
-    # ── UTC fix: offset por broker/símbolo ────────────────────────
-    _SYNTH_NAMES = ("Boom", "Crash", "Volatility")
-
-    @staticmethod
-    def _get_position_age_sec(pos) -> float:
-        """Calcula idade real da posição corrigindo UTC do broker."""
-        if any(sn in pos.symbol for sn in RiskManager._SYNTH_NAMES):
-            server_offset = 0          # Deriv = UTC+0
-        else:
-            server_offset = 3 * 3600   # Tickmill = UTC+3
-        open_utc = pos.time - server_offset
-        return _time.time() - open_utc
 
     # ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -353,14 +339,6 @@ class RiskManager:
         for pos in positions:
             activation_mult, _, _ = self._get_symbol_trail_params(pos.symbol)
 
-            # V8.2b: Pular sintéticos — têm monitor dedicado
-            synth_cfg = getattr(self._settings, "automatic_synthetics", None)
-            synthetic_btc_active = bool(
-                synth_cfg and synth_cfg.enabled and "BTCUSD" in getattr(synth_cfg, "active_symbols", [])
-            )
-            if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")) or (synthetic_btc_active and pos.symbol == "BTCUSD"):
-                continue
-
             info = mt5.symbol_info(pos.symbol)
             tick = mt5.symbol_info_tick(pos.symbol)
             if tick is None or info is None:
@@ -461,15 +439,6 @@ class RiskManager:
         for pos in positions:
             # Per-symbol overrides (ou global)
             _, activation_mult_sym, trail_atr_mult_sym = self._get_symbol_trail_params(pos.symbol)
-
-            # V8.2b: Pular sintéticos — têm monitor dedicado
-            synth_cfg = getattr(self._settings, "automatic_synthetics", None)
-            synthetic_btc_active = bool(
-                synth_cfg and synth_cfg.enabled and "BTCUSD" in getattr(synth_cfg, "active_symbols", [])
-            )
-            if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")) or (synthetic_btc_active and pos.symbol == "BTCUSD"):
-                continue
-
             activation_mult = (
                 adapted_params.get("trailing_activation", activation_mult_sym)
                 if adapted_params else activation_mult_sym
@@ -652,15 +621,11 @@ class RiskManager:
 
         for pos in positions:
             try:
-                category = self._get_symbol_category(pos.symbol)
-                is_volatile = category in self._VOLATILE_CATEGORIES
-
-                # Forex ficou mais consistente sem BB Profit Lock.
-                if not is_volatile:
+                if not self._is_volatile_asset(pos.symbol):
                     continue
 
-                cooldown_sec = 600
-                if self._get_position_age_sec(pos) < cooldown_sec:
+                # Cooldown: ignorar posições < 10 min
+                if (_time.time() - pos.time) < 600:
                     continue
 
                 open_tickets.add(pos.ticket)
@@ -689,6 +654,7 @@ class RiskManager:
                 if atr <= 0:
                     continue
 
+                # Exigir lucro mínimo de 0.5×ATR para ativar BB logic
                 if profit_dist < atr * 0.5:
                     continue
 
@@ -701,9 +667,6 @@ class RiskManager:
                 current_high = float(high.iloc[-1])
                 current_low = float(low.iloc[-1])
 
-                bb_width = bb_upper - bb_lower
-                near_margin = 0.0
-
                 # Inicializar estado se necessário
                 if pos.ticket not in self._bb_state:
                     self._bb_state[pos.ticket] = {"touched": False, "beyond": False}
@@ -714,16 +677,15 @@ class RiskManager:
 
                 if is_buy:
                     # BUY → alvo é BB superior
-                    touch_level_buy = bb_upper - near_margin
-                    if current_high >= touch_level_buy:
+                    if current_high >= bb_upper:
                         if not state["touched"]:
                             state["touched"] = True
                             logger.info(
                                 "🎯 BB LOCK BUY #%d %s — Preço tocou BB superior (%.{0}f >= %.{0}f)".format(digits),
-                                pos.ticket, pos.symbol, current_high, touch_level_buy,
+                                pos.ticket, pos.symbol, current_high, bb_upper,
                             )
 
-                        # Passou além da BB real? (close acima)
+                        # Passou além da BB? (close acima)
                         if current_close > bb_upper:
                             state["beyond"] = True
                             logger.info(
@@ -731,30 +693,29 @@ class RiskManager:
                                 pos.ticket, pos.symbol, current_close, bb_upper,
                             )
 
-                    retract_ref_buy = current_close
+                    # Decisão de fechamento
                     if state["touched"] and not state["beyond"]:
                         # Tocou e NÃO ultrapassou → se retraiu, fechar
-                        if retract_ref_buy < touch_level_buy:
+                        if current_close < bb_upper:
                             should_close = True
-                            bb_reason = f"Tocou BB superior e retraiu (ref {retract_ref_buy:.{digits}f} < BB {touch_level_buy:.{digits}f})"
+                            bb_reason = f"Tocou BB superior e retraiu (close {current_close:.{digits}f} < BB {bb_upper:.{digits}f})"
                     elif state["beyond"]:
                         # Ultrapassou e voltou para dentro da BB → fechar
-                        if retract_ref_buy <= bb_upper:
+                        if current_close <= bb_upper:
                             should_close = True
-                            bb_reason = f"Voltou de além da BB superior (ref {retract_ref_buy:.{digits}f} <= BB {bb_upper:.{digits}f})"
+                            bb_reason = f"Voltou de além da BB superior (close {current_close:.{digits}f} <= BB {bb_upper:.{digits}f})"
 
                 else:
                     # SELL → alvo é BB inferior
-                    touch_level_sell = bb_lower + near_margin
-                    if current_low <= touch_level_sell:
+                    if current_low <= bb_lower:
                         if not state["touched"]:
                             state["touched"] = True
                             logger.info(
                                 "🎯 BB LOCK SELL #%d %s — Preço tocou BB inferior (%.{0}f <= %.{0}f)".format(digits),
-                                pos.ticket, pos.symbol, current_low, touch_level_sell,
+                                pos.ticket, pos.symbol, current_low, bb_lower,
                             )
 
-                        # Passou além da BB real? (close abaixo)
+                        # Passou além da BB? (close abaixo)
                         if current_close < bb_lower:
                             state["beyond"] = True
                             logger.info(
@@ -762,17 +723,17 @@ class RiskManager:
                                 pos.ticket, pos.symbol, current_close, bb_lower,
                             )
 
-                    retract_ref_sell = current_close
+                    # Decisão de fechamento
                     if state["touched"] and not state["beyond"]:
                         # Tocou e NÃO ultrapassou → se retraiu, fechar
-                        if retract_ref_sell > touch_level_sell:
+                        if current_close > bb_lower:
                             should_close = True
-                            bb_reason = f"Tocou BB inferior e retraiu (ref {retract_ref_sell:.{digits}f} > BB {touch_level_sell:.{digits}f})"
+                            bb_reason = f"Tocou BB inferior e retraiu (close {current_close:.{digits}f} > BB {bb_lower:.{digits}f})"
                     elif state["beyond"]:
                         # Ultrapassou e voltou para dentro da BB → fechar
-                        if retract_ref_sell >= bb_lower:
+                        if current_close >= bb_lower:
                             should_close = True
-                            bb_reason = f"Voltou de além da BB inferior (ref {retract_ref_sell:.{digits}f} >= BB {bb_lower:.{digits}f})"
+                            bb_reason = f"Voltou de além da BB inferior (close {current_close:.{digits}f} >= BB {bb_lower:.{digits}f})"
 
                 if should_close:
                     dollar_profit = getattr(pos, 'profit', 0.0)
@@ -817,12 +778,7 @@ class RiskManager:
             return
 
         # ── BB Profit Lock (metals/crypto) — executa ANTES do SPM ────
-        synth_cfg = getattr(self._settings, "automatic_synthetics", None)
-        synthetic_btc_active = bool(
-            synth_cfg and synth_cfg.enabled and "BTCUSD" in getattr(synth_cfg, "active_symbols", [])
-        )
-        bb_positions = [p for p in positions if not (synthetic_btc_active and p.symbol == "BTCUSD")]
-        bb_closed = self._bb_profit_lock(bb_positions)
+        bb_closed = self._bb_profit_lock(positions)
 
         tf = self._get_mt5_timeframe()
 
@@ -830,15 +786,6 @@ class RiskManager:
             try:
                 # Pular posições já fechadas pelo BB Profit Lock
                 if pos.ticket in bb_closed:
-                    continue
-
-                # V8.2b: Pular posições sintéticas (Boom/Crash/Volatility)
-                # Sintéticos têm monitor dedicado em _monitor_synthetic_positions()
-                # SPM M1 EMA8/EMA21 é muito sensível para V100 — fechava trades
-                # com $2 lucro em momentum "contra" que era só um pullback normal,
-                # enquanto o mercado subia mais 17 pontos ($17 perdidos).
-                synth_names = ("Boom", "Crash", "Volatility")
-                if any(sn in pos.symbol for sn in synth_names) or (synthetic_btc_active and pos.symbol == "BTCUSD"):
                     continue
 
                 info = mt5.symbol_info(pos.symbol)
@@ -876,7 +823,8 @@ class RiskManager:
                     loss_dist = abs(profit_dist)
                     loss_pct_atr = (loss_dist / atr * 100) if atr > 0 else 0
                     pos_dir = "BUY" if is_buy else "SELL"
-                    pos_age_sec = self._get_position_age_sec(pos)
+                    import time as _time
+                    pos_age_sec = _time.time() - pos.time
 
                     # Cooldown: 10 min (600s) — posição precisa de tempo para se desenvolver
                     if pos_age_sec < 600:

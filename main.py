@@ -5,7 +5,6 @@ Loop principal de trading automatizado.
 
 from __future__ import annotations
 
-import argparse
 import logging
 import signal
 import sys
@@ -76,19 +75,6 @@ class TradingEngine:
         tf_intervals = {"M1": 120, "M5": 900, "M15": 2700, "M30": 3600, "H1": 7200, "H4": 28800}
         return tf_intervals.get(self._settings.trading.timeframe, 900)
 
-    # ── UTC fix: offset por broker/símbolo ────────────────────────
-    _SYNTH_NAMES = ("Boom", "Crash", "Volatility")
-
-    @staticmethod
-    def _get_position_age_sec(pos) -> float:
-        """Calcula idade real da posição corrigindo UTC do broker."""
-        if any(sn in pos.symbol for sn in TradingEngine._SYNTH_NAMES):
-            server_offset = 0          # Deriv = UTC+0
-        else:
-            server_offset = 3 * 3600   # Tickmill = UTC+3
-        open_utc = pos.time - server_offset
-        return time.time() - open_utc
-
     def _get_adaptive_cooldown(self, symbol: str) -> int:
         """Cooldown adaptativo por símbolo: win→base, loss→2×base, 3+losses→4×base."""
         base = self._effective_cooldown
@@ -108,10 +94,11 @@ class TradingEngine:
         """Conecta ao MT5 e inicia o loop de trading."""
         logger.info("=" * 60)
         logger.info("  ORACLE PRO — Sistema de Trading Automatizado")
+        active_symbols = self._settings.get_active_symbols() if hasattr(self._settings, "get_active_symbols") else self._settings.trading.symbols
         logger.info("  Símbolos: %s | Timeframe: %s",
-                     ", ".join(self._settings.get_active_symbols()),
+                     ", ".join(active_symbols),
                      self._settings.trading.timeframe)
-        active_profile = self._settings.get_active_profile()
+        active_profile = self._settings.get_active_profile() if hasattr(self._settings, "get_active_profile") else None
         if active_profile:
             logger.info("  Perfil: %s", active_profile.name)
         if self._settings.automatic_synthetics.enabled:
@@ -170,7 +157,8 @@ class TradingEngine:
                     continue
 
                 # ── 3. Iterar sobre cada símbolo ─────────────────────────────
-                for symbol in self._settings.get_active_symbols():
+                active_symbols = self._settings.get_active_symbols() if hasattr(self._settings, "get_active_symbols") else self._settings.trading.symbols
+                for symbol in active_symbols:
                     self._process_symbol(symbol, cycle)
 
                 # ── 3b. Processar sintéticos (se ativado) ────────────────────
@@ -279,11 +267,8 @@ class TradingEngine:
 
             # ── Proteção contra dados stale ──────────────────────────────
             last_bar = df.index[-1]
-            from datetime import datetime as _dt, timedelta as _td
-            _SYNTH = ("Boom", "Crash", "Volatility")
-            _off_h = 0 if any(s in symbol for s in _SYNTH) else 3
-            _now_server = _dt.utcnow() + _td(hours=_off_h)
-            data_age_min = (_now_server - last_bar.to_pydatetime()).total_seconds() / 60
+            from datetime import datetime as _dt
+            data_age_min = (_dt.utcnow() - last_bar.to_pydatetime()).total_seconds() / 60
             _stale_limits = {"M1": 5, "M5": 15, "M15": 45, "M30": 90, "H1": 180, "H4": 480}
             max_age = _stale_limits.get(self._settings.trading.timeframe, 15)
             if data_age_min > max_age:
@@ -403,12 +388,9 @@ class TradingEngine:
 
                 # ── Filtro MACD: confirmar momentum no timeframe operacional ──
                 if "macd_hist" in df_enriched.columns and len(df_enriched) >= 2:
-                    symbol_cfg = self._settings.get_symbol_strategy(symbol)
-                    category_name = getattr(symbol_cfg, "category", "forex") if symbol_cfg else "forex"
                     _macd_h = df_enriched["macd_hist"].iloc[-1]
-                    _macd_deadzone = 0.00005 if category_name in {"forex", "forex_volatile"} else 0.0
-                    if (signal.direction == "BUY" and _macd_h < -_macd_deadzone) or \
-                       (signal.direction == "SELL" and _macd_h > _macd_deadzone):
+                    if (signal.direction == "BUY" and _macd_h < 0) or \
+                       (signal.direction == "SELL" and _macd_h > 0):
                         logger.info(
                             "[%s] %s REJEITADO — MACD histogram (%.5f) contrário à direção.",
                             symbol, signal.direction, _macd_h,
@@ -509,96 +491,6 @@ class TradingEngine:
 
     # ── Filtro de Qualidade Multi-Timeframe ──────────────────────────────────
 
-    def _btc_multi_tf_extreme_context(self, symbol: str, df_current: pd.DataFrame) -> dict:
-        """
-        BTC-only guard for exhausted moves near Bollinger extremes.
-
-        Isolated from forex/metals. A SELL after BTC has already stretched into
-        the lower band on several timeframes is usually a late continuation
-        entry, not a high-quality short.
-        """
-        if symbol.upper() != "BTCUSD":
-            return {"oversold_count": 0, "overbought_count": 0, "details": []}
-
-        import MetaTrader5 as mt5_mod
-
-        def _frame_state(label: str, frame: pd.DataFrame) -> dict | None:
-            if frame is None or len(frame) < 30:
-                return None
-
-            close = frame["close"]
-            high = frame["high"]
-            low = frame["low"]
-
-            if "rsi" in frame.columns:
-                rsi = float(frame["rsi"].iloc[-1])
-            else:
-                delta = close.diff()
-                gain = delta.where(delta > 0, 0.0).rolling(14).mean()
-                loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
-                rs = gain / loss.replace(0, float("nan"))
-                rsi_s = 100 - (100 / (1 + rs))
-                rsi = float(rsi_s.iloc[-1]) if not pd.isna(rsi_s.iloc[-1]) else 50.0
-
-            if "bb_upper" in frame.columns and "bb_lower" in frame.columns:
-                bb_upper = float(frame["bb_upper"].iloc[-1])
-                bb_lower = float(frame["bb_lower"].iloc[-1])
-            else:
-                mid = close.rolling(20).mean()
-                std = close.rolling(20).std()
-                bb_upper = float((mid + 2 * std).iloc[-1])
-                bb_lower = float((mid - 2 * std).iloc[-1])
-
-            bb_width = bb_upper - bb_lower
-            if bb_width <= 0 or pd.isna(bb_width):
-                return None
-
-            last_close = float(close.iloc[-1])
-            last_low = float(low.iloc[-1])
-            last_high = float(high.iloc[-1])
-            bb_pos = (last_close - bb_lower) / bb_width
-
-            near_lower = bb_pos <= 0.22 or last_low <= bb_lower + bb_width * 0.08
-            near_upper = bb_pos >= 0.78 or last_high >= bb_upper - bb_width * 0.08
-            return {
-                "label": label,
-                "rsi": rsi,
-                "bb_pos": bb_pos,
-                "oversold": rsi <= 40 and near_lower,
-                "overbought": rsi >= 60 and near_upper,
-            }
-
-        states = []
-        current = _frame_state(self._settings.trading.timeframe, df_current)
-        if current:
-            states.append(current)
-
-        for label, tf in (
-            ("M15", mt5_mod.TIMEFRAME_M15),
-            ("M30", mt5_mod.TIMEFRAME_M30),
-            ("H1", mt5_mod.TIMEFRAME_H1),
-        ):
-            try:
-                rates = mt5_mod.copy_rates_from_pos(symbol, tf, 0, 80)
-                if rates is None or len(rates) < 30:
-                    continue
-                state = _frame_state(label, pd.DataFrame(rates))
-                if state:
-                    states.append(state)
-            except Exception:
-                continue
-
-        details = [
-            f"{s['label']}:RSI={s['rsi']:.0f},BB={s['bb_pos']:.2f}"
-            for s in states
-            if s["oversold"] or s["overbought"]
-        ]
-        return {
-            "oversold_count": sum(1 for s in states if s["oversold"]),
-            "overbought_count": sum(1 for s in states if s["overbought"]),
-            "details": details,
-        }
-
     def _signal_quality_filter(
         self, direction: str, df_m1: pd.DataFrame, symbol: str
     ) -> str:
@@ -696,36 +588,6 @@ class TradingEngine:
             if "rsi" in df_m1.columns:
                 rsi_val = df_m1["rsi"].iloc[-1]
 
-            current_tf_trend = "NEUTRAL"
-            try:
-                close_cur = df_m1["close"]
-                ema8_cur = close_cur.ewm(span=8, adjust=False).mean()
-                ema21_cur = close_cur.ewm(span=21, adjust=False).mean()
-                slope_cur = ema8_cur.iloc[-1] - ema8_cur.iloc[-3]
-                gap_cur_pct = abs(ema8_cur.iloc[-1] - ema21_cur.iloc[-1]) / close_cur.iloc[-1]
-                if gap_cur_pct > 0.00015 and ema8_cur.iloc[-1] > ema21_cur.iloc[-1] and slope_cur > 0:
-                    current_tf_trend = "UP"
-                elif gap_cur_pct > 0.00015 and ema8_cur.iloc[-1] < ema21_cur.iloc[-1] and slope_cur < 0:
-                    current_tf_trend = "DOWN"
-            except Exception:
-                pass
-
-            btc_extreme = self._btc_multi_tf_extreme_context(symbol, df_m1)
-            btc_oversold_stack = btc_extreme.get("oversold_count", 0) >= 2
-            btc_overbought_stack = btc_extreme.get("overbought_count", 0) >= 2
-            if direction == "SELL" and btc_oversold_stack:
-                logger.info(
-                    "[%s] SELL BLOQUEADO - BTC exausto na BB inferior em multi-TF (%s)",
-                    symbol, ", ".join(btc_extreme.get("details", [])),
-                )
-                return "BLOCK"
-            if direction == "BUY" and btc_overbought_stack:
-                logger.info(
-                    "[%s] BUY BLOQUEADO - BTC exausto na BB superior em multi-TF (%s)",
-                    symbol, ", ".join(btc_extreme.get("details", [])),
-                )
-                return "BLOCK"
-
             # ── 2.5 Bollinger Bands Edge Filter (Evitar comprar no topo) ─
             if "bb_upper" in df_m1.columns and "bb_lower" in df_m1.columns:
                 bb_upper = df_m1["bb_upper"].iloc[-1]
@@ -742,21 +604,6 @@ class TradingEngine:
                 if direction == "SELL" and close_price < bb_lower + (bb_width * 0.15):
                     logger.debug("[%s] BLOCK SELL — Preço (%.5f) muito colado na BB Inferior (%.5f)", symbol, close_price, bb_lower)
                     return "BLOCK"
-
-                if symbol.upper() == "BTCUSD" and rsi_val is not None:
-                    bb_pos = (close_price - bb_lower) / bb_width if bb_width > 0 else 0.5
-                    if direction == "BUY" and rsi_val >= 62 and bb_pos >= 0.65:
-                        logger.info(
-                            "[%s] BUY BLOQUEADO - BTC esticado no operacional (RSI=%.1f, BB=%.2f)",
-                            symbol, rsi_val, bb_pos,
-                        )
-                        return "BLOCK"
-                    if direction == "SELL" and rsi_val <= 38 and bb_pos <= 0.35:
-                        logger.info(
-                            "[%s] SELL BLOQUEADO - BTC esticado no operacional (RSI=%.1f, BB=%.2f)",
-                            symbol, rsi_val, bb_pos,
-                        )
-                        return "BLOCK"
 
             # ── 3. Decisão dual-timeframe (H1 + M15) ────────────────────
             h1_aligned = (
@@ -776,32 +623,6 @@ class TradingEngine:
                 or (direction == "SELL" and m15_trend == "UP")
             )
 
-            if symbol.upper() == "BTCUSD":
-                trend_votes = 0
-                trend_labels = []
-                for label, trend in (
-                    ("M5", current_tf_trend),
-                    ("M15", m15_trend),
-                    (htf_label, htf_trend),
-                ):
-                    if direction == "BUY" and trend == "UP":
-                        trend_votes += 1
-                        trend_labels.append(f"{label}=UP")
-                    elif direction == "SELL" and trend == "DOWN":
-                        trend_votes += 1
-                        trend_labels.append(f"{label}=DOWN")
-                    elif trend != "NEUTRAL":
-                        trend_labels.append(f"{label}={trend}(contra)")
-                    else:
-                        trend_labels.append(f"{label}=NEUTRAL")
-
-                if trend_votes < 2:
-                    logger.info(
-                        "[%s] %s BLOQUEADO - BTC exige 2/3 TFs alinhados (%s)",
-                        symbol, direction, ", ".join(trend_labels),
-                    )
-                    return "BLOCK"
-
             # Ambos alinhados ou neutros → ALLOW
             if h1_aligned and m15_aligned:
                 logger.debug(
@@ -813,13 +634,13 @@ class TradingEngine:
             # H1 neutro mas M15 contra → BLOCK (caso GBPUSD: H1 não detectou, M15 mostra)
             if htf_trend == "NEUTRAL" and m15_contra:
                 if rsi_val is not None:
-                    if direction == "BUY" and (rsi_val <= 35 or btc_oversold_stack):
+                    if direction == "BUY" and rsi_val <= 35:
                         logger.debug(
                             "[%s] BUY contra M15 (%s) mas RSI=%.1f (oversold) → REVERSAL",
                             symbol, m15_trend, rsi_val,
                         )
                         return "REVERSAL"
-                    if direction == "SELL" and (rsi_val >= 65 or btc_overbought_stack):
+                    if direction == "SELL" and rsi_val >= 65:
                         logger.debug(
                             "[%s] SELL contra M15 (%s) mas RSI=%.1f (overbought) → REVERSAL",
                             symbol, m15_trend, rsi_val,
@@ -833,12 +654,6 @@ class TradingEngine:
 
             # H1 contra + M15 contra → BLOCK definitivo (sem RSI override)
             if h1_contra and m15_contra:
-                if (direction == "BUY" and btc_oversold_stack) or (direction == "SELL" and btc_overbought_stack):
-                    logger.info(
-                        "[%s] %s contra H1/M15, mas BTC em reversao multi-TF (%s) - REVERSAL",
-                        symbol, direction, ", ".join(btc_extreme.get("details", [])),
-                    )
-                    return "REVERSAL"
                 logger.info(
                     "[%s] %s REJEITADO — H1 (%s) E M15 (%s) ambos contra. BLOCK definitivo.",
                     symbol, direction, htf_trend, m15_trend,
@@ -848,13 +663,13 @@ class TradingEngine:
             # H1 contra mas M15 alinhado → RSI reversal check (M15 dá suporte)
             if h1_contra and m15_aligned:
                 if rsi_val is not None:
-                    if direction == "BUY" and (rsi_val <= 35 or btc_oversold_stack):
+                    if direction == "BUY" and rsi_val <= 35:
                         logger.debug(
                             "[%s] BUY contra %s (%s) mas M15 (%s) + RSI=%.1f → REVERSAL",
                             symbol, htf_label, htf_trend, m15_trend, rsi_val,
                         )
                         return "REVERSAL"
-                    if direction == "SELL" and (rsi_val >= 65 or btc_overbought_stack):
+                    if direction == "SELL" and rsi_val >= 65:
                         logger.debug(
                             "[%s] SELL contra %s (%s) mas M15 (%s) + RSI=%.1f → REVERSAL",
                             symbol, htf_label, htf_trend, m15_trend, rsi_val,
@@ -1019,16 +834,9 @@ class TradingEngine:
         now_ts = time.time()
         for pos in positions:
             try:
-                # V8.2b: Pular sintéticos — têm monitor dedicado
-                if any(sn in pos.symbol for sn in ("Boom", "Crash", "Volatility")):
-                    continue
-                synth_cfg = self._settings.automatic_synthetics
-                if synth_cfg.enabled and pos.symbol == "BTCUSD" and "BTCUSD" in synth_cfg.active_symbols:
-                    continue
-
                 # ── Cooldown: ignorar posições abertas há menos de 10 min ────
-                pos_age = self._get_position_age_sec(pos)
-                if pos_age < 600:  # 2 candles M5
+                open_time_ts = pos.time
+                if (now_ts - open_time_ts) < 600:  # 2 candles M5
                     continue
 
                 df = self.collector.fetch_ohlcv(symbol=pos.symbol, bars=60)
@@ -1179,126 +987,6 @@ class TradingEngine:
 
         return False, ""
 
-    # ── AI Position Re-Analyzer (AIRA) — Helper: Tri-Timeframe Loss Verdict ──
-
-    def _aira_loss_tri_tf_check(self, pos, sym: str) -> tuple[bool, str]:
-        """
-        Verifica M5 + M15 + H1 para uma posição EM LOSS.
-        Vota quantos timeframes estão contra a posição.
-
-        Retorna (should_close, reason)
-        - Metals/Crypto: fecha se 2/3 ou mais contra (mais agressivo)
-        - Forex:         fecha se 3/3 contra (mais conservador)
-        """
-        import MetaTrader5 as mt5_mod
-        import pandas as pd
-
-        is_buy = pos.type == mt5_mod.ORDER_TYPE_BUY
-        pos_dir = "BUY" if is_buy else "SELL"
-        votes_against = 0
-        details = []
-
-        # ── M5: sinal completo do brain (LSTM + Técnica) ─────────────────────
-        try:
-            df = self.collector.fetch_ohlcv(symbol=sym, bars=120)
-            if not df.empty and len(df) >= 60:
-                df_clean    = self.pipeline.clean(df)
-                df_enriched = self.pipeline.add_indicators(df_clean)
-                df_norm     = self.pipeline.normalize(df_enriched, fit=True)
-                features    = [f for f in self._settings.ai.lstm.features
-                               if f in df_norm.columns]
-                X, _ = self.pipeline.create_sequences(
-                    df_norm, features,
-                    seq_length=self._settings.ai.lstm.sequence_length,
-                )
-                if len(X) > 0:
-                    sig = self.brain.generate_signal(
-                        df=df_enriched, X_latest=X[-1:],
-                        headlines=None, symbol=sym,
-                    )
-                    m5_against = (
-                        (is_buy and sig.direction == "SELL")
-                        or (not is_buy and sig.direction == "BUY")
-                    )
-                    if m5_against and sig.confidence >= 0.20:
-                        votes_against += 1
-                        details.append(f"M5={sig.direction}({sig.confidence:.2f})")
-                    else:
-                        details.append(f"M5={sig.direction}(ok)")
-        except Exception:
-            details.append("M5=err")
-
-        # ── M15: tendência EMA8/21 ────────────────────────────────────────────
-        try:
-            rates_m15 = mt5_mod.copy_rates_from_pos(sym, mt5_mod.TIMEFRAME_M15, 0, 60)
-            if rates_m15 is not None and len(rates_m15) >= 30:
-                df_m15    = pd.DataFrame(rates_m15)
-                close_m15 = df_m15["close"]
-                ema8  = close_m15.ewm(span=8,  adjust=False).mean()
-                ema21 = close_m15.ewm(span=21, adjust=False).mean()
-                slope_m15 = ema8.iloc[-1] - ema8.iloc[-3]
-                gap_m15   = abs(ema8.iloc[-1] - ema21.iloc[-1]) / close_m15.iloc[-1]
-                if gap_m15 > 0.00008:  # tendência detectável
-                    m15_down = ema8.iloc[-1] < ema21.iloc[-1] and slope_m15 < 0
-                    m15_up   = ema8.iloc[-1] > ema21.iloc[-1] and slope_m15 > 0
-                    m15_against = (is_buy and m15_down) or (not is_buy and m15_up)
-                    if m15_against:
-                        votes_against += 1
-                        details.append(f"M15={'DOWN' if m15_down else 'UP'}(contra)")
-                    else:
-                        details.append("M15=ok")
-                else:
-                    details.append("M15=neutro")
-        except Exception:
-            details.append("M15=err")
-
-        # ── H1: tendência EMA20/50 ────────────────────────────────────────────
-        try:
-            rates_h1 = mt5_mod.copy_rates_from_pos(sym, mt5_mod.TIMEFRAME_H1, 0, 100)
-            if rates_h1 is not None and len(rates_h1) >= 60:
-                df_h1    = pd.DataFrame(rates_h1)
-                close_h1 = df_h1["close"]
-                ema20 = close_h1.ewm(span=20, adjust=False).mean()
-                ema50 = close_h1.ewm(span=50, adjust=False).mean()
-                slope_h1 = ema20.iloc[-1] - ema20.iloc[-3]
-                gap_h1   = abs(ema20.iloc[-1] - ema50.iloc[-1]) / close_h1.iloc[-1]
-                if gap_h1 > 0.00015:  # tendência detectável
-                    h1_down = ema20.iloc[-1] < ema50.iloc[-1] and slope_h1 < 0
-                    h1_up   = ema20.iloc[-1] > ema50.iloc[-1] and slope_h1 > 0
-                    h1_against = (is_buy and h1_down) or (not is_buy and h1_up)
-                    if h1_against:
-                        votes_against += 1
-                        details.append(f"H1={'DOWN' if h1_down else 'UP'}(contra)")
-                    else:
-                        details.append("H1=ok")
-                else:
-                    details.append("H1=neutro")
-        except Exception:
-            details.append("H1=err")
-
-        # ── Votação: threshold por categoria ─────────────────────────────────
-        # Metals/Crypto: 2/3 basta (movimentos rápidos, losses grandes)
-        # Forex:         3/3 necessários (mais conservador)
-        _volatile_kw = ("XAU", "GOLD", "BTC", "ETH", "LTC", "XRP")
-        is_volatile = any(kw in sym.upper() for kw in _volatile_kw)
-        threshold = 2 if is_volatile else 3
-
-        logger.info(
-            "[AIRA TRI-TF] [%s] %s #%d | LOSS $%.2f | Votos contra: %d/%d "
-            "(threshold=%d) | %s",
-            sym, pos_dir, pos.ticket, pos.profit,
-            votes_against, 3, threshold, ", ".join(details),
-        )
-
-        if votes_against >= threshold:
-            reason = (
-                f"AIRA Tri-TF: {votes_against}/3 TFs contra {pos_dir} "
-                f"[{', '.join(details)}] P&L=${pos.profit:.2f}"
-            )
-            return True, reason
-
-        return False, ""
-
     # ── AI Position Re-Analyzer (AIRA) ──────────────────────────────────────
 
     def _ai_position_reanalyze(self) -> None:
@@ -1317,13 +1005,8 @@ class TradingEngine:
 
         recheck_interval = 60
 
-        # WIN: cooldown 2 candles (10 min no M5) — lógica M5 original
         _tf_sec = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600}
-        min_open_time_win = _tf_sec.get(self._settings.trading.timeframe, 300) * 2
-
-        # LOSS: cooldown curto adaptativo (2 min no M5) — AIRA Tri-TF
-        _loss_cd_map = {"M1": 60, "M5": 120, "M15": 300, "M30": 600, "H1": 900}
-        min_open_time_loss_default = _loss_cd_map.get(self._settings.trading.timeframe, 120)
+        min_open_time = _tf_sec.get(self._settings.trading.timeframe, 300) * 2
 
         positions = self.executor.get_open_positions()
         if not positions:
@@ -1337,54 +1020,15 @@ class TradingEngine:
             if (now - self._last_aira_check.get(sym, 0)) < recheck_interval:
                 continue
 
-            if any(s in sym for s in ("Boom", "Crash", "Volatility")):
+            if (now - pos.time) < min_open_time:
                 continue
-            synth_cfg = self._settings.automatic_synthetics
-            if synth_cfg.enabled and sym == "BTCUSD" and "BTCUSD" in synth_cfg.active_symbols:
+
+            if any(s in sym for s in ("Boom", "Crash", "Volatility")):
                 continue
 
             self._last_aira_check[sym] = now
 
             try:
-                pos_age = self._get_position_age_sec(pos)
-                is_buy  = pos.type == mt5.ORDER_TYPE_BUY
-                pos_dir = "BUY" if is_buy else "SELL"
-                category = self._settings.get_symbol_strategy(sym)
-                category_name = getattr(category, "category", "forex") if category else "forex"
-                min_open_time_loss = 300 if category_name in {"forex", "forex_volatile"} else min_open_time_loss_default
-
-                # ════════════════════════════════════════════════════════════
-                # ── AIRA LOSS: Tri-Timeframe (M5+M15+H1) — ativa em 2 min ─
-                # ════════════════════════════════════════════════════════════
-                if pos.profit < -0.50:
-                    if pos_age < min_open_time_loss:
-                        logger.debug(
-                            "[AIRA TRI-TF] [%s] #%d LOSS $%.2f — cooldown (%.0fs/%ds)",
-                            sym, pos.ticket, pos.profit, pos_age, min_open_time_loss,
-                        )
-                        continue
-
-                    should_close, reason = self._aira_loss_tri_tf_check(pos, sym)
-                    if should_close:
-                        logger.warning(
-                            "[%s] AIRA TRI-TF LOSS CUT [%s #%d] — %s",
-                            sym, pos_dir, pos.ticket, reason,
-                        )
-                        close_res = self.executor.close_position(pos.ticket)
-                        if close_res:
-                            self._last_trade_time[sym] = time.time() + 90
-                            self.orchestrator.on_error(
-                                f"AIRA Tri-TF cortou loss em {sym}",
-                                {"symbol": sym, "ticket": pos.ticket, "reason": reason},
-                            )
-                    continue  # sempre sai — não cai na lógica WIN abaixo
-
-                # ════════════════════════════════════════════════════════════
-                # ── AIRA WIN: Lógica M5 original (inalterada) ────────────
-                # ════════════════════════════════════════════════════════════
-                if pos_age < min_open_time_win:
-                    continue
-
                 df = self.collector.fetch_ohlcv(symbol=sym, bars=500)
                 if df.empty or len(df) < 60:
                     continue
@@ -1411,6 +1055,9 @@ class TradingEngine:
                     symbol=sym,
                 )
 
+                is_buy = pos.type == mt5.ORDER_TYPE_BUY
+                pos_dir = "BUY" if is_buy else "SELL"
+
                 ai_contradicts = (
                     (is_buy and signal.direction == "SELL")
                     or (not is_buy and signal.direction == "BUY")
@@ -1434,10 +1081,19 @@ class TradingEngine:
                             f"(conf={signal.confidence:.2f}), P&L=${pos.profit:.2f}"
                         )
 
+                elif pos.profit < -0.50:
+                    if signal.confidence >= 0.30:
+                        should_close = True
+                        reason = (
+                            f"AIRA Smart Cut: IA={signal.direction} "
+                            f"(conf={signal.confidence:.2f}), P&L=${pos.profit:.2f} "
+                            f"— cortando antes do SL"
+                        )
+
                 if should_close:
                     logger.warning(
-                        "[%s] AIRA WIN PROTECT [%s #%d] — %s",
-                        sym, pos_dir, pos.ticket, reason,
+                        "[%s] 🧠 %s [Pos: %s #%d]",
+                        sym, reason, pos_dir, pos.ticket,
                     )
                     close_res = self.executor.close_position(pos.ticket)
                     if close_res:
@@ -1457,16 +1113,19 @@ class TradingEngine:
             except Exception as exc:
                 logger.error("[AIRA] Erro ao reanalisar %s: %s", sym, exc)
 
-    # ── Monitor Boom/Crash - Smart Exit / Position Monitor
+    # ── Monitor Boom/Crash — Saída Rápida Pós-Spike ─────────────────────────
 
     def _monitor_synthetic_positions(self) -> None:
         """
         Monitora TODAS as posições sintéticas (Boom/Crash + Volatility).
 
-        Boom/Crash:
-        - Hybrid Trend Shift + Pullback + Anti-Spike
-        - Hard SL/TP no broker, breakeven por ATR e trailing progressivo
-        - Thesis invalidation conservadora quando a estrutura M5 quebra
+        Boom/Crash — DUAS estratégias:
+        1. MICRO-SCALP (Anti-Spike, pós-spike, COM drift):
+           - Target: $1 | Stop: $1.50 | Max: 8 min
+        2. SPIKE_CATCH (pré-spike, CONTRA drift):
+           - Target: $3 | Stop: $2 | Max: 5 min
+        - Trailing e breakeven adaptativos por estratégia
+        - Detecta estratégia via pos.comment
 
         Volatility:
         - Breakeven agressivo (após 0.1% de lucro em pontos)
@@ -1478,22 +1137,14 @@ class TradingEngine:
         if not positions:
             return
 
-        synth_cfg = self._settings.automatic_synthetics
-        synthetic_btc_active = (
-            synth_cfg.enabled and "BTCUSD" in getattr(synth_cfg, "active_symbols", [])
-        )
         synth_names = ("Boom", "Crash", "Volatility")
 
-        # Boom/Crash strategy config
-        boom_crash_cfg = self._settings.automatic_synthetics.boom_crash_strategy
+        # Scalp config (Boom/Crash)
+        scalp_cfg = self._settings.automatic_synthetics.boom_crash_strategy
 
         for pos in positions:
             try:
-                is_synthetic_position = (
-                    any(sn in pos.symbol for sn in synth_names)
-                    or (synthetic_btc_active and pos.symbol == "BTCUSD")
-                )
-                if not is_synthetic_position:
+                if not any(sn in pos.symbol for sn in synth_names):
                     continue
 
                 tick = mt5.symbol_info_tick(pos.symbol)
@@ -1505,7 +1156,6 @@ class TradingEngine:
                     continue
 
                 is_boom_crash = "Boom" in pos.symbol or "Crash" in pos.symbol
-                is_synth_btc = pos.symbol == "BTCUSD"
                 is_buy = (pos.type == mt5.ORDER_TYPE_BUY)
                 digits = info.digits
                 min_dist = info.trade_stops_level * info.point
@@ -1518,7 +1168,7 @@ class TradingEngine:
                     current_price = tick.ask
                     current_pnl_pts = pos.price_open - current_price
 
-                age_seconds = self._get_position_age_sec(pos)
+                age_seconds = time.time() - pos.time
 
                 # ATR proxy (usado para Volatility e drawdown slope)
                 atr_proxy = pos.price_open * (0.001 if is_boom_crash else 0.0015)
@@ -1534,117 +1184,96 @@ class TradingEngine:
                     current_peak = max(prev_peak, current_pnl_pts)  # peak em pts
                     setattr(self, peak_key, current_peak)
 
+                # ═══ BOOM/CRASH: MICRO-SCALP $1 ou SPIKE_CATCH $3 ═══
                 if is_boom_crash:
-                    cfg = boom_crash_cfg
-                    profit_usd = pos.profit
-                    entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, 0.0)
+                    profit_usd = pos.profit  # PnL em dólares (direto do MT5)
+                    is_spike_catch = "SPIKE_CATCH" in (pos.comment or "")
 
-                    rates_m5 = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 60)
-                    if rates_m5 is not None and len(rates_m5) >= 20:
-                        tr_src = rates_m5[-20:]
-                        tr_vals = [max(tr_src[i]['high'] - tr_src[i]['low'],
-                                       abs(tr_src[i]['high'] - tr_src[i - 1]['close']),
-                                       abs(tr_src[i]['low'] - tr_src[i - 1]['close']))
-                                   for i in range(1, len(tr_src))]
-                        live_atr = sum(tr_vals) / len(tr_vals) if tr_vals else 0.0
-                        entry_atr = live_atr if entry_atr <= 0 else entry_atr
+                    # Parâmetros variam por estratégia
+                    if is_spike_catch:
+                        target_usd = scalp_cfg.spike_catch_target_usd      # $3
+                        max_loss_usd = scalp_cfg.spike_catch_max_loss_usd  # $2
+                        max_seconds = scalp_cfg.spike_catch_max_seconds    # 5 min
+                        trail_trigger = scalp_cfg.spike_catch_trail_trigger_usd  # $1.50
+                        trail_lock = scalp_cfg.spike_catch_trail_lock_pct  # 50%
+                        tag = "SPIKE_CATCH"
                     else:
-                        live_atr = entry_atr
+                        target_usd = scalp_cfg.scalp_target_usd            # $1
+                        max_loss_usd = scalp_cfg.scalp_max_loss_usd        # $1.50
+                        max_seconds = scalp_cfg.scalp_max_seconds           # 8 min
+                        trail_trigger = scalp_cfg.scalp_trail_trigger_usd   # $0.60
+                        trail_lock = scalp_cfg.scalp_trail_lock_pct         # 40%
+                        tag = "SCALP"
 
-                    if entry_atr <= 0:
-                        entry_atr = max(abs(pos.price_open) * 0.001, info.point * 50)
+                    # Regra 1: TARGET
+                    if profit_usd >= target_usd:
+                        logger.info(
+                            "[%s] %s TARGET #%d: $%.2f >= $%.2f target (%ds). LUCRO!",
+                            pos.symbol, tag, pos.ticket, profit_usd,
+                            target_usd, int(age_seconds)
+                        )
+                        self.executor.close_position(pos.ticket)
+                        self.auto_synth_engine.record_trade_result(pos.symbol, "win")
+                        self._cleanup_peak(peak_key, pos.symbol)
+                        continue
 
-                    # Broker-side SL is primary. This is a backup only if a loss grows beyond plan.
-                    backup_loss_usd = max(5.0, abs(entry_atr * pos.volume * cfg.hard_sl_atr_mult))
-                    if profit_usd <= -backup_loss_usd:
+                    # Regra 2: STOP LOSS
+                    if profit_usd <= -max_loss_usd:
                         logger.warning(
-                            "[%s] HYBRID BACKUP_SL #%d: $%.2f <= -$%.2f (%ds). Corte de protecao.",
-                            pos.symbol, pos.ticket, profit_usd, backup_loss_usd, int(age_seconds)
+                            "[%s] %s STOP #%d: $%.2f <= -$%.2f max_loss (%ds). CORTE.",
+                            pos.symbol, tag, pos.ticket, profit_usd,
+                            max_loss_usd, int(age_seconds)
                         )
                         self.executor.close_position(pos.ticket)
                         self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # Breakeven: after a meaningful ATR move, protect the trade without choking it.
-                    if current_pnl_pts > entry_atr * cfg.breakeven_atr_trigger:
-                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=0.10)
+                    # Regra 3: MAX TIME
+                    if age_seconds >= max_seconds:
+                        result = "win" if profit_usd > 0 else "loss"
+                        logger.info(
+                            "[%s] %s TIMEOUT #%d: %ds >= %ds. Profit=$%.2f — %s.",
+                            pos.symbol, tag, pos.ticket, int(age_seconds),
+                            max_seconds, profit_usd, result.upper()
+                        )
+                        self.executor.close_position(pos.ticket)
+                        self.auto_synth_engine.record_trade_result(pos.symbol, result)
+                        self._cleanup_peak(peak_key, pos.symbol)
+                        continue
 
-                    # Progressive trailing: lock part of the open move after continuation is confirmed.
-                    if current_pnl_pts > entry_atr * cfg.trailing_start_atr:
-                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                 min_dist, digits, is_buy, lock_pct=cfg.trailing_lock_pct)
-
-                    # Conservative thesis invalidation: only close if loss is meaningful and structure flipped.
-                    if age_seconds >= cfg.thesis_min_age_seconds and current_pnl_pts < -(entry_atr * cfg.thesis_loss_atr):
-                        trend_against = False
-                        rsi_val = 50.0
-                        if rates_m5 is not None and len(rates_m5) >= 25:
-                            closes = [float(r['close']) for r in rates_m5]
-
-                            def _ema(vals, period):
-                                k = 2.0 / (period + 1)
-                                value = vals[0]
-                                for val in vals[1:]:
-                                    value = val * k + value * (1 - k)
-                                return value
-
-                            ema20 = _ema(closes[-40:], 20) if len(closes) >= 40 else _ema(closes, 20)
-                            ema50 = _ema(closes[-60:], 50) if len(closes) >= 60 else _ema(closes, 50)
-                            diffs = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
-                            gains = [max(d, 0.0) for d in diffs[-14:]]
-                            losses = [max(-d, 0.0) for d in diffs[-14:]]
-                            avg_gain = sum(gains) / 14 if len(gains) == 14 else 0.0
-                            avg_loss = sum(losses) / 14 if len(losses) == 14 else 0.0
-                            if avg_loss > 0:
-                                rsi_val = 100 - 100 / (1 + avg_gain / avg_loss)
-                            elif avg_gain > 0:
-                                rsi_val = 100.0
-                            last_close = closes[-1]
-                            if is_buy:
-                                trend_against = ema20 < ema50 and last_close < ema20 and rsi_val < 45
-                            else:
-                                trend_against = ema20 > ema50 and last_close > ema20 and rsi_val > 55
-
-                        if trend_against:
-                            logger.warning(
-                                "[%s] HYBRID THESIS_INVALID #%d: pnl_pts=%.2f (< -%.2f ATR), RSI=%.1f. Fechando antes do SL.",
-                                pos.symbol, pos.ticket, current_pnl_pts, cfg.thesis_loss_atr, rsi_val
+                    # Regra 4: TRAILING
+                    if current_peak >= trail_trigger:
+                        lock_value = current_peak * trail_lock
+                        if profit_usd < lock_value:
+                            logger.info(
+                                "[%s] %s TRAIL #%d: Peak=$%.2f, Atual=$%.2f < Lock=$%.2f (%ds)",
+                                pos.symbol, tag, pos.ticket, current_peak, profit_usd,
+                                lock_value, int(age_seconds)
                             )
                             self.executor.close_position(pos.ticket)
-                            self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
+                            self.auto_synth_engine.record_trade_result(pos.symbol, "win" if profit_usd > 0 else "loss")
                             self._cleanup_peak(peak_key, pos.symbol)
                             continue
 
-                    max_seconds = cfg.max_candles * 300
-                    if age_seconds >= max_seconds and profit_usd <= 0:
-                        logger.info(
-                            "[%s] HYBRID TIMEOUT #%d: %ds >= %ds, Profit=$%.2f. Encerrando trade sem continuacao.",
-                            pos.symbol, pos.ticket, int(age_seconds), max_seconds, profit_usd
-                        )
-                        self.executor.close_position(pos.ticket)
-                        self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
-                        self._cleanup_peak(peak_key, pos.symbol)
-                        continue
-                # --- VOLATILITY: Max loss proporcional + Trailing por faixas ═══
+                    # Regra 5: BREAKEVEN — se chegou a $0.15+, proteger via SL
+                    if profit_usd >= scalp_cfg.scalp_breakeven_usd and current_pnl_pts > 0:
+                        self._move_sl_to_protect(pos, current_price, current_pnl_pts,
+                                                 min_dist, digits, is_buy, lock_pct=0.30)
+
+                # ═══ VOLATILITY: Max loss proporcional + Trailing por faixas ═══
                 # V7.6: Removido corte $5 fixo (contraprodutivo: matava trades antes do SL)
                 # Agora o SL server-side 3×ATR é o principal, monitoring é backup
                 else:
                     vol_profit_usd = pos.profit
                     _acct_info = mt5.account_info()
-                    vol_max_loss = (
-                        max(10.0, _acct_info.balance * 0.0025)
-                        if is_synth_btc and _acct_info
-                        else max(15.0, _acct_info.balance * 0.003) if _acct_info else 20.0
-                    )
-                    monitor_label = "BTC" if is_synth_btc else "VOL"
+                    vol_max_loss = max(15.0, _acct_info.balance * 0.003) if _acct_info else 20.0  # V7.14: 0.3% bal, min $15
 
                     # Regra 0: MAX LOSS — backup do SL server-side (só corta se SL falhar)
                     if vol_profit_usd <= -vol_max_loss:
                         logger.warning(
-                            "[%s] %s MAX_LOSS #%d: $%.2f <= -$%.2f max_loss (%ds). CORTE.",
-                            pos.symbol, monitor_label, pos.ticket, vol_profit_usd,
+                            "[%s] VOL MAX_LOSS #%d: $%.2f <= -$%.2f max_loss (%ds). CORTE.",
+                            pos.symbol, pos.ticket, vol_profit_usd,
                             vol_max_loss, int(age_seconds)
                         )
                         self.executor.close_position(pos.ticket)
@@ -1652,93 +1281,10 @@ class TradingEngine:
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
-                    # V8.3: ATR REAL-TIME — evita fallback errado após restart do bot.
-                    # Fallback pos.price_open*0.007 dava 238pts para V75@34000 vs ATR real ~65pts
-                    # → faixas de trailing triggavam tarde demais e BB_CENTRAL_EXIT fechava antes.
-                    # Busca 25 velas para: ATR (últimas 15) + EMA21 (21+) + check candles (últimas 3)
-                    _rates_live = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 25)
-                    if _rates_live is not None and len(_rates_live) >= 14:
-                        _tr_src = _rates_live[-15:]
-                        _tr = [max(_tr_src[i]['high'] - _tr_src[i]['low'],
-                                   abs(_tr_src[i]['high'] - _tr_src[i-1]['close']),
-                                   abs(_tr_src[i]['low'] - _tr_src[i-1]['close']))
-                               for i in range(1, len(_tr_src))]
-                        entry_atr = sum(_tr) / len(_tr)
-                    else:
-                        entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, pos.price_open * 0.003)
-
-                    # ── AIRA LOSS EXIT ────────────────────────────────────────────────────────────
-                    # Corte inteligente: loss > 1.5×ATR×lot E 2+ velas adversas E age >= 120s
-                    # AIRA confirma: só corta se EMA virou contra (sem recuperação)
-                    # Se EMA ainda alinhado = pullback em tendência → aguarda recuperação
-                    _early_loss_usd = -(entry_atr * pos.volume * 1.5)
-                    _early_loss_usd = max(_early_loss_usd, -6.0)  # Mínimo -$6
-                    if vol_profit_usd < _early_loss_usd and age_seconds >= 120:
-                        _adv = 0
-                        if _rates_live is not None and len(_rates_live) >= 3:
-                            _adv = sum(1 for r in _rates_live[-3:]
-                                       if (is_buy and r['close'] < r['open']) or
-                                          (not is_buy and r['close'] > r['open']))
-                        if _adv >= 2:
-                            _tech_loss = self._synth_m5_tech_check(_rates_live, is_buy) \
-                                if _rates_live is not None else {'ema_aligned': False, 'rsi': 50.0}
-                            if not _tech_loss['ema_aligned']:
-                                # EMA virou contra: momentum confirmado, sem chance de recuperação
-                                logger.warning(
-                                    "[%s] VOL AIRA_LOSS_CUT #%d: Loss=$%.2f (lim=$%.2f), "
-                                    "%d velas adversas, EMA contra (RSI=%.1f). CORTE.",
-                                    pos.symbol, pos.ticket, vol_profit_usd,
-                                    _early_loss_usd, _adv, _tech_loss['rsi']
-                                )
-                                self.executor.close_position(pos.ticket)
-                                self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
-                                self._cleanup_peak(peak_key, pos.symbol)
-                                continue
-                            else:
-                                # EMA ainda alinhado: pullback em tendência, pode recuperar
-                                logger.info(
-                                    "[%s] VOL AIRA_HOLD #%d: Loss=$%.2f, %d velas adversas "
-                                    "MAS EMA ainda alinhado (RSI=%.1f). Aguardando recuperação.",
-                                    pos.symbol, pos.ticket, vol_profit_usd, _adv, _tech_loss['rsi']
-                                )
-
-                    # ── VOLATILITY SMA20 SMART EXIT (AIRA WIN) ──────────────────────────────────
-                    # Antes: fechava qualquer toque na SMA20 → micro wins de $1.50-$2.50
-                    # Agora: verifica EMA8/21 — se trend intacto → move SL para BE e deixa rodar
-                    #        só fecha quando EMA virou contra (reversão técnica confirmada)
-                    if vol_profit_usd > 1.50:
-                        rates22 = mt5.copy_rates_from_pos(pos.symbol, mt5.TIMEFRAME_M5, 0, 22)
-                        if rates22 is not None and len(rates22) >= 20:
-                            sma20 = sum(r['close'] for r in rates22[-20:]) / 20.0
-                            price_at_sma20 = (
-                                (not is_buy and current_price >= sma20) or
-                                (is_buy and current_price <= sma20)
-                            )
-                            if price_at_sma20:
-                                _tech_win = self._synth_m5_tech_check(rates22, is_buy)
-                                if _tech_win['ema_aligned']:
-                                    # EMA ainda alinhado: SMA20 é suporte/resistência, não reversão
-                                    # Move SL para próximo da entrada e deixa trade continuar
-                                    logger.info(
-                                        "[%s] VOL SMA20_HOLD #%d: Tocou SMA20 (%.5f) mas EMA "
-                                        "alinhado (RSI=%.1f, $%.2f). SL→BE, trade continua.",
-                                        pos.symbol, pos.ticket, sma20,
-                                        _tech_win['rsi'], vol_profit_usd
-                                    )
-                                    self._move_sl_to_protect(pos, current_price, current_pnl_pts,
-                                                             min_dist, digits, is_buy, lock_pct=0.10)
-                                else:
-                                    # EMA virou contra: reversão confirmada — fechar e garantir lucro
-                                    logger.warning(
-                                        "[%s] VOL SMA20_REV_EXIT #%d: Tocou SMA20 (%.5f) + "
-                                        "EMA virou contra (RSI=%.1f). Fechando $%.2f.",
-                                        pos.symbol, pos.ticket, sma20,
-                                        _tech_win['rsi'], vol_profit_usd
-                                    )
-                                    self.executor.close_position(pos.ticket)
-                                    self.auto_synth_engine.record_trade_result(pos.symbol, "win")
-                                    self._cleanup_peak(peak_key, pos.symbol)
-                                    continue
+                    # V7.15: Faixas de trailing baseadas em ATR (não mais %)
+                    # Resolvem o problema de % ser muito apertado para Vol 100 (0.03%=0.2pts)
+                    # ATR padrão ~5pts Vol100, ~120pts Vol75 — faixas escalam corretamente
+                    entry_atr = getattr(self, '_entry_atr', {}).get(pos.symbol, pos.price_open * 0.007)
 
                     # Faixa 0 (BREAKEVEN): lucro > 0.5×ATR → trava 25%
                     if current_pnl_pts > entry_atr * 0.5:
@@ -1772,43 +1318,6 @@ class TradingEngine:
 
             except Exception as exc:
                 logger.debug("Erro monitor sintéticos [%s]: %s", pos.symbol, exc)
-
-    def _synth_m5_tech_check(self, rates: list, is_buy: bool) -> dict:
-        """
-        Análise técnica leve (EMA8/21 + RSI7) sobre rates M5 já carregados.
-        Usada pelo AIRA Sintético para decisões de loss e win sem nova chamada MT5.
-        Retorna: {ema_aligned, rsi_aligned, rsi, ema8, ema21}
-        """
-        closes = [r['close'] for r in rates]
-
-        def _calc_ema(data, n):
-            k = 2.0 / (n + 1)
-            v = data[0]
-            for x in data[1:]:
-                v = x * k + v * (1 - k)
-            return v
-
-        ema8  = _calc_ema(closes, 8)  if len(closes) >= 8  else closes[-1]
-        ema21 = _calc_ema(closes, 21) if len(closes) >= 21 else closes[-1]
-
-        # RSI(7) simples
-        rsi = 50.0
-        if len(closes) >= 8:
-            diffs  = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
-            gains  = [max(d, 0)  for d in diffs[-7:]]
-            losses = [max(-d, 0) for d in diffs[-7:]]
-            ag = sum(gains)  / 7
-            al = sum(losses) / 7
-            if al > 0:
-                rsi = 100 - 100 / (1 + ag / al)
-            elif ag > 0:
-                rsi = 100.0
-
-        ema_aligned = (ema8 > ema21) if is_buy else (ema8 < ema21)
-        rsi_aligned = (rsi > 50)     if is_buy else (rsi < 50)
-
-        return {'ema_aligned': ema_aligned, 'rsi_aligned': rsi_aligned,
-                'rsi': rsi, 'ema8': ema8, 'ema21': ema21}
 
     def _move_sl_to_protect(self, pos, current_price: float, pnl_pts: float,
                             min_dist: float, digits: int, is_buy: bool,
@@ -1879,26 +1388,14 @@ class TradingEngine:
         # Em vez de dormir o tempo todo, checa trailing/breakeven periodicamente
         # Se tiver posições sintéticas, checa a cada 3s (proteção ativa)
         has_synth = False
-        has_forex = False
-        synth_cfg = self._settings.automatic_synthetics
-        synthetic_btc_active = (
-            synth_cfg.enabled and "BTCUSD" in getattr(synth_cfg, "active_symbols", [])
-        )
-        open_positions = self.executor.get_open_positions() or []
-        for p in open_positions:
-            if any(sn in p.symbol for sn in ("Boom", "Crash", "Volatility")) or (
-                synthetic_btc_active and p.symbol == "BTCUSD"
-            ):
-                has_synth = True
-            else:
-                has_forex = True  # posição forex / metals / crypto aberta
-        # Sintéticos: 3s (spikes imediatos) | Forex scalping: 5s | Sem posições: 10s
-        if has_synth:
-            check_interval = 3
-        elif has_forex:
-            check_interval = 5
-        else:
-            check_interval = 10
+        synth_enabled = self._settings.automatic_synthetics.enabled
+        if synth_enabled:
+            import MetaTrader5 as mt5
+            for p in (self.executor.get_open_positions() or []):
+                if any(sn in p.symbol for sn in ("Boom", "Crash", "Volatility")):
+                    has_synth = True
+                    break
+        check_interval = 3 if has_synth else 10
         elapsed = 0.0
         last_synth_eval = 0.0  # tempo desde última reavaliação de sintéticos
         synth_eval_interval = 60  # reavaliar Boom/Crash a cada 60s
@@ -2264,48 +1761,16 @@ def train_synthetics_model(settings: Settings) -> None:
 # ═══════════════════════════ Entry Point ═════════════════════════════════════
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Oracle Pro Trading Bot")
-    parser.add_argument("--profile", type=str, default=None,
-                      help="Perfil de trading: forex_metal_crypto, synthetic")
-    parser.add_argument("--train", action="store_true",
-                      help="Modo treinamento LSTM")
-    parser.add_argument("--train-synthetics", action="store_true",
-                      help="Modo treinamento sintéticos")
-    args = parser.parse_args()
-
-    base_settings = load_settings()
-
-    if args.profile:
-        profile = base_settings.trading_profiles.profiles.get(args.profile)
-        if not profile:
-            print(f"Perfil '{args.profile}' não encontrado!")
-            print(f"Perfis disponíveis: {list(base_settings.trading_profiles.profiles.keys())}")
-            sys.exit(1)
-
-        base_settings.trading.symbols = profile.symbols
-        base_settings.trading.timeframe = profile.timeframe
-        base_settings.trading.max_positions_per_symbol = profile.max_positions_per_symbol
-        base_settings.trading.max_positions_total = profile.max_positions_total
-        base_settings.risk.max_risk_per_trade_pct = profile.risk_per_trade_pct
-        base_settings.risk.max_daily_loss_pct = profile.daily_loss_limit_pct
-        base_settings.ai.signal_thresholds.min_confidence = profile.min_confidence
-        base_settings.automatic_synthetics.enabled = profile.enable_synthetics
-
-        print(f"Perfil ATIVADO: {profile.name} - {profile.description}")
-        print(f"Símbolos: {profile.symbols + profile.symbols_synthetics}")
-    else:
-        active_profile = base_settings.trading_profiles.get_active()
-        if active_profile:
-            print(f"Perfil ativo: {active_profile.name}")
-
-    settings = base_settings
+    settings = load_settings()
     setup_logging(settings)
 
-    if args.train:
+    # Flag: --train para modo de treino
+    if "--train" in sys.argv:
         train_model(settings)
         return
 
-    if args.train_synthetics:
+    # Flag: --train-synthetics para treino de sintéticos
+    if "--train-synthetics" in sys.argv:
         train_synthetics_model(settings)
         return
 

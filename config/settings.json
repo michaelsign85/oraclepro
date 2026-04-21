@@ -1,599 +1,614 @@
 {
-    "mt5": {
-        "account": 25306836,
-        "password": "34uCsP;%[;?M",
-        "server": "Tickmill-Demo",
-        "path": "C:\\Program Files\\MetaTrader 5\\terminal64.exe",
-        "timeout_ms": 10000,
-        "symbol_map": {
-            "XAUUSD": "XAUUSD"
-        }
-    },
-    "broker_profiles": {
-        "active_profile": "tickmill",
-        "profiles": {
-            "tickmill": {
-                "label": "Tickmill (Raw)",
-                "account": 25306836,
-                "password": "34uCsP;%[;?M",
-                "server": "Tickmill-Demo",
-                "path": "C:\\Program Files\\MetaTrader 5\\terminal64.exe",
-                "timeout_ms": 10000,
-                "symbol_map": {},
-                "notes": "Spreads baixos, comissões favoráveis. Melhor para Forex/Metals/Crypto durante a semana."
+    "mt5":  {
+                "account":  25306836,
+                "password":  "34uCsP;%[;?M",
+                "server":  "Tickmill-Demo",
+                "path":  "C:\\Program Files\\MetaTrader 5\\terminal64.exe",
+                "timeout_ms":  10000,
+                "symbol_map":  {
+                                   "XAUUSD":  "XAUUSD"
+                               }
             },
-            "deriv": {
-                "label": "Deriv (MT5)",
-                "account": 0,
-                "password": "",
-                "server": "Deriv-Demo",
-                "path": "C:\\Program Files\\MetaTrader 5\\terminal64.exe",
-                "timeout_ms": 15000,
-                "symbol_map": {
-                    "Volatility 10 Index": "Volatility 10 Index",
-                    "Volatility 25 Index": "Volatility 25 Index",
-                    "Volatility 50 Index": "Volatility 50 Index",
-                    "Volatility 75 Index": "Volatility 75 Index",
-                    "Volatility 100 Index": "Volatility 100 Index",
-                    "Boom 300 Index": "Boom 300 Index",
-                    "Boom 500 Index": "Boom 500 Index",
-                    "Boom 1000 Index": "Boom 1000 Index",
-                    "Crash 300 Index": "Crash 300 Index",
-                    "Crash 500 Index": "Crash 500 Index",
-                    "Crash 1000 Index": "Crash 1000 Index"
+    "broker_profiles":  {
+                            "active_profile":  "tickmill",
+                            "profiles":  {
+                                             "tickmill":  {
+                                                              "label":  "Tickmill (Raw)",
+                                                              "account":  25306836,
+                                                              "password":  "34uCsP;%[;?M",
+                                                              "server":  "Tickmill-Demo",
+                                                              "path":  "C:\\Program Files\\MetaTrader 5\\terminal64.exe",
+                                                              "timeout_ms":  10000,
+                                                              "symbol_map":  {
+
+                                                                             },
+                                                              "notes":  "Spreads baixos, comissÃµes favorÃ¡veis. Melhor para Forex/Metals/Crypto durante a semana."
+                                                          },
+                                             "deriv":  {
+                                                           "label":  "Deriv (MT5)",
+                                                           "account":  0,
+                                                           "password":  "",
+                                                           "server":  "Deriv-Demo",
+                                                           "path":  "C:\\Program Files\\MetaTrader 5\\terminal64.exe",
+                                                           "timeout_ms":  15000,
+                                                           "symbol_map":  {
+                                                                              "Volatility 10 Index":  "Volatility 10 Index",
+                                                                              "Volatility 25 Index":  "Volatility 25 Index",
+                                                                              "Volatility 50 Index":  "Volatility 50 Index",
+                                                                              "Volatility 75 Index":  "Volatility 75 Index",
+                                                                              "Volatility 100 Index":  "Volatility 100 Index",
+                                                                              "Boom 300 Index":  "Boom 300 Index",
+                                                                              "Boom 500 Index":  "Boom 500 Index",
+                                                                              "Boom 1000 Index":  "Boom 1000 Index",
+                                                                              "Crash 300 Index":  "Crash 300 Index",
+                                                                              "Crash 500 Index":  "Crash 500 Index",
+                                                                              "Crash 1000 Index":  "Crash 1000 Index"
+                                                                          },
+                                                           "notes":  "SintÃ©ticos 24/7. Ideal para fins de semana. ComissÃµes mais altas em Forex."
+                                                       }
+                                         }
+                        },
+    "trading":  {
+                    "symbols":  [
+                                    "XAUUSD",
+                                    "EURUSD",
+                                    "GBPUSD",
+                                    "USDJPY",
+                                    "BTCUSD"
+                                ],
+                    "timeframe":  "M5",
+                    "magic_number":  202603,
+                    "deviation":  10,
+                    "lot_size":  0.1,
+                    "max_positions_per_symbol":  2,
+                    "max_positions_total":  8,
+                    "allowed_hours":  {
+                                          "start":  "09:05",
+                                          "end":  "03:55"
+                                      }
                 },
-                "notes": "Sintéticos 24/7. Ideal para fins de semana. Comissões mais altas em Forex."
-            }
-        }
-    },
-    "trading": {
-        "symbols": [
-            "XAUUSD",
-            "EURUSD",
-            "GBPUSD",
-            "USDJPY",
-            "BTCUSD",
-            "GBPJPY"
-        ],
-        "timeframe": "M5",
-        "magic_number": 202603,
-        "deviation": 10,
-        "lot_size": 0.1,
-        "max_positions_per_symbol": 2,
-        "max_positions_total": 8,
-        "allowed_hours": {
-            "start": "09:05",
-            "end": "03:55"
-        }
-    },
-    "symbol_strategies": {
-        "XAUUSD": {
-            "category": "metals",
-            "lstm_model": "models/lstm_metals.keras",
-            "rsi_oversold": 25,
-            "rsi_overbought": 75,
-            "rsi_mild_oversold": 35,
-            "rsi_mild_overbought": 65,
-            "bb_block_buy_pct": 0.82,
-            "bb_block_sell_pct": 0.18,
-            "ema_spans": [
-                8,
-                21,
-                55
-            ],
-            "bb_period": 20,
-            "stoch_period": 14,
-            "momentum_period": 10,
-            "signal_net_threshold": 0.1,
-            "min_confidence": 0.38,
-            "ranging_confidence": 0.42,
-            "atr_sl_multiplier": 2.2,
-            "atr_tp_multiplier": 2.2,
-            "trend_threshold": 0.12,
-            "breakeven_activation_pct": 0.6,
-            "trailing_activation_pct": 0.8,
-            "trailing_step_pct": 0.2
-        },
-        "XAUEUR": {
-            "category": "metals",
-            "lstm_model": "models/lstm_metals.keras",
-            "rsi_oversold": 25,
-            "rsi_overbought": 75,
-            "rsi_mild_oversold": 35,
-            "rsi_mild_overbought": 65,
-            "bb_block_buy_pct": 0.82,
-            "bb_block_sell_pct": 0.18,
-            "ema_spans": [
-                8,
-                21,
-                55
-            ],
-            "bb_period": 20,
-            "stoch_period": 14,
-            "momentum_period": 10,
-            "signal_net_threshold": 0.1,
-            "min_confidence": 0.38,
-            "ranging_confidence": 0.42,
-            "atr_sl_multiplier": 2.2,
-            "atr_tp_multiplier": 3,
-            "trend_threshold": 0.12
-        },
-        "EURUSD": {
-            "category": "forex",
-            "lstm_model": "models/lstm_forex.keras",
-            "rsi_oversold": 28,
-            "rsi_overbought": 72,
-            "rsi_mild_oversold": 38,
-            "rsi_mild_overbought": 62,
-            "bb_block_buy_pct": 0.88,
-            "bb_block_sell_pct": 0.12,
-            "ema_spans": [
-                5,
-                13,
-                34
-            ],
-            "bb_period": 20,
-            "stoch_period": 8,
-            "momentum_period": 8,
-            "signal_net_threshold": 0.08,
-            "min_confidence": 0.35,
-            "ranging_confidence": 0.42,
-            "atr_sl_multiplier": 1.8,
-            "atr_tp_multiplier": 2.5,
-            "trend_threshold": 0.15
-        },
-        "GBPUSD": {
-            "category": "forex",
-            "lstm_model": "models/lstm_forex.keras",
-            "rsi_oversold": 28,
-            "rsi_overbought": 72,
-            "rsi_mild_oversold": 38,
-            "rsi_mild_overbought": 62,
-            "bb_block_buy_pct": 0.88,
-            "bb_block_sell_pct": 0.12,
-            "ema_spans": [
-                5,
-                13,
-                34
-            ],
-            "bb_period": 20,
-            "stoch_period": 8,
-            "momentum_period": 8,
-            "signal_net_threshold": 0.08,
-            "min_confidence": 0.35,
-            "ranging_confidence": 0.42,
-            "atr_sl_multiplier": 1.8,
-            "atr_tp_multiplier": 3.0,
-            "trend_threshold": 0.15
-        },
-        "USDJPY": {
-            "category": "forex",
-            "lstm_model": "models/lstm_forex.keras",
-            "rsi_oversold": 28,
-            "rsi_overbought": 72,
-            "rsi_mild_oversold": 38,
-            "rsi_mild_overbought": 62,
-            "bb_block_buy_pct": 0.88,
-            "bb_block_sell_pct": 0.12,
-            "ema_spans": [
-                5,
-                13,
-                34
-            ],
-            "bb_period": 20,
-            "stoch_period": 8,
-            "momentum_period": 8,
-            "signal_net_threshold": 0.08,
-            "min_confidence": 0.35,
-            "ranging_confidence": 0.42,
-            "atr_sl_multiplier": 1.5,
-            "atr_tp_multiplier": 2.8,
-            "trend_threshold": 0.15
-        },
-        "AUDUSD": {
-            "category": "forex",
-            "lstm_model": "models/lstm_forex.keras",
-            "rsi_oversold": 28,
-            "rsi_overbought": 72,
-            "rsi_mild_oversold": 38,
-            "rsi_mild_overbought": 62,
-            "bb_block_buy_pct": 0.88,
-            "bb_block_sell_pct": 0.12,
-            "ema_spans": [
-                5,
-                13,
-                34
-            ],
-            "bb_period": 20,
-            "stoch_period": 8,
-            "momentum_period": 8,
-            "signal_net_threshold": 0.08,
-            "min_confidence": 0.3,
-            "ranging_confidence": 0.48,
-            "atr_sl_multiplier": 1.8,
-            "atr_tp_multiplier": 2.5,
-            "trend_threshold": 0.15
-        },
-        "USDCAD": {
-            "category": "forex",
-            "lstm_model": "models/lstm_forex.keras",
-            "rsi_oversold": 28,
-            "rsi_overbought": 72,
-            "rsi_mild_oversold": 38,
-            "rsi_mild_overbought": 62,
-            "bb_block_buy_pct": 0.88,
-            "bb_block_sell_pct": 0.12,
-            "ema_spans": [
-                5,
-                13,
-                34
-            ],
-            "bb_period": 20,
-            "stoch_period": 8,
-            "momentum_period": 8,
-            "signal_net_threshold": 0.08,
-            "min_confidence": 0.3,
-            "ranging_confidence": 0.48,
-            "atr_sl_multiplier": 1.8,
-            "atr_tp_multiplier": 2.5,
-            "trend_threshold": 0.15
-        },
-        "BTCUSD": {
-            "category": "crypto",
-            "lstm_model": "models/lstm_crypto.keras",
-            "rsi_oversold": 22,
-            "rsi_overbought": 78,
-            "rsi_mild_oversold": 35,
-            "rsi_mild_overbought": 65,
-            "bb_block_buy_pct": 0.85,
-            "bb_block_sell_pct": 0.15,
-            "ema_spans": [
-                10,
-                25,
-                60
-            ],
-            "bb_period": 20,
-            "stoch_period": 14,
-            "momentum_period": 12,
-            "signal_net_threshold": 0.15,
-            "min_confidence": 0.44,
-            "ranging_confidence": 0.52,
-            "atr_sl_multiplier": 2.8,
-            "atr_tp_multiplier": 3.5,
-            "trend_threshold": 0.12,
-            "breakeven_activation_pct": 0.7,
-            "trailing_activation_pct": 1.0,
-            "trailing_step_pct": 0.25
-        },
-        "GBPJPY": {
-            "category": "forex_volatile",
-            "lstm_model": "models/lstm_forex.keras",
-            "rsi_oversold": 25,
-            "rsi_overbought": 75,
-            "rsi_mild_oversold": 35,
-            "rsi_mild_overbought": 65,
-            "bb_block_buy_pct": 0.85,
-            "bb_block_sell_pct": 0.15,
-            "ema_spans": [
-                8,
-                21,
-                55
-            ],
-            "bb_period": 20,
-            "stoch_period": 14,
-            "momentum_period": 10,
-            "signal_net_threshold": 0.10,
-            "min_confidence": 0.38,
-            "ranging_confidence": 0.42,
-            "atr_sl_multiplier": 2.0,
-            "atr_tp_multiplier": 2.5,
-            "trend_threshold": 0.12,
-            "breakeven_activation_pct": 0.6,
-            "trailing_activation_pct": 0.8,
-            "trailing_step_pct": 0.25
-        },
-        "ETHUSD": {
-            "category": "crypto",
-            "lstm_model": "models/lstm_crypto.keras",
-            "rsi_oversold": 20,
-            "rsi_overbought": 80,
-            "rsi_mild_oversold": 32,
-            "rsi_mild_overbought": 68,
-            "bb_block_buy_pct": 0.82,
-            "bb_block_sell_pct": 0.18,
-            "ema_spans": [
-                10,
-                25,
-                60
-            ],
-            "bb_period": 20,
-            "stoch_period": 14,
-            "momentum_period": 12,
-            "signal_net_threshold": 0.12,
-            "min_confidence": 0.35,
-            "ranging_confidence": 0.4,
-            "atr_sl_multiplier": 2.5,
-            "atr_tp_multiplier": 3.5,
-            "trend_threshold": 0.1
-        }
-    },
-    "ai": {
-        "lstm": {
-            "sequence_length": 60,
-            "features": [
-                "close",
-                "high",
-                "low",
-                "volume",
-                "atr",
-                "rsi",
-                "macd",
-                "macd_hist",
-                "bb_position",
-                "stoch_k",
-                "momentum"
-            ],
-            "hidden_units": [
-                96,
-                48
-            ],
-            "dropout": 0.25,
-            "epochs": 35,
-            "batch_size": 256,
-            "learning_rate": 0.001,
-            "model_path": "models/lstm_model.keras"
-        },
-        "sentiment": {
-            "provider": "openai",
-            "api_key_env": "OPENAI_API_KEY",
-            "model": "gpt-4o",
-            "max_tokens": 512,
-            "enabled": true
-        },
-        "adaptive": {
-            "trend_threshold": 0.15,
-            "atr_period": 14,
-            "rsi_period": 7,
-            "macd_fast": 8,
-            "macd_slow": 21,
-            "macd_signal": 5,
-            "regime_lookback": 50,
-            "macro_trend_filter": true,
-            "macro_timeframe": "H1"
-        },
-        "signal_thresholds": {
-            "prob_offset": 0.03,
-            "min_confidence": 0.18,
-            "ranging_confidence": 0.22,
-            "min_rr": 1.2
-        }
-    },
-    "risk": {
-        "max_risk_per_trade_pct": 1.5,
-        "max_daily_loss_pct": 5,
-        "atr_sl_multiplier": 1.8,
-        "atr_tp_multiplier": 2.5,
-        "breakeven_enabled": true,
-        "breakeven_activation_pct": 1.0,
-        "trailing_stop": {
-            "enabled": true,
-            "activation_pct": 1.5,
-            "step_pct": 0.4
-        },
-        "fibonacci_levels": [
-            0.236,
-            0.382,
-            0.5,
-            0.618,
-            0.786
-        ]
-    },
-    "orchestration": {
-        "n8n_webhook_url": "https://automacao-n8n.aeyt54.easypanel.host/webhook/trading-bot",
-        "whatsapp_enabled": true,
-        "webhook_enabled": false,
-        "evolution_api": {
-            "url_env": "EVOLUTION_API_URL",
-            "instance_env": "EVOLUTION_INSTANCE",
-            "api_key_env": "EVOLUTION_API_KEY",
-            "whatsapp_number_env": "WHATSAPP_NUMBER"
-        },
-        "database": {
-            "provider": "supabase",
-            "url_env": "SUPABASE_URL",
-            "key_env": "SUPABASE_KEY",
-            "table_trades": "trades",
-            "table_signals": "signals",
-            "table_logs": "system_logs"
-        }
-    },
-    "simulation": {
-        "real_conditions_mode": false,
-        "slippage_points": 2,
-        "spread_multiplier": 1,
-        "commission_per_lot": 6,
-        "training": {
-            "bars_per_symbol": 5000,
-            "symbols": [
-                "XAUUSD",
-                "EURUSD",
-                "GBPUSD"
-            ],
-            "walk_forward_splits": 5,
-            "spread_cost_in_training": true
-        }
-    },
-    "resilience": {
-        "max_retries": 5,
-        "retry_delay_seconds": 10,
-        "heartbeat_interval_seconds": 30,
-        "log_level": "INFO",
-        "log_file": "logs/oracle_pro.log",
-        "log_max_bytes": 10485760,
-        "log_backup_count": 5
-    },
-    "automatic_gold": {
-        "enabled": true,
-        "tradingMode": "automatic_gold",
-        "symbol": "XAUUSD",
-        "riskProfile": "moderado",
-        "autoSelectTimeframe": true,
-        "autoSelectStrategy": true,
-        "useNewsFilter": true,
-        "useSentimentFilter": true,
-        "useVolatilityFilter": true,
-        "useSpreadFilter": true,
-        "maxSpreadPoints": 45,
-        "riskPerTradePct": 0.5,
-        "dailyLossLimitPct": 3,
-        "weeklyLossLimitPct": 5,
-        "maxConsecutiveLosses": 4,
-        "maxPositionsPerSymbol": 2,
-        "maxTotalPositions": 2,
-        "cooldownMinutesBetweenTrades": 15,
-        "pauseOnHighImpactNewsMinutesBefore": 15,
-        "pauseOnHighImpactNewsMinutesAfter": 15,
-        "atrStopMultiplier": 2.0,
-        "atrTakeMultiplier": 3.0,
-        "trailingEnabled": true,
-        "trailingAtrMultiplier": 1.2,
-        "minConfidenceScore": 0.40,
-        "allowTradingDuringRange": true,
-        "lotSizingMode": "balance_risk_based",
-        "fixedLot": 0.05,
-        "minLot": 0.01,
-        "maxLot": 1,
-        "allowedTimeframes": [
-            "M5",
-            "M15",
-            "H1"
-        ]
-    },
-    "forex": {
-        "enabled": true,
-        "lot_size": 0.1
-    },
-    "crypto": {
-        "enabled": true,
-        "lot_size": 0.1
-    },
-    "automatic_synthetics": {
-        "enabled": false,
-        "tradingMode": "manual",
-        "riskProfile": "moderado",
-        "symbols_boom_crash": [
-            "Boom 300 Index",
-            "Boom 500 Index",
-            "Boom 1000 Index",
-            "Crash 300 Index",
-            "Crash 500 Index",
-            "Crash 1000 Index"
-        ],
-        "symbols_volatility": [
-            "Volatility 10 Index",
-            "Volatility 25 Index",
-            "Volatility 50 Index",
-            "Volatility 75 Index",
-            "Volatility 100 Index"
-        ],
-        "active_symbols": [
-            "Boom 1000 Index",
-            "Volatility 75 Index",
-            "Volatility 100 Index"
-        ],
-        "timeframe": "M5",
-        "maxSpreadPoints": 100,
-        "riskPerTradePct": 0.5,
-        "dailyLossLimitPct": 3,
-        "weeklyLossLimitPct": 5,
-        "maxConsecutiveLosses": 4,
-        "maxPositionsPerSymbol": 1,
-        "maxTotalPositions": 3,
-        "cooldownMinutesBetweenTrades": 8,
-        "atrStopMultiplier": 1.8,
-        "atrTakeMultiplier": 3.0,
-        "trailingEnabled": true,
-        "trailingAtrMultiplier": 1.2,
-        "minConfidenceScore": 0.30,
-        "lotSizingMode": "balance_risk_based",
-        "fixedLot": 0.2,
-        "minLot": 0.2,
-        "maxLot": 5.0,
-        "boom_crash_strategy": {
-            "spike_direction_only": true,
-            "ema_spans": [
-                5,
-                13,
-                34
-            ],
-            "rsi_period": 7,
-            "rsi_entry_threshold": 40,
-            "tick_volume_surge_multiplier": 1.5,
-            "atr_sl_multiplier": 1.2,
-            "atr_tp_multiplier": 3.0,
-            "grid_enabled": false,
-            "grid_levels": 3,
-            "grid_spacing_atr": 0.5
-        },
-        "volatility_strategy": {
-            "ema_spans": [
-                8,
-                21,
-                55
-            ],
-            "rsi_period": 7,
-            "rsi_oversold": 30,
-            "rsi_overbought": 70,
-            "bb_period": 20,
-            "bb_std": 2,
-            "mean_reversion_weight": 0.6,
-            "momentum_weight": 0.4,
-            "atr_sl_multiplier": 1.8,
-            "atr_tp_multiplier": 3.0,
-            "trailing_aggressive": true
-        }
-    },
-    "trading_profiles": {
-        "active_profile": "forex_metal_crypto",
-        "profiles": {
-            "forex_metal_crypto": {
-                "name": "forex_metal_crypto",
-                "description": "Forex, Metais e Crypto - Operação padrão durante a semana",
-                "symbols": ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "BTCUSD", "GBPJPY"],
-                "symbols_synthetics": [],
-                "timeframe": "M5",
-                "max_positions_per_symbol": 2,
-                "max_positions_total": 8,
-                "risk_per_trade_pct": 1.5,
-                "daily_loss_limit_pct": 5.0,
-                "cooldown_minutes": 15,
-                "atr_sl_multiplier": 1.8,
-                "atr_tp_multiplier": 2.5,
-                "min_confidence": 0.35,
-                "lot_size": 0.1,
-                "enable_synthetics": false,
-                "synthetic_risk_per_trade_pct": 0.5,
-                "synthetic_max_positions": 3
-            },
-            "synthetic": {
-                "name": "synthetic",
-                "description": "Sintéticos - Para operar quando mercado forex fecha (finais de semana)",
-                "symbols": [],
-                "symbols_synthetics": ["Boom 1000 Index", "Crash 500 Index", "Volatility 75 Index"],
-                "timeframe": "M5",
-                "max_positions_per_symbol": 1,
-                "max_positions_total": 3,
-                "risk_per_trade_pct": 0.5,
-                "daily_loss_limit_pct": 3.0,
-                "cooldown_minutes": 8,
-                "atr_sl_multiplier": 1.8,
-                "atr_tp_multiplier": 3.0,
-                "min_confidence": 0.30,
-                "lot_size": 0.2,
-                "enable_synthetics": true,
-                "synthetic_risk_per_trade_pct": 0.5,
-                "synthetic_max_positions": 3
-            }
-        }
-    }
+    "symbol_strategies":  {
+                              "XAUUSD":  {
+                                             "category":  "metals",
+                                             "lstm_model":  "models/lstm_metals.keras",
+                                             "rsi_oversold":  25,
+                                             "rsi_overbought":  75,
+                                             "rsi_mild_oversold":  35,
+                                             "rsi_mild_overbought":  65,
+                                             "bb_block_buy_pct":  0.82,
+                                             "bb_block_sell_pct":  0.18,
+                                             "ema_spans":  [
+                                                               8,
+                                                               21,
+                                                               55
+                                                           ],
+                                             "bb_period":  20,
+                                             "stoch_period":  14,
+                                             "momentum_period":  10,
+                                             "signal_net_threshold":  0.1,
+                                             "min_confidence":  0.38,
+                                             "ranging_confidence":  0.42,
+                                             "atr_sl_multiplier":  2.2,
+                                             "atr_tp_multiplier":  2.2,
+                                             "trend_threshold":  0.12,
+                                             "breakeven_activation_pct":  0.6,
+                                             "trailing_activation_pct":  0.8,
+                                             "trailing_step_pct":  0.2
+                                         },
+                              "XAUEUR":  {
+                                             "category":  "metals",
+                                             "lstm_model":  "models/lstm_metals.keras",
+                                             "rsi_oversold":  25,
+                                             "rsi_overbought":  75,
+                                             "rsi_mild_oversold":  35,
+                                             "rsi_mild_overbought":  65,
+                                             "bb_block_buy_pct":  0.82,
+                                             "bb_block_sell_pct":  0.18,
+                                             "ema_spans":  [
+                                                               8,
+                                                               21,
+                                                               55
+                                                           ],
+                                             "bb_period":  20,
+                                             "stoch_period":  14,
+                                             "momentum_period":  10,
+                                             "signal_net_threshold":  0.1,
+                                             "min_confidence":  0.38,
+                                             "ranging_confidence":  0.42,
+                                             "atr_sl_multiplier":  2.2,
+                                             "atr_tp_multiplier":  3,
+                                             "trend_threshold":  0.12
+                                         },
+                              "EURUSD":  {
+                                             "category":  "forex",
+                                             "lstm_model":  "models/lstm_forex.keras",
+                                             "rsi_oversold":  28,
+                                             "rsi_overbought":  72,
+                                             "rsi_mild_oversold":  38,
+                                             "rsi_mild_overbought":  62,
+                                             "bb_block_buy_pct":  0.88,
+                                             "bb_block_sell_pct":  0.12,
+                                             "ema_spans":  [
+                                                               5,
+                                                               13,
+                                                               34
+                                                           ],
+                                             "bb_period":  20,
+                                             "stoch_period":  8,
+                                             "momentum_period":  8,
+                                             "signal_net_threshold":  0.08,
+                                             "min_confidence":  0.35,
+                                             "ranging_confidence":  0.48,
+                                             "atr_sl_multiplier":  1.8,
+                                             "atr_tp_multiplier":  2.5,
+                                             "trend_threshold":  0.15
+                                         },
+                              "GBPUSD":  {
+                                             "category":  "forex",
+                                             "lstm_model":  "models/lstm_forex.keras",
+                                             "rsi_oversold":  28,
+                                             "rsi_overbought":  72,
+                                             "rsi_mild_oversold":  38,
+                                             "rsi_mild_overbought":  62,
+                                             "bb_block_buy_pct":  0.88,
+                                             "bb_block_sell_pct":  0.12,
+                                             "ema_spans":  [
+                                                               5,
+                                                               13,
+                                                               34
+                                                           ],
+                                             "bb_period":  20,
+                                             "stoch_period":  8,
+                                             "momentum_period":  8,
+                                             "signal_net_threshold":  0.08,
+                                             "min_confidence":  0.35,
+                                             "ranging_confidence":  0.48,
+                                             "atr_sl_multiplier":  1.8,
+                                             "atr_tp_multiplier":  3,
+                                             "trend_threshold":  0.15
+                                         },
+                              "USDJPY":  {
+                                             "category":  "forex",
+                                             "lstm_model":  "models/lstm_forex.keras",
+                                             "rsi_oversold":  28,
+                                             "rsi_overbought":  72,
+                                             "rsi_mild_oversold":  38,
+                                             "rsi_mild_overbought":  62,
+                                             "bb_block_buy_pct":  0.88,
+                                             "bb_block_sell_pct":  0.12,
+                                             "ema_spans":  [
+                                                               5,
+                                                               13,
+                                                               34
+                                                           ],
+                                             "bb_period":  20,
+                                             "stoch_period":  8,
+                                             "momentum_period":  8,
+                                             "signal_net_threshold":  0.08,
+                                             "min_confidence":  0.35,
+                                             "ranging_confidence":  0.48,
+                                             "atr_sl_multiplier":  1.5,
+                                             "atr_tp_multiplier":  2.8,
+                                             "trend_threshold":  0.15
+                                         },
+                              "AUDUSD":  {
+                                             "category":  "forex",
+                                             "lstm_model":  "models/lstm_forex.keras",
+                                             "rsi_oversold":  28,
+                                             "rsi_overbought":  72,
+                                             "rsi_mild_oversold":  38,
+                                             "rsi_mild_overbought":  62,
+                                             "bb_block_buy_pct":  0.88,
+                                             "bb_block_sell_pct":  0.12,
+                                             "ema_spans":  [
+                                                               5,
+                                                               13,
+                                                               34
+                                                           ],
+                                             "bb_period":  20,
+                                             "stoch_period":  8,
+                                             "momentum_period":  8,
+                                             "signal_net_threshold":  0.08,
+                                             "min_confidence":  0.3,
+                                             "ranging_confidence":  0.48,
+                                             "atr_sl_multiplier":  1.8,
+                                             "atr_tp_multiplier":  2.5,
+                                             "trend_threshold":  0.15
+                                         },
+                              "USDCAD":  {
+                                             "category":  "forex",
+                                             "lstm_model":  "models/lstm_forex.keras",
+                                             "rsi_oversold":  28,
+                                             "rsi_overbought":  72,
+                                             "rsi_mild_oversold":  38,
+                                             "rsi_mild_overbought":  62,
+                                             "bb_block_buy_pct":  0.88,
+                                             "bb_block_sell_pct":  0.12,
+                                             "ema_spans":  [
+                                                               5,
+                                                               13,
+                                                               34
+                                                           ],
+                                             "bb_period":  20,
+                                             "stoch_period":  8,
+                                             "momentum_period":  8,
+                                             "signal_net_threshold":  0.08,
+                                             "min_confidence":  0.3,
+                                             "ranging_confidence":  0.48,
+                                             "atr_sl_multiplier":  1.8,
+                                             "atr_tp_multiplier":  2.5,
+                                             "trend_threshold":  0.15
+                                         },
+                              "BTCUSD":  {
+                                             "category":  "crypto",
+                                             "lstm_model":  "models/lstm_crypto.keras",
+                                             "rsi_oversold":  22,
+                                             "rsi_overbought":  78,
+                                             "rsi_mild_oversold":  35,
+                                             "rsi_mild_overbought":  65,
+                                             "bb_block_buy_pct":  0.85,
+                                             "bb_block_sell_pct":  0.15,
+                                             "ema_spans":  [
+                                                               10,
+                                                               25,
+                                                               60
+                                                           ],
+                                             "bb_period":  20,
+                                             "stoch_period":  14,
+                                             "momentum_period":  12,
+                                             "signal_net_threshold":  0.15,
+                                             "min_confidence":  0.4,
+                                             "ranging_confidence":  0.48,
+                                             "atr_sl_multiplier":  2.8,
+                                             "atr_tp_multiplier":  3.5,
+                                             "trend_threshold":  0.12,
+                                             "breakeven_activation_pct":  0.7,
+                                             "trailing_activation_pct":  1,
+                                             "trailing_step_pct":  0.25
+                                         },
+                              "GBPJPY":  {
+                                             "category":  "forex_volatile",
+                                             "lstm_model":  "models/lstm_forex.keras",
+                                             "rsi_oversold":  25,
+                                             "rsi_overbought":  75,
+                                             "rsi_mild_oversold":  35,
+                                             "rsi_mild_overbought":  65,
+                                             "bb_block_buy_pct":  0.85,
+                                             "bb_block_sell_pct":  0.15,
+                                             "ema_spans":  [
+                                                               8,
+                                                               21,
+                                                               55
+                                                           ],
+                                             "bb_period":  20,
+                                             "stoch_period":  14,
+                                             "momentum_period":  10,
+                                             "signal_net_threshold":  0.10,
+                                             "min_confidence":  0.38,
+                                             "ranging_confidence":  0.42,
+                                             "atr_sl_multiplier":  2.0,
+                                             "atr_tp_multiplier":  2.5,
+                                             "trend_threshold":  0.12,
+                                             "breakeven_activation_pct":  0.6,
+                                             "trailing_activation_pct":  0.8,
+                                             "trailing_step_pct":  0.25
+                                         },
+                              "ETHUSD":  {
+                                             "category":  "crypto",
+                                             "lstm_model":  "models/lstm_crypto.keras",
+                                             "rsi_oversold":  20,
+                                             "rsi_overbought":  80,
+                                             "rsi_mild_oversold":  32,
+                                             "rsi_mild_overbought":  68,
+                                             "bb_block_buy_pct":  0.82,
+                                             "bb_block_sell_pct":  0.18,
+                                             "ema_spans":  [
+                                                               10,
+                                                               25,
+                                                               60
+                                                           ],
+                                             "bb_period":  20,
+                                             "stoch_period":  14,
+                                             "momentum_period":  12,
+                                             "signal_net_threshold":  0.12,
+                                             "min_confidence":  0.35,
+                                             "ranging_confidence":  0.4,
+                                             "atr_sl_multiplier":  2.5,
+                                             "atr_tp_multiplier":  3.5,
+                                             "trend_threshold":  0.1
+                                         }
+                          },
+    "ai":  {
+               "lstm":  {
+                            "sequence_length":  60,
+                            "features":  [
+                                             "close",
+                                             "high",
+                                             "low",
+                                             "volume",
+                                             "atr",
+                                             "rsi",
+                                             "macd",
+                                             "macd_hist",
+                                             "bb_position",
+                                             "stoch_k",
+                                             "momentum"
+                                         ],
+                            "hidden_units":  [
+                                                 96,
+                                                 48
+                                             ],
+                            "dropout":  0.25,
+                            "epochs":  35,
+                            "batch_size":  256,
+                            "learning_rate":  0.001,
+                            "model_path":  "models/lstm_model.keras"
+                        },
+               "sentiment":  {
+                                 "provider":  "openai",
+                                 "api_key_env":  "OPENAI_API_KEY",
+                                 "model":  "gpt-4o",
+                                 "max_tokens":  512,
+                                 "enabled":  true
+                             },
+               "adaptive":  {
+                                "trend_threshold":  0.15,
+                                "atr_period":  14,
+                                "rsi_period":  7,
+                                "macd_fast":  8,
+                                "macd_slow":  21,
+                                "macd_signal":  5,
+                                "regime_lookback":  50,
+                                "macro_trend_filter":  true,
+                                "macro_timeframe":  "H1"
+                            },
+               "signal_thresholds":  {
+                                         "prob_offset":  0.03,
+                                         "min_confidence":  0.18,
+                                         "ranging_confidence":  0.22,
+                                         "min_rr":  1.2
+                                     }
+           },
+    "risk":  {
+                 "max_risk_per_trade_pct":  1.5,
+                 "max_daily_loss_pct":  5,
+                 "atr_sl_multiplier":  1.8,
+                 "atr_tp_multiplier":  2.5,
+                 "breakeven_enabled":  true,
+                 "breakeven_activation_pct":  1.0,
+                 "trailing_stop":  {
+                                       "enabled":  true,
+                                       "activation_pct":  1.5,
+                                       "step_pct":  0.4
+                                   },
+                 "fibonacci_levels":  [
+                                          0.236,
+                                          0.382,
+                                          0.5,
+                                          0.618,
+                                          0.786
+                                      ]
+             },
+    "orchestration":  {
+                          "n8n_webhook_url":  "https://automacao-n8n.aeyt54.easypanel.host/webhook/trading-bot",
+                          "whatsapp_enabled":  true,
+                          "webhook_enabled":  false,
+                          "evolution_api":  {
+                                                "url_env":  "EVOLUTION_API_URL",
+                                                "instance_env":  "EVOLUTION_INSTANCE",
+                                                "api_key_env":  "EVOLUTION_API_KEY",
+                                                "whatsapp_number_env":  "WHATSAPP_NUMBER"
+                                            },
+                          "database":  {
+                                           "provider":  "supabase",
+                                           "url_env":  "SUPABASE_URL",
+                                           "key_env":  "SUPABASE_KEY",
+                                           "table_trades":  "trades",
+                                           "table_signals":  "signals",
+                                           "table_logs":  "system_logs"
+                                       }
+                      },
+    "simulation":  {
+                       "real_conditions_mode":  false,
+                       "slippage_points":  2,
+                       "spread_multiplier":  1,
+                       "commission_per_lot":  6,
+                       "training":  {
+                                        "bars_per_symbol":  5000,
+                                        "symbols":  [
+                                                        "XAUUSD",
+                                                        "EURUSD",
+                                                        "GBPUSD"
+                                                    ],
+                                        "walk_forward_splits":  5,
+                                        "spread_cost_in_training":  true
+                                    }
+                   },
+    "resilience":  {
+                       "max_retries":  5,
+                       "retry_delay_seconds":  10,
+                       "heartbeat_interval_seconds":  30,
+                       "log_level":  "INFO",
+                       "log_file":  "logs/oracle_pro.log",
+                       "log_max_bytes":  10485760,
+                       "log_backup_count":  5
+                   },
+    "automatic_gold":  {
+                           "enabled":  true,
+                           "tradingMode":  "automatic_gold",
+                           "symbol":  "XAUUSD",
+                           "riskProfile":  "moderado",
+                           "autoSelectTimeframe":  true,
+                           "autoSelectStrategy":  true,
+                           "useNewsFilter":  true,
+                           "useSentimentFilter":  true,
+                           "useVolatilityFilter":  true,
+                           "useSpreadFilter":  true,
+                           "maxSpreadPoints":  45,
+                           "riskPerTradePct":  0.5,
+                           "dailyLossLimitPct":  3,
+                           "weeklyLossLimitPct":  5,
+                           "maxConsecutiveLosses":  4,
+                           "maxPositionsPerSymbol":  2,
+                           "maxTotalPositions":  2,
+                           "cooldownMinutesBetweenTrades":  15,
+                           "pauseOnHighImpactNewsMinutesBefore":  15,
+                           "pauseOnHighImpactNewsMinutesAfter":  15,
+                           "atrStopMultiplier":  2.0,
+                           "atrTakeMultiplier":  3.0,
+                           "trailingEnabled":  true,
+                           "trailingAtrMultiplier":  1.2,
+                           "minConfidenceScore":  0.40,
+                           "allowTradingDuringRange":  true,
+                           "lotSizingMode":  "balance_risk_based",
+                           "fixedLot":  0.05,
+                           "minLot":  0.01,
+                           "maxLot":  1,
+                           "allowedTimeframes":  [
+                                                     "M5",
+                                                     "M15",
+                                                     "H1"
+                                                 ]
+                       },
+    "forex":  {
+                  "enabled":  true,
+                  "lot_size":  0.1
+              },
+    "crypto":  {
+                   "enabled":  true,
+                   "lot_size":  0.1
+               },
+    "automatic_synthetics":  {
+                                 "enabled":  false,
+                                 "tradingMode":  "manual",
+                                 "riskProfile":  "moderado",
+                                 "symbols_boom_crash":  [
+                                                            "Boom 300 Index",
+                                                            "Boom 500 Index",
+                                                            "Boom 1000 Index",
+                                                            "Crash 300 Index",
+                                                            "Crash 500 Index",
+                                                            "Crash 1000 Index"
+                                                        ],
+                                 "symbols_volatility":  [
+                                                            "Volatility 10 Index",
+                                                            "Volatility 25 Index",
+                                                            "Volatility 50 Index",
+                                                            "Volatility 75 Index",
+                                                            "Volatility 100 Index"
+                                                        ],
+                                 "active_symbols":  [
+                                                        "Boom 1000 Index",
+                                                        "Volatility 75 Index",
+                                                        "Volatility 100 Index"
+                                                    ],
+                                 "timeframe":  "M5",
+                                 "maxSpreadPoints":  100,
+                                 "riskPerTradePct":  0.5,
+                                 "dailyLossLimitPct":  3,
+                                 "weeklyLossLimitPct":  5,
+                                 "maxConsecutiveLosses":  4,
+                                 "maxPositionsPerSymbol":  1,
+                                 "maxTotalPositions":  3,
+                                 "cooldownMinutesBetweenTrades":  8,
+                                 "atrStopMultiplier":  1.8,
+                                 "atrTakeMultiplier":  3.0,
+                                 "trailingEnabled":  true,
+                                 "trailingAtrMultiplier":  1.2,
+                                 "minConfidenceScore":  0.30,
+                                 "lotSizingMode":  "balance_risk_based",
+                                 "fixedLot":  0.2,
+                                 "minLot":  0.2,
+                                 "maxLot":  5.0,
+                                 "boom_crash_strategy":  {
+                                                             "spike_direction_only":  true,
+                                                             "ema_spans":  [
+                                                                               5,
+                                                                               13,
+                                                                               34
+                                                                           ],
+                                                             "rsi_period":  7,
+                                                             "rsi_entry_threshold":  40,
+                                                             "tick_volume_surge_multiplier":  1.5,
+                                                             "atr_sl_multiplier":  1.2,
+                                                             "atr_tp_multiplier":  3.0,
+                                                             "grid_enabled":  false,
+                                                             "grid_levels":  3,
+                                                             "grid_spacing_atr":  0.5
+                                                         },
+                                 "volatility_strategy":  {
+                                                             "ema_spans":  [
+                                                                               8,
+                                                                               21,
+                                                                               55
+                                                                           ],
+                                                             "rsi_period":  7,
+                                                             "rsi_oversold":  30,
+                                                             "rsi_overbought":  70,
+                                                             "bb_period":  20,
+                                                             "bb_std":  2,
+                                                             "mean_reversion_weight":  0.6,
+                                                             "momentum_weight":  0.4,
+                                                             "atr_sl_multiplier":  1.8,
+                                                             "atr_tp_multiplier":  3.0,
+                                                             "trailing_aggressive":  true
+                                                         }
+                             },
+    "trading_profiles":  {
+                             "active_profile":  "forex_metal_crypto",
+                             "profiles":  {
+                                              "forex_metal_crypto":  {
+                                                                         "name":  "forex_metal_crypto",
+                                                                         "description":  "Forex, Metais e Crypto - OperaÃ§Ã£o padrÃ£o durante a semana",
+                                                                         "symbols":  [
+                                                                                         "XAUUSD",
+                                                                                         "EURUSD",
+                                                                                         "GBPUSD",
+                                                                                         "USDJPY",
+                                                                                         "BTCUSD"
+                                                                                     ],
+                                                                         "symbols_synthetics":  [
+
+                                                                                                ],
+                                                                         "timeframe":  "M5",
+                                                                         "max_positions_per_symbol":  2,
+                                                                         "max_positions_total":  8,
+                                                                         "risk_per_trade_pct":  1.5,
+                                                                         "daily_loss_limit_pct":  5.0,
+                                                                         "cooldown_minutes":  15,
+                                                                         "atr_sl_multiplier":  1.8,
+                                                                         "atr_tp_multiplier":  2.5,
+                                                                         "min_confidence":  0.35,
+                                                                         "lot_size":  0.1,
+                                                                         "enable_synthetics":  false,
+                                                                         "synthetic_risk_per_trade_pct":  0.5,
+                                                                         "synthetic_max_positions":  3
+                                                                     },
+                                              "synthetic":  {
+                                                                "name":  "synthetic",
+                                                                "description":  "SintÃ©ticos - Para operar quando mercado forex fecha (finais de semana)",
+                                                                "symbols":  [
+
+                                                                            ],
+                                                                "symbols_synthetics":  [
+                                                                                           "Boom 1000 Index",
+                                                                                           "Crash 500 Index",
+                                                                                           "Volatility 75 Index"
+                                                                                       ],
+                                                                "timeframe":  "M5",
+                                                                "max_positions_per_symbol":  1,
+                                                                "max_positions_total":  3,
+                                                                "risk_per_trade_pct":  0.5,
+                                                                "daily_loss_limit_pct":  3.0,
+                                                                "cooldown_minutes":  8,
+                                                                "atr_sl_multiplier":  1.8,
+                                                                "atr_tp_multiplier":  3.0,
+                                                                "min_confidence":  0.30,
+                                                                "lot_size":  0.2,
+                                                                "enable_synthetics":  true,
+                                                                "synthetic_risk_per_trade_pct":  0.5,
+                                                                "synthetic_max_positions":  3
+                                                            }
+                                          }
+                         }
 }
