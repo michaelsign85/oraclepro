@@ -403,9 +403,12 @@ class TradingEngine:
 
                 # ── Filtro MACD: confirmar momentum no timeframe operacional ──
                 if "macd_hist" in df_enriched.columns and len(df_enriched) >= 2:
+                    symbol_cfg = self._settings.get_symbol_strategy(symbol)
+                    category_name = getattr(symbol_cfg, "category", "forex") if symbol_cfg else "forex"
                     _macd_h = df_enriched["macd_hist"].iloc[-1]
-                    if (signal.direction == "BUY" and _macd_h < 0) or \
-                       (signal.direction == "SELL" and _macd_h > 0):
+                    _macd_deadzone = 0.00005 if category_name in {"forex", "forex_volatile"} else 0.0
+                    if (signal.direction == "BUY" and _macd_h < -_macd_deadzone) or \
+                       (signal.direction == "SELL" and _macd_h > _macd_deadzone):
                         logger.info(
                             "[%s] %s REJEITADO — MACD histogram (%.5f) contrário à direção.",
                             symbol, signal.direction, _macd_h,

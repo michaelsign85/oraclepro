@@ -838,7 +838,8 @@ class AIBrain:
                 (adjusted_prob < sell_threshold and tech_direction == "BUY")
                 or (adjusted_prob > buy_threshold and tech_direction == "SELL")
             )
-            if lstm_opposes and tech_strength < 0.50:
+            lstm_block_threshold = 0.40 if category in {"forex", "forex_volatile"} else 0.50
+            if lstm_opposes and tech_strength < lstm_block_threshold:
                 direction = "NEUTRAL"
                 confidence = 0.0
                 logger.info("LSTM oposto (prob=%.2f) bloqueia %s técnico (força=%.2f < 0.50)",
