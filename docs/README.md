@@ -5,3 +5,8 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 ## Dezembro de 2026
 
 - [Operações iniciais na Deriv Demo](backtests/2026-12-12-deriv-demo.md)
+- [Comparação histórica de confirmação técnica no ouro e breakeven com lucro no BTC](backtests/2026-12-12-ouro-btc-fora-da-amostra.md)
+
+## Hospedagem
+
+A VPS Hostinger executa o MT5, o motor e o painel. O painel Flask usa o socket Unix do serviço de controle na VPS. Uma migração do frontend para a Vercel exigiria uma API HTTPS autenticada na VPS para o estado e os comandos do bot. O terminal MT5 e o motor precisam de processos persistentes. A Vercel limita a duração de suas funções. Manter os três componentes na VPS evita um segundo deploy e preserva o custo atual. [Limites das funções da Vercel](https://vercel.com/docs/functions/limitations)
