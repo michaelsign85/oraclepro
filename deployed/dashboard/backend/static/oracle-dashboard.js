@@ -210,7 +210,8 @@
         get('bot-running-state').textContent = !data ? 'Controle da VPS indisponível.'
             : data.paused ? 'Bot pausado · novas ordens bloqueadas.'
             : data.execution_enabled && data.running ? 'Motor original ativo na Deriv Demo.'
-            : data.execution_enabled ? 'Iniciando o motor na VPS…' : 'Aguardando o MT5 remoto.';
+            : data.execution_enabled ? 'Iniciando o motor na VPS…'
+            : data.connected ? 'MT5 conectado · execução demo indisponível.' : 'Aguardando o MT5 remoto.';
         if (config) {
             if (!settingsDirty) renderSettings(config, available);
             get('statSymbol').textContent = (data.active_symbols || []).join(' · ') || '—';
@@ -221,11 +222,15 @@
         for (const button of dashboard.querySelectorAll('[data-market-start]')) {
             const market = button.dataset.marketStart;
             const symbols = (markets[market] || config?.synthetics || []).filter((symbol) => available.includes(symbol));
-            const active = Boolean(data?.running && !data.paused && config?.mode === market);
-            button.disabled = controlPending || !data?.connected || !symbols.length || busy || active;
+            const selected = Boolean(data && !data.paused && config?.mode === market);
+            const active = Boolean(selected && data.connected && data.execution_enabled && data.running);
+            button.disabled = controlPending || !data?.connected || !symbols.length || busy || selected;
             get(`page-${market === 'gold' ? 'autogold' : market === 'synthetic' ? 'synthetics' : market}`)
                 .querySelector('[data-market-status]').textContent = active
-                    ? `Ativo · ${symbols.join(' · ')}` : symbols.length
+                    ? `Ativo · ${symbols.join(' · ')}` : selected && !data.connected
+                    ? 'Perfil selecionado · MT5 desconectado.' : selected && !data.execution_enabled
+                    ? 'Perfil selecionado · execução demo indisponível no MT5.' : selected
+                    ? 'Iniciando o motor na VPS…' : symbols.length
                     ? `Disponíveis na Deriv Demo · ${symbols.join(' · ')}` : 'Aguardando ativos da Deriv Demo.';
         }
         for (const button of dashboard.querySelectorAll('[data-market-pause]')) button.disabled = get('btnStop').disabled;
