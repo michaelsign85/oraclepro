@@ -8,6 +8,7 @@ import signal
 import socketserver
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -44,7 +45,7 @@ def training_status():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return data
-        data = {'state': 'failed', 'job': data['job']}
+        data = {**data, 'state': 'failed', 'interrupted': True}
     return data
 
 
@@ -88,11 +89,36 @@ def store_runtime(config):
 
 def log_tail():
     path = STATE / 'oracle-engine.log'
-    if not path.is_file():
-        return []
-    with path.open('rb') as source:
-        source.seek(max(0, path.stat().st_size - 12000))
-        lines = source.read().decode('utf-8', errors='replace').splitlines()
+    lines = []
+    if path.is_file():
+        with path.open('rb') as source:
+            source.seek(max(0, path.stat().st_size - 12000))
+            lines = source.read().decode('utf-8', errors='replace').splitlines()
+    training = training_status()
+    job = training.get('job', '')
+    if isinstance(job, str) and re.fullmatch(r'[0-9a-f]{12}', job):
+        log = DIRECTORY / f'{job}.log'
+        timestamp = datetime.fromtimestamp(REPORT.stat().st_mtime).strftime('%Y-%m-%d %H:%M:%S')
+        symbol = training.get('symbol') or 'ativo'
+        prefix = f'Treino de {symbol} ({job})'
+        state = training['state']
+        level = 'ERROR' if state == 'failed' else 'INFO '
+        if state == 'failed':
+            message = ('foi interrompido antes de salvar um modelo.' if training.get('interrupted')
+                       else 'falhou antes de salvar um modelo.')
+            if log.is_file():
+                with log.open('rb') as source:
+                    source.seek(max(0, log.stat().st_size - 2048))
+                    if b'TimeoutError: timed out' in source.read():
+                        message = 'falhou por tempo limite na consulta ao MT5.'
+        elif state == 'complete':
+            samples = training.get('test_samples')
+            message = f'concluído. Candidato salvo com {samples} amostras de teste.' if samples else 'concluído. Candidato salvo.'
+        elif training.get('stage') == 'training':
+            message = 'treinando o modelo após coletar o histórico.'
+        else:
+            message = 'coletando velas fechadas no MT5.'
+        lines.append(f'{timestamp} | {level}    | oracle_pro.training | {prefix} {message}')
     return [re.sub(r'(?i)(conta:\s*)\d+', r'\1••••', line) for line in lines[-75:]]
 
 
