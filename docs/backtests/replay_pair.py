@@ -71,8 +71,16 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
     mask = (moments + 300 >= start) & (moments + 300 < end)
     if not mask.any():
         raise ValueError(f'Missing closed M5 signals for {symbol}')
-    probabilities = load_model(model_path, compile=False).predict(sequences[mask], batch_size=512, verbose=0)
-    probabilities = dict(zip(moments[mask] + 300, probabilities.reshape(-1)))
+    outputs = load_model(model_path, compile=False).predict(sequences[mask], batch_size=512, verbose=0)
+    if outputs.shape[1:] == (3,):
+        from modules.gold_direction import direction_score
+
+        scores = [direction_score(row)[0] for row in outputs]
+    elif outputs.shape[1:] == (1,):
+        scores = outputs[:, 0]
+    else:
+        raise ValueError(f'Unexpected direction model output {outputs.shape}')
+    probabilities = dict(zip(moments[mask] + 300, scores))
 
     balance = peak = INITIAL_BALANCE
     worst = 0.0
@@ -337,6 +345,10 @@ def main():
     parser.add_argument('--pilot-dir', required=True, type=Path)
     parser.add_argument('--gold-bundle', required=True, type=Path)
     parser.add_argument('--btc-bars', required=True, type=Path)
+    parser.add_argument('--gold-bars', type=Path)
+    parser.add_argument('--gold-model', type=Path)
+    parser.add_argument('--gold-macd', action='store_true')
+    parser.add_argument('--period', nargs=2, metavar=('START_UTC', 'END_UTC'))
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--symbol', required=True, choices=PERIODS)
     parser.add_argument('--case', nargs=2, metavar=('COSTS', 'RULE'), required=True)
@@ -344,32 +356,40 @@ def main():
     costs, rule = args.case
     if costs not in ('base', 'stress') or rule not in ('current', 'candidate'):
         parser.error('Valid cases use base/stress and current/candidate')
-    if args.out.is_file():
-        previous = json.loads(args.out.read_text(encoding='utf-8'))
-        if (previous['symbol'], previous['costs'], previous['rule']) != (args.symbol, costs, rule):
-            parser.error('Output path already contains a different symbol or scenario')
+    if args.symbol != 'XAUUSD' and (args.gold_bars or args.gold_model or args.gold_macd):
+        parser.error('Gold model, bars and MACD confirmation are specific to XAUUSD')
     sys.path.insert(0, str(args.pilot_dir.resolve() / 'backtest-btc'))
     from backtest import load_settings
 
     symbol = args.symbol
-    start_day, end_day = PERIODS[symbol]
+    start_day, end_day = args.period or PERIODS[symbol]
     bundle = read_bundle(args.gold_bundle)
     market = bundle['markets'][symbol]
     if symbol == 'BTCUSD':
         market['bars'] = read_bundle(args.btc_bars)
-    weights = base64.b64decode(bundle['models'][symbol])
+    elif args.gold_bars:
+        market['bars'] = read_bundle(args.gold_bars)
+    weights = args.gold_model.read_bytes() if args.gold_model else base64.b64decode(bundle['models'][symbol])
+    model_hash = hashlib.sha256(weights).hexdigest()
+    scenario = dict(symbol=symbol, costs=costs, rule=rule, start=start_day, end_exclusive=end_day,
+                    model_sha256=model_hash)
+    if args.out.is_file():
+        previous = json.loads(args.out.read_text(encoding='utf-8'))
+        if any(previous.get(key) != value for key, value in scenario.items()) or previous.get('gold_macd', False) != args.gold_macd:
+            parser.error('Output path already contains a different scenario')
     with tempfile.TemporaryDirectory() as temporary:
         model_path = Path(temporary, 'model.keras')
         model_path.write_bytes(weights)
         settings_path = Path(temporary, 'settings.json')
+        if args.gold_macd:
+            bundle['settings']['automatic_gold']['requireMacdForAiConfirmed'] = True
         settings_path.write_text(json.dumps(bundle['settings']), encoding='utf-8')
         logging.basicConfig(level=logging.ERROR)
         settings = load_settings(settings_path)
         print(f'{symbol} {costs} {rule} {start_day}..{end_day} UTC', flush=True)
         metrics, trades = replay(settings, market, symbol, model_path,
                                  utc(start_day), utc(end_day), costs=costs, variant=rule == 'candidate')
-    result = dict(symbol=symbol, costs=costs, rule=rule, start=start_day, end_exclusive=end_day,
-                  model_sha256=hashlib.sha256(weights).hexdigest(), metrics=metrics, trades=trades)
+    result = dict(scenario, gold_macd=args.gold_macd, metrics=metrics, trades=trades)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, allow_nan=False) + '\n', encoding='utf-8')
     print(json.dumps(metrics, ensure_ascii=True), flush=True)

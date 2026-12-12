@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 from config.config import Settings, SymbolStrategyConfig
+from modules.gold_direction import direction_score
 
 logger = logging.getLogger("oracle_pro.ai_brain")
 
@@ -318,9 +319,7 @@ class LSTMPredictor:
         if model_path and model_path != self._cfg.model_path:
             specific_model = self._load_cached(model_path)
             if specific_model is not None:
-                prob = float(specific_model.predict(X, verbose=0)[0][0])
-                confidence = abs(prob - 0.5) * 2
-                return prob, confidence
+                return direction_score(specific_model.predict(X, verbose=0)[0])
             logger.debug("Modelo específico '%s' não disponível, usando global.", model_path)
 
         if self._model is None:

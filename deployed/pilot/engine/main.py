@@ -264,7 +264,8 @@ class TradingEngine:
                 return
 
             # Coletar dados
-            df = self.collector.fetch_ohlcv(symbol=symbol, bars=500)
+            gold_enabled = self._settings.automatic_gold.enabled and symbol == self._settings.automatic_gold.symbol
+            df = self.collector.fetch_ohlcv(symbol=symbol, bars=500, closed_only=gold_enabled)
             if df.empty:
                 logger.warning("[%s] Sem dados. Pulando.", symbol)
                 return
@@ -1033,7 +1034,8 @@ class TradingEngine:
             self._last_aira_check[sym] = now
 
             try:
-                df = self.collector.fetch_ohlcv(symbol=sym, bars=500)
+                gold_enabled = self._settings.automatic_gold.enabled and sym == self._settings.automatic_gold.symbol
+                df = self.collector.fetch_ohlcv(symbol=sym, bars=500, closed_only=gold_enabled)
                 if df.empty or len(df) < 60:
                     continue
 

@@ -373,8 +373,8 @@ class AutomaticGoldEngine:
 
         # 3. Buscar dados: M5 para sinais, H1 para regime
         broker_sym = self.settings.resolve_broker_symbol(symbol)
-        df_m5 = self.dc.fetch_ohlcv(symbol, "M5", bars=200)
-        df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=100)
+        df_m5 = self.dc.fetch_ohlcv(symbol, "M5", bars=200, closed_only=True)
+        df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=100, closed_only=True)
 
         if df_m5.empty or len(df_m5) < 30:
             return AutomaticGoldDecision(allowed=False, blockReason="Dados M5 insuficientes")
@@ -399,6 +399,13 @@ class AutomaticGoldEngine:
                 confidenceScore=ai_confidence,
                 blockReason=reason
             )
+
+        if self.ag_cfg.requireMacdForAiConfirmed and strategy == "AI_CONFIRMED":
+            histogram = ind["macd_hist"]
+            signed_histogram = histogram if direction == "BUY" else -histogram
+            if pd.isna(signed_histogram) or signed_histogram <= 0:
+                return AutomaticGoldDecision(allowed=False, marketRegime=regime,
+                                              blockReason="MACD M5 não confirma a direção do sinal IA")
 
         # 6. SL/TP via ATR
         atr = ind["atr"]

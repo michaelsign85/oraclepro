@@ -195,6 +195,7 @@ class SimulationConfig:
 @dataclass(frozen=True)
 class AutomaticGoldConfig:
     enabled: bool = False
+    requireMacdForAiConfirmed: bool = False
     tradingMode: str = "manual"
     symbol: str = "XAUUSD"
     riskProfile: str = "conservador"

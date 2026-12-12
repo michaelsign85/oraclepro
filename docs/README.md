@@ -7,6 +7,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 - [Operações iniciais na Deriv Demo](backtests/2026-12-12-deriv-demo.md)
 - [Comparação histórica de confirmação técnica no ouro e breakeven com lucro no BTC](backtests/2026-12-12-ouro-btc-fora-da-amostra.md)
 - [Auditoria da concentração de vendas no Automatic Gold](backtests/2026-12-12-auditoria-vendas-ouro.md)
+- [Validação de velas fechadas, alvo triclasse e filtro MACD no ouro](backtests/2026-12-12-ouro-alvo-simetrico.md)
 - [Checkpoint estável do painel, motor e modelos](../deployed/README.md)
 
 ## Hospedagem

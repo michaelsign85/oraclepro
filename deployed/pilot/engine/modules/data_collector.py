@@ -158,6 +158,8 @@ class DataCollector:
         timeframe: Optional[str] = None,
         bars: int = 1000,
         date_from: Optional[datetime] = None,
+        *,
+        closed_only: bool = False,
     ) -> pd.DataFrame:
         """
         Retorna DataFrame com colunas: time, open, high, low, close, volume.
@@ -180,8 +182,9 @@ class DataCollector:
             "H1": 120, "H4": 480, "D1": 1560, "W1": 10800,
         }
 
+        start_position = 1 if closed_only else 0
         if date_from is None:
-            rates = mt5.copy_rates_from_pos(broker_symbol, tf, 0, bars)
+            rates = mt5.copy_rates_from_pos(broker_symbol, tf, start_position, bars)
         else:
             rates = mt5.copy_rates_from(broker_symbol, tf, date_from, bars)
 
@@ -214,7 +217,7 @@ class DataCollector:
             mt5.symbol_select(broker_symbol, False)
             mt5.symbol_select(broker_symbol, True)
             # Retry única
-            rates2 = mt5.copy_rates_from_pos(broker_symbol, tf, 0, bars)
+            rates2 = mt5.copy_rates_from_pos(broker_symbol, tf, start_position, bars)
             if rates2 is not None and len(rates2) > 0:
                 df2 = pd.DataFrame(rates2)
                 df2["time"] = pd.to_datetime(df2["time"], unit="s")

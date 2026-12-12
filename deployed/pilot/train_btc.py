@@ -32,15 +32,16 @@ def status_update(state, **fields):
     write_json(STATE, report)
 
 
-def history(symbol):
-    def rpc(method, *args):
-        request = Request('http://127.0.0.1:18743/mt5', json.dumps({'method': method, 'args': args}).encode())
-        with urlopen(request, timeout=8) as response:
-            payload = json.load(response)
-        if 'error' in payload:
-            raise RuntimeError(payload['error'])
-        return payload['result']
+def rpc(method, *args):
+    request = Request('http://127.0.0.1:18743/mt5', json.dumps({'method': method, 'args': args}).encode())
+    with urlopen(request, timeout=8) as response:
+        payload = json.load(response)
+    if 'error' in payload:
+        raise RuntimeError(payload['error'])
+    return payload['result']
 
+
+def history(symbol):
     timeframe = rpc('constants')['TIMEFRAME_M5']
     rows = {}
     anchor = None
@@ -58,7 +59,7 @@ def history(symbol):
     return frame.rename(columns={'real_volume': 'volume'})
 
 
-def samples(data, features, size, cost, *, exclude_flat=False):
+def samples(data, features, size, cost, *, exclude_flat=False, gold_targets=None):
     feature_values = data[features].astype(np.float32)
     values = feature_values.to_numpy()
     prices = data['close'].to_numpy()
@@ -73,8 +74,13 @@ def samples(data, features, size, cost, *, exclude_flat=False):
     contiguous_target = np.diff(at)[WINDOW - 1:] == 300
     if exclude_flat:
         contiguous_target &= prices[WINDOW:] != prices[WINDOW - 1:-1]
-    target = prices[WINDOW:] > prices[WINDOW - 1:-1] * (1 + cost)
-    return normalized[contiguous_target], target[contiguous_target].astype(np.float32), at[WINDOW:][contiguous_target]
+    if gold_targets is None:
+        target = (prices[WINDOW:] > prices[WINDOW - 1:-1] * (1 + cost)).astype(np.float32)
+    else:
+        spread = data['spread'].to_numpy()
+        contiguous_target &= (spread[WINDOW - 1:-1] > 0) & (spread[WINDOW:] > 0)
+        target = gold_targets[WINDOW:]
+    return normalized[contiguous_target], target[contiguous_target], at[WINDOW:][contiguous_target]
 
 
 def run(job, symbol):
@@ -133,6 +139,84 @@ def run(job, symbol):
     status_update('complete', job=job, candles=len(bars), test_samples=len(held_out), symbol=symbol,
                   test_start=datetime.fromtimestamp(int(dates[test_at]), timezone.utc).isoformat(),
                   baseline=base, candidate=candidate)
+
+
+def run_gold(job, exported_bars=None, test_start=None):
+    symbol = 'XAUUSD'
+    status_update('running', stage='history', job=job, symbol=symbol)
+    if exported_bars is None:
+        bars = history(symbol)
+        info = rpc('symbol_info', symbol)
+    else:
+        candle_data = exported_bars['M5']
+        bars = pd.DataFrame(candle_data['rows'], columns=candle_data['columns']).set_index('time')
+        bars.rename(columns={'real_volume': 'volume'}, inplace=True)
+        # Contract specification of the Deriv Demo export.
+        info = {'point': 0.01, 'trade_contract_size': 100}
+    sys.path.insert(0, str(ENGINE))
+    import tensorflow as tf
+    from config.config import load_settings
+    from modules.data_collector import DataPipeline
+    from modules.gold_direction import direction_score, gold_labels
+
+    tf.keras.utils.set_random_seed(202603)
+    settings = load_settings(ENGINE / 'settings-demo.json')
+    pipeline = DataPipeline(settings)
+    data = pipeline.add_indicators(pipeline.clean(bars))
+    target = gold_labels(data['close'].to_numpy(), data['spread'].to_numpy(), point=info['point'],
+                         contract_size=info['trade_contract_size'], slippage_points=settings.simulation.slippage_points,
+                         commission_per_lot=settings.simulation.commission_per_lot)
+    x, y, dates = samples(data, settings.ai.lstm.features, settings.ai.lstm.sequence_length, 0,
+                          gold_targets=target)
+    test_at = int(len(x) * 0.8) if test_start is None else int(np.searchsorted(dates, test_start))
+    validate_at = int(test_at * 0.85)
+    train = slice(None, validate_at - WINDOW)
+    validation = slice(validate_at, test_at - WINDOW)
+    test = slice(test_at, None)
+    if min(validate_at, test_at - validate_at) <= WINDOW or not len(y[test]):
+        raise RuntimeError('Histórico insuficiente para separar treino, validação e teste do ouro')
+    counts = np.bincount(y[train], minlength=3)
+    if not counts.all() or min(np.bincount(y[test], minlength=3)) == 0:
+        raise RuntimeError('Treino e teste precisam conter venda, neutro e compra')
+    weights = counts.sum() / (3 * counts)
+
+    status_update('running', stage='training', job=job, candles=len(bars), symbol=symbol)
+    base_path = ENGINE / settings.get_symbol_strategy(symbol).lstm_model
+    base = tf.keras.models.load_model(base_path, compile=False)
+    encoder = tf.keras.Model(base.inputs, base.layers[-1].input)
+    encoder.trainable = False
+    embeddings = encoder.predict(x, batch_size=256, verbose=0)
+    inputs = tf.keras.Input(shape=embeddings.shape[1:])
+    head = tf.keras.layers.Dense(3, activation='softmax', name='gold_direction')
+    classifier = tf.keras.Model(inputs, head(inputs))
+    classifier.compile(optimizer=tf.keras.optimizers.Adam(0.001), loss='sparse_categorical_crossentropy')
+    classifier.fit(embeddings[train], y[train], sample_weight=weights[y[train]],
+                   validation_data=(embeddings[validation], y[validation], weights[y[validation]]),
+                   epochs=15, batch_size=128, shuffle=False, verbose=0,
+                   callbacks=[tf.keras.callbacks.EarlyStopping(patience=3, restore_best_weights=True)])
+
+    model = tf.keras.Model(encoder.inputs, head(encoder.output))
+    offset = settings.ai.signal_thresholds.prob_offset
+
+    def evaluate(outputs):
+        probabilities = np.array([direction_score(row)[0] for row in outputs])
+        predictions = np.where(probabilities > 0.5 + offset, 2,
+                               np.where(probabilities < 0.5 - offset, 0, 1))
+        confusion = np.zeros((3, 3), dtype=int)
+        np.add.at(confusion, (y[test], predictions), 1)
+        recall = confusion.diagonal() / confusion.sum(axis=1)
+        return dict(confusion=confusion.tolist(), balanced_accuracy=float(recall.mean()),
+                    accuracy=float(np.mean(predictions == y[test])))
+
+    baseline = evaluate(base.layers[-1](embeddings[test]).numpy())
+    candidate = evaluate(classifier(embeddings[test]).numpy())
+    temporary = DIRECTORY / f'candidate-{job}.tmp.keras'
+    model.save(temporary)
+    temporary.replace(DIRECTORY / f'candidate-{job}.keras')
+    status_update('complete', job=job, symbol=symbol, candles=len(bars), test_samples=len(y[test]),
+                  classes=['SELL', 'NEUTRAL', 'BUY'],
+                  test_start=datetime.fromtimestamp(int(dates[test_at]), timezone.utc).isoformat(),
+                  baseline=baseline, candidate=candidate)
 
 
 def evaluate_direction(target, scores):
@@ -254,12 +338,13 @@ if __name__ == '__main__':
     parser.add_argument('--history', type=Path)
     parser.add_argument('--engine', type=Path)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--test-start', type=datetime.fromisoformat)
     args = parser.parse_args()
     job, symbol = args.job, args.symbol
     exported_bars = None
     if args.history:
-        if symbol != 'FOREX' or not (args.engine and args.output):
-            parser.error('Histórico exportado exige FOREX, --engine e --output.')
+        if symbol not in ('FOREX', 'XAUUSD') or not (args.engine and args.output):
+            parser.error('Histórico exportado exige FOREX ou XAUUSD, --engine e --output.')
         ENGINE = args.engine.resolve()
         DIRECTORY = args.output.resolve()
         DIRECTORY.mkdir(parents=True, exist_ok=True)
@@ -272,6 +357,11 @@ if __name__ == '__main__':
     try:
         if symbol == 'FOREX':
             run_forex(job, exported_bars)
+        elif symbol == 'XAUUSD':
+            if args.test_start is not None and args.test_start.tzinfo is None:
+                parser.error('--test-start exige fuso horário explícito.')
+            test_start = None if args.test_start is None else args.test_start.timestamp()
+            run_gold(job, exported_bars, test_start)
         else:
             run(job, symbol)
     except Exception:
