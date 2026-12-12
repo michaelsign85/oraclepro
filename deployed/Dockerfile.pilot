@@ -1,0 +1,24 @@
+FROM python:3.11-slim-trixie
+
+ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl wine wine64 xvfb xauth x11vnc novnc websockify fluxbox fonts-liberation libgl1-mesa-dri \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /opt/winpy /tmp/windows-wheels && \
+    curl -fsSLo /tmp/python-win.zip https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip && \
+    python -m zipfile -e /tmp/python-win.zip /opt/winpy && \
+    python -m pip download --dest /tmp/windows-wheels --platform win_amd64 --implementation cp --python-version 311 --abi cp311 \
+    --only-binary=:all: MetaTrader5==5.0.5640 numpy==1.26.4 && \
+    for wheel in /tmp/windows-wheels/*.whl; do python -m zipfile -e "$wheel" /opt/winpy/Lib/site-packages; done && \
+    printf 'python311.zip\r\n.\r\nLib/site-packages\r\n' > /opt/winpy/python311._pth && \
+    rm -rf /tmp/python-win.zip /tmp/windows-wheels
+
+RUN python -m pip install --no-cache-dir tensorflow-cpu==2.20.0 pandas==2.3.0 python-dotenv==1.1.0 requests==2.32.4
+
+RUN useradd -m -u 10500 pilot && install -d -o pilot -g pilot -m 0700 /state
+ENV HOME=/state WINEPREFIX=/state/wine WINEARCH=win64 DISPLAY=:43 WINEDEBUG=-all \
+    TF_CPP_MIN_LOG_LEVEL=2 TF_NUM_INTEROP_THREADS=1 TF_NUM_INTRAOP_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+    PYTHON_DOTENV_DISABLED=1 TZ=America/Manaus
+USER pilot
+WORKDIR /state

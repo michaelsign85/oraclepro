@@ -1,0 +1,111 @@
+{
+  "dashboard": {
+    "image": "oraclepro:20261210-engine-logs",
+    "image_id": "sha256:05141e461c7cc28fd6e9349c010713df7511c564ba9048e75a0f1f413d475be0",
+    "command": [
+      "gunicorn",
+      "--bind",
+      "0.0.0.0:5000",
+      "--worker-class",
+      "gthread",
+      "--threads",
+      "8",
+      "--workers",
+      "1",
+      "app:app"
+    ],
+    "mounts": [
+      [
+        "/run/oracle-mt5",
+        false
+      ]
+    ],
+    "python_packages": {
+      "python-dotenv": "1.2.4",
+      "Flask-SocketIO": "5.7.2",
+      "requests": "2.34.2",
+      "gunicorn": "27.0.1",
+      "Flask": "3.1.3"
+    }
+  },
+  "pilot": {
+    "image": "oracle-mt5-wine:winehq",
+    "image_id": "sha256:d4e2b27bb1125e57f828371a4d71f4201e03efded5ee3ae57073b34d3f11f2fa",
+    "command": [
+      "/bin/bash",
+      "/pilot/terminal-start.sh"
+    ],
+    "mounts": [
+      [
+        "/pilot",
+        false
+      ],
+      [
+        "/state",
+        true
+      ]
+    ],
+    "python_packages": {
+      "requests": "2.32.4",
+      "keras": "3.16.0",
+      "pandas": "2.3.0",
+      "numpy": "2.4.6",
+      "python-dotenv": "1.1.0"
+    }
+  },
+  "terminal": [
+    "0816d41a111304b426eb4a8b88b3387b25fd3889c2eb6b015b7e9c601e52c9b8  /pilot/terminal64.exe",
+    "0816d41a111304b426eb4a8b88b3387b25fd3889c2eb6b015b7e9c601e52c9b8  /state/mt5/terminal64.exe"
+  ],
+  "sha256_remote": {
+    "dashboard/backend/ai_service.py": "6bac5c9548e0df4d450948ce3fa6f0a1dbba38d491e6994b9580b4bb4308523a",
+    "dashboard/backend/app.py": "9e80b51dddbf3c3093b726d729222fc8f4a361fc2fd5bedd33ad118a672906e4",
+    "dashboard/backend/auth_service.py": "84ad29e6b1222ed9fa8f640dbb0fde8ab80e2547e19f1ce89977924d44eedecd",
+    "dashboard/backend/config.py": "7fd56f47a592f51cc89c9bc66548e82e2ffa5c8064e438f7b87900d825535aa3",
+    "dashboard/backend/deriv_service.py": "037140f4038069d54745ac2fa101dc228d2e9f08a60f280ee6a6583cd3050440",
+    "dashboard/backend/mt5_demo_status.py": "0f269f64b2fac859387e3a0525d039c946959eeb9f2f16d431f5760574f319fb",
+    "dashboard/backend/requirements.txt": "c0ee16866418ba6b779e9390d741e078a31a046df4b183cb83a7ac8050e7e154",
+    "dashboard/backend/settings_service.py": "d947b0d90629a32e2a4c779ac642e831c8b29402112aaf6599f49e07c3d27c7f",
+    "dashboard/backend/static/oracle-dashboard.js": "073911f81839c70a03e2e0e445c88dba110a64f5254f3a0dc9bad9addbf9a790",
+    "dashboard/backend/templates/activate.html": "c0fa60e6f6152c830da67dc129324786d554ba0fccc81fe83f6c6e17350fd7a3",
+    "dashboard/backend/templates/index.html": "1c13f8dd7c764bd24abb6492fe2fa88a714f51442129b48496aadeb17b4e73d1",
+    "dashboard/backend/templates/oracle_dashboard.html": "7a876994aa8b6ba7ba419681770182c23a432800fe23f713292c61ea15ac00c7",
+    "pilot/demo_control.py": "fb4439149d68c6ea22ecf8fad9de0b3893dea523ddde5ae9e6c1520e9cb79b4d",
+    "pilot/engine/MetaTrader5.py": "81c122a7b47b49d017476f608fb10421cdb7e6f8f60a3679da747f16929aa0ff",
+    "pilot/engine/config/__init__.py": "5ccaa13eec824dedb57e1a05b0dc8281d91fea45f44625ec2eab38c1fba885e0",
+    "pilot/engine/config/config.py": "b0ddeb8d352a37a5aed01c5a4e0e3e24cbce92bcbcd94008b849a4872478f9c7",
+    "pilot/engine/main.py": "ff0feca682f0c846426699804eb9462823dd63d69b4e240f348ac90350e2a69d",
+    "pilot/engine/models/lstm_crypto.keras": "da7b0ba088661f0f43186aacf806d9152b91171a8590a394e18a1c244223b66e",
+    "pilot/engine/models/lstm_forex.keras": "5b87c4f616b294d57cdb271711531582aadbc2858195ad9236603ab73e666b25",
+    "pilot/engine/models/lstm_metals.keras": "ca20ac9d185a4a921424bd5ed4a6a8431882d6df273065466f78fc7c0e9332e0",
+    "pilot/engine/models/lstm_model.keras": "d181feb59a34ed3f7814b9e65a97b2230354e5f500cbf27439cb368a6d7eea3c",
+    "pilot/engine/modules/__init__.py": "62773a63619fe9c2b697533e8e2f9dd28e547115e6692067863a7e7a539fd0e9",
+    "pilot/engine/modules/ai_brain.py": "a058e5e34cbef0e0628fd00f63bef7f4b53f2cea80f9f2aae3a31c196813c747",
+    "pilot/engine/modules/automatic_gold.py": "73f1cac69ebc156ae03966fb5b5cc08a6afe50b19bdb55e20f4487b5cbb4fa12",
+    "pilot/engine/modules/automatic_synthetics.py": "6ae3a99bbf76fbae0d5123f82ccedef868d2eba935bd438dfc4ab37cca82b734",
+    "pilot/engine/modules/data_collector.py": "73341bd838bbe456f1d851cfb55333e34c3717bc5ab04715bd7c853c9845da81",
+    "pilot/engine/modules/execution.py": "a994e5d3f6c422a6c76c63f0b3259842007397d732a5e1dbe5647aa75e156db9",
+    "pilot/engine/modules/orchestrator.py": "311418cd31d9fe4a35928261ab7003d499e827c5674e5b24e543122ff4d45ca3",
+    "pilot/engine/modules/resilience.py": "c3c7f273a0c2e87d2cb005fba01f6c976d0ff77ea68c169ad05b4c2be9645ea7",
+    "pilot/engine/modules/risk_manager.py": "256134da2053cdcb8a54d418673f1965509c50752433834f4ff93f6c5696aa85",
+    "pilot/engine/settings-demo.json": "ec2212de7e6b0264550ac1316467f7839fbe2973645197c0926b11197a0f388c",
+    "pilot/engine/soak.py": "f95dc6087380754a550d7c76163bcc33840efba904a7be6e548f04ed6c9a1420",
+    "pilot/gold_models.py": "35f428a8c0d63671f5e0a9d947a8106c1d271f0a181ee49ed2fe6fe84ffb26e5",
+    "pilot/oracle_runtime.py": "141524e93f5506843a594837d258101db4400da0e5ab2e41f6920df785b9780a",
+    "pilot/publish_dashboard.py": "daa044148edf1c5e239a1f18197d38bd53a0006cb45be65086dee9398bba1ee3",
+    "pilot/run_services.sh": "1fdb7f60482199aa8e7ede6a40c4b8a5d8cc8c4ee2942e4e30134b1c71c729f7",
+    "pilot/terminal-start.sh": "64741b395dd9083cb483ee6aa8063ded1883f15abed657af242b04d50fccdff2",
+    "pilot/train_btc.py": "0d225cbe5682097303be8ff0511c6c5b67278c20b53bdfa8aa0e9c718a01f655",
+    "pilot/win_bridge.py": "228100019b04ec5a8ba37d03850ad6248914fb63a4b9241f191e8cbf99466b53",
+    "state/engine-effective.json": "8138a125b9ec7511f0fc60ab331472ead159c68c738bb916e1cf052bfee4cd12",
+    "state/engine-settings.json": "a86e8d2ab58e39d4691b0af196ab9e0b141496112ddd5340e319d8876e8df62a",
+    "state/gold-model.json": "fd17ed76ba8dd5a289699e528d4fc477295de79a11b1083be4d23787dbcd77b3",
+    "state/training/candidate-225c2ef21b37.keras": "e1a8af124cefb1bdede4b71dd0bf8815c88e37cf061539393750edb34c2d1cea",
+    "state/training/candidate-4247b774f007.keras": "955898018e3a998e2d8c034579356b5923d5f48fb456c7c5fdb6877c9829c1cc",
+    "state/training/candidate-980cabfbab7a.keras": "33751634df842c0f2016c15530bab223cc978226892753244d32cb8113874476",
+    "state/training/candidate-9ff4bdb46e67.keras": "eaf83b5190310b00fc2a8e81087ddd358d49f36103fe1717aa0fa9321a703bba",
+    "state/training/candidate-aed484bfa8d8.keras": "1150c507256b876475834b0c73a0eea7666996e9f509c11124634be6ce32d88a",
+    "state/training/latest-FOREX.json": "6445aa0a92132d9eef4416eb407a934d3ecc1b214bec507e80c58e4c0bd0675e",
+    "state/training/latest-XAUUSD.json": "c6cd49a3846f4cb88c10d628a9278a68643dbeefe5cafdddac95283b6df97687"
+  }
+}

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ativar conta — OraclePro</title>
+    <style>
+        body { max-width: 30rem; margin: 12vh auto; padding: 1.5rem; font: 1rem system-ui; color: #eef2ff; background: #111827; }
+        label, input, button { display: block; margin: .8rem 0; }
+        input, button { padding: .7rem; font: inherit; }
+        input { box-sizing: border-box; width: 100%; }
+        button { cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h1>Ative sua conta OraclePro</h1>
+    <form id="activate-form" hidden>
+        <label for="password">Nova senha</label>
+        <input id="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+        <button type="submit">Salvar senha</button>
+    </form>
+    <p id="status" role="status"></p>
+    <script>
+        const params = new URLSearchParams(window.location.hash.slice(1));
+        const inviteToken = params.get('type') === 'invite' ? params.get('access_token') : null;
+        window.history.replaceState(null, '', window.location.pathname);
+        const form = document.getElementById('activate-form');
+        const status = document.getElementById('status');
+        form.hidden = !inviteToken;
+        if (!inviteToken) status.textContent = 'Abra o link de convite recebido por e-mail.';
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const button = form.querySelector('button');
+            button.disabled = true;
+            status.textContent = '';
+            try {
+                const response = await fetch('/activate', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${inviteToken}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ password: document.getElementById('password').value })
+                });
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.error);
+                }
+                window.location.assign('/');
+            } catch (error) {
+                status.textContent = error.message || 'Ocorreu um erro. Tente novamente.';
+            } finally {
+                button.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
