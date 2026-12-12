@@ -8,6 +8,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 - [Comparação histórica de confirmação técnica no ouro e breakeven com lucro no BTC](backtests/2026-12-12-ouro-btc-fora-da-amostra.md)
 - [Auditoria da concentração de vendas no Automatic Gold](backtests/2026-12-12-auditoria-vendas-ouro.md)
 - [Checkpoint estável do painel, motor e modelos](../deployed/README.md)
+- [Treino e logs do Boom 1000 Index](backtests/2026-12-12-treino-boom-1000.md)
 
 ## Hospedagem
 
