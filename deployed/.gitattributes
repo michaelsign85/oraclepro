@@ -1,0 +1,3 @@
+# Keep bytes from the running containers intact on Windows and Linux.
+* -text
+*.keras binary

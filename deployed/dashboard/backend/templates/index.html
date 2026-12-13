@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">    <title>Oracle AI</title>
+    <!-- Cache Buster: 20250615-LINHA-GRÁFICO-FIX-FINAL -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>    <!-- TradingView Lightweight Charts v4 -->
+    <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js" 
+            onload="console.log('✅ TradingView Lightweight Charts v4 carregado com sucesso')"
+            onerror="console.error('❌ Erro ao carregar TradingView Lightweight Charts v4')"></script>
+    <!-- Fallback para Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js" 
+            onload="console.log('✅ Chart.js carregado como fallback')"
+            onerror="console.error('❌ Erro ao carregar Chart.js')"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .glassmorphism { background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        .status-dot { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+        .hidden { display: none; }
+        #sidebar { transition: transform 0.3s ease-in-out; }
+        .sidebar-closed { transform: translateX(-100%); }
+        .nav-link.active { color: white; background-color: rgba(31, 41, 55, 0.5); border-radius: 0.5rem; }
+    </style>
+</head>
+<body class="bg-gray-900 text-white overflow-x-hidden">
+
+    <div id="auth-container" class="min-h-screen flex items-center justify-center p-4">
+        <div class="w-full max-w-md">
+            <div class="p-8 space-y-8 glassmorphism rounded-xl text-center">
+                <img src="https://placehold.co/200x70/1f2937/4ade80?text=Oracle+AI+Logo" alt="Oracle AI Logo" class="mx-auto h-16 w-auto">
+                <form id="login-form" class="mt-8 space-y-6 text-left">
+                    <div class="rounded-md shadow-sm -space-y-px">
+                        <input id="login-email" name="email" type="email" required class="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-700 bg-gray-800 placeholder-gray-500 text-white rounded-t-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="Correo electrónico">
+                        <input id="login-password" name="password" type="password" required class="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-700 bg-gray-800 placeholder-gray-500 text-white rounded-b-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm" placeholder="Contraseña">
+                    </div>
+                    <button type="submit" class="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700">Iniciar Sesión</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <div id="main-dashboard" class="hidden">
+        <div id="sidebar" class="fixed top-0 left-0 h-full w-64 glassmorphism z-50 p-6 sidebar-closed">
+            <h2 class="text-2xl font-bold text-white mb-8">Menú</h2>
+            <nav class="space-y-4">
+                <a href="#" class="nav-link text-lg text-gray-300 hover:text-white flex items-center p-2 active" data-target="dashboard-view"><span class="mr-3">📊</span> Dashboard</a>
+                <a href="#" class="nav-link text-lg text-gray-300 hover:text-white flex items-center p-2" data-target="settings-view"><span class="mr-3">⚙️</span> Configuraciones</a>
+                <a href="#" id="logout-btn" class="nav-link text-lg text-red-400 hover:text-red-300 flex items-center pt-8 p-2"><span class="mr-3">🚪</span> Salir</a>
+            </nav>
+        </div>
+
+        <div class="min-h-screen p-4 lg:p-6" id="content-area">
+            <div class="w-full max-w-7xl mx-auto">
+                 <header class="flex flex-wrap justify-between items-center mb-6 gap-4">
+                    <button id="menu-toggle-btn" class="p-2 rounded-md hover:bg-gray-700">
+                        <img id="header-avatar" src="https://placehold.co/40x40/374151/ffffff?text=U" alt="User Avatar" class="w-8 h-8 rounded-full">
+                    </button>
+                    <div class="flex-grow text-center">
+                        <h1 id="view-title" class="text-2xl font-bold">Dashboard</h1>
+                    </div>
+                    <div class="w-8"></div>
+                </header>
+                 
+                <div id="dashboard-view" class="main-view">
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <div class="lg:col-span-2">
+                            <div class="glassmorphism rounded-xl p-4 sm:p-6 h-[450px] flex flex-col">
+                                <div class="flex flex-wrap justify-between items-center gap-4 mb-4">
+                                    <div>
+                                        <h3 class="text-xl font-bold">Gráfico de Preços (Volatility 75 Index)</h3>
+                                        <div class="flex items-center gap-2 mt-1">
+                                            <div id="status-indicator-dot" class="w-3 h-3 bg-red-500 rounded-full"></div>
+                                            <p id="bot-status-text" class="text-sm text-gray-300 font-semibold">Bot Parado</p>
+                                        </div>
+                                    </div>
+                                    <button id="start-stop-btn" class="bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-6 rounded-lg transition-colors">Iniciar Bot</button>
+                                </div>
+                                <div id="chart-container" class="w-full h-full flex-grow"></div>
+                            </div>
+                        </div>
+                        <div class="glassmorphism rounded-xl p-4 sm:p-6">
+                            <h3 class="text-xl font-bold mb-4">Log de Decisões da IA</h3>
+                            <div id="logs-container" class="h-[390px] overflow-y-auto space-y-2 pr-2">
+                                <p id="logs-placeholder" class="text-gray-500 text-center py-16">Aguardando início do bot...</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="settings-view" class="main-view hidden">
+                    </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    // --- Estado Global ---
+    const backendUrl = '';
+    let userSession = null;
+    let socket = null;
+    let isBotRunning = false;
+    let chart = null;
+    let candleSeries = null;
+
+    // --- Seletores de DOM ---
+    const dom = {
+        authContainer: document.getElementById('auth-container'),
+        mainDashboard: document.getElementById('main-dashboard'),
+        loginForm: document.getElementById('login-form'),
+        logoutBtn: document.getElementById('logout-btn'),
+        menuToggleBtn: document.getElementById('menu-toggle-btn'),
+        sidebar: document.getElementById('sidebar'),
+        contentArea: document.getElementById('content-area'),
+        navLinks: document.querySelectorAll('.nav-link'),
+        mainViews: document.querySelectorAll('.main-view'),
+        viewTitle: document.getElementById('view-title'),
+        startStopBtn: document.getElementById('start-stop-btn'),
+        statusIndicatorDot: document.getElementById('status-indicator-dot'),
+        botStatusText: document.getElementById('bot-status-text'),
+        logsContainer: document.getElementById('logs-container'),
+        chartContainer: document.getElementById('chart-container'),
+        settingsView: document.getElementById('settings-view')
+    };    // --- Lógica do Gráfico ---
+    function initializeChart() {
+        if (chart || !dom.chartContainer) return;
+          // Aguardar um pouco para garantir que a biblioteca carregou
+        setTimeout(() => {
+            try {
+                console.log('🔄 Tentando inicializar gráfico...');
+                console.log('LightweightCharts disponível:', typeof LightweightCharts !== 'undefined');
+                console.log('Chart.js disponível:', typeof Chart !== 'undefined');
+                
+                // Tentar usar TradingView primeiro
+                if (typeof LightweightCharts !== 'undefined' && LightweightCharts.createChart) {
+                    initializeTradingViewChart();
+                } else if (typeof Chart !== 'undefined') {
+                    console.log('⚠️ TradingView não disponível, usando Chart.js como fallback');
+                    initializeChartJsChart();
+                } else {
+                    throw new Error('Nenhuma biblioteca de gráficos disponível');
+                }
+                
+            } catch (e) {
+                console.error("Erro ao inicializar o gráfico:", e);
+                addLog(`❌ Erro ao inicializar o gráfico: ${e.message}`, 'error');
+                // Tentar fallback simples
+                initializeSimpleChart();
+            }
+        }, 1000); // Aumentar o timeout para 1 segundo
+    }    function initializeTradingViewChart() {
+        console.log('🔄 Inicializando TradingView Chart...');
+        
+        // Verificar se LightweightCharts está disponível
+        if (typeof LightweightCharts === 'undefined' || !LightweightCharts.createChart) {
+            console.error('❌ LightweightCharts não está disponível');
+            throw new Error('LightweightCharts não carregou corretamente');
+        }
+        
+        chart = LightweightCharts.createChart(dom.chartContainer, {
+            width: dom.chartContainer.clientWidth,
+            height: dom.chartContainer.clientHeight,
+            layout: {
+                background: { color: 'transparent' },
+                textColor: 'rgba(255, 255, 255, 0.9)'
+            },
+            grid: {
+                vertLines: { color: 'rgba(197, 203, 206, 0.1)' },
+                horzLines: { color: 'rgba(197, 203, 206, 0.1)' }
+            },
+            timeScale: {
+                borderColor: 'rgba(197, 203, 206, 0.4)',
+                timeVisible: true,
+                secondsVisible: true
+            },
+            rightPriceScale: {
+                borderColor: 'rgba(197, 203, 206, 0.4)',
+            },
+            crosshair: {
+                mode: LightweightCharts.CrosshairMode.Normal,
+            },        });
+
+        // Criar a série de linha
+        candleSeries = chart.addLineSeries({
+            color: '#26a69a',
+            lineWidth: 2,
+            priceFormat: {
+                type: 'price',
+                precision: 5,
+                minMove: 0.00001,
+            },
+        });
+
+        // Adicionar dados iniciais
+        const initialData = [];
+        const now = Math.floor(Date.now() / 1000);
+        for (let i = 0; i < 10; i++) {
+            initialData.push({
+                time: now - (10 - i) * 60,
+                value: 400 + Math.random() * 50
+            });
+        }
+        candleSeries.setData(initialData);
+
+        // Responsividade
+        new ResizeObserver(() => {
+            if (chart && dom.chartContainer.clientWidth > 0) {
+                chart.resize(dom.chartContainer.clientWidth, dom.chartContainer.clientHeight);
+            }
+        }).observe(dom.chartContainer);
+
+        console.log('✅ TradingView Chart inicializado com sucesso');
+        addLog('✅ Gráfico TradingView inicializado com sucesso', 'success');
+    }
+
+    function initializeChartJsChart() {
+        console.log('🔄 Inicializando Chart.js...');
+        
+        // Criar canvas para Chart.js
+        const canvas = document.createElement('canvas');
+        canvas.width = dom.chartContainer.clientWidth;
+        canvas.height = dom.chartContainer.clientHeight;
+        dom.chartContainer.appendChild(canvas);
+        
+        const ctx = canvas.getContext('2d');
+        
+        chart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Volatility 75 Index',
+                    data: [],
+                    borderColor: '#26a69a',
+                    backgroundColor: 'rgba(38, 166, 154, 0.1)',
+                    borderWidth: 2,
+                    fill: true,
+                    tension: 0.4,
+                    pointRadius: 1,
+                    pointHoverRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    title: {
+                        display: false
+                    },
+                    legend: {
+                        labels: { color: '#ffffff' }
+                    }
+                },
+                scales: {
+                    x: {
+                        ticks: { color: '#ffffff', maxTicksLimit: 10 },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    },
+                    y: {
+                        ticks: { color: '#ffffff' },
+                        grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                    }
+                },
+                animation: { duration: 300 }
+            }
+        });
+
+        console.log('✅ Chart.js inicializado com sucesso');
+        addLog('✅ Gráfico Chart.js inicializado como fallback', 'success');
+    }
+
+    function initializeSimpleChart() {
+        console.log('🔄 Inicializando gráfico simples...');
+        
+        dom.chartContainer.innerHTML = `
+            <div class="flex items-center justify-center h-full text-center">
+                <div>
+                    <div class="text-6xl mb-4">📊</div>
+                    <h3 class="text-xl font-bold mb-2">Gráfico em Tempo Real</h3>
+                    <div id="simple-price" class="text-3xl font-mono text-green-400">---</div>
+                    <div id="simple-time" class="text-sm text-gray-400 mt-2">Aguardando dados...</div>
+                </div>
+            </div>
+        `;
+        
+        chart = { isSimple: true }; // Flag para indicar gráfico simples
+        console.log('✅ Gráfico simples inicializado');
+        addLog('✅ Gráfico simples inicializado (fallback)', 'success');
+    }
+
+    // --- Função para atualizar gráficos ---
+    function updateChart(data) {
+        const timestamp = typeof data.time === 'string' ? 
+            Math.floor(new Date(data.time).getTime() / 1000) : 
+            Math.floor(data.time);
+        const price = parseFloat(data.price);
+        
+        if (chart && chart.isSimple) {
+            // Gráfico simples
+            const priceElement = document.getElementById('simple-price');
+            const timeElement = document.getElementById('simple-time');
+            if (priceElement) {
+                priceElement.textContent = price.toFixed(5);
+                priceElement.className = 'text-3xl font-mono ' + (price > (priceElement.dataset.lastPrice || 0) ? 'text-green-400' : 'text-red-400');
+                priceElement.dataset.lastPrice = price;
+            }
+            if (timeElement) {
+                timeElement.textContent = new Date(timestamp * 1000).toLocaleTimeString();
+            }
+        } else if (candleSeries && typeof candleSeries.update === 'function') {
+            // TradingView Chart
+            candleSeries.update({
+                time: timestamp,
+                value: price
+            });
+        } else if (chart && chart.data) {
+            // Chart.js
+            const timeLabel = new Date(timestamp * 1000).toLocaleTimeString();
+            chart.data.labels.push(timeLabel);
+            chart.data.datasets[0].data.push(price);
+            
+            // Manter apenas os últimos 50 pontos
+            if (chart.data.labels.length > 50) {
+                chart.data.labels.shift();
+                chart.data.datasets[0].data.shift();
+            }
+            
+            chart.update('none'); // Update sem animação para melhor performance
+        }
+    }
+
+    // --- Lógica de Conexão WebSocket ---
+    function connectSocket() {
+        if (socket && socket.connected) return;
+        socket = io(backendUrl, {
+            transports: ['websocket'],
+            auth: { access_token: userSession.access_token }
+        });
+        socket.on('connect_error', () => addLog('Não foi possível autenticar a conexão.', 'error'));
+        socket.on('disconnect', () => updateBotStatus(false));
+        socket.on('bot_stopped', () => updateBotStatus(false));
+
+        socket.on('connect', () => addLog('Conectado ao Oracle AI. Pronto para iniciar.', 'status'));        // Listener APENAS para o GRÁFICO
+        socket.on('tick_update', (data) => {
+            if (candleSeries && data.price && data.time) {
+                candleSeries.update({ time: data.time, value: data.price });
+            }
+        });
+
+        // Listener APENAS para o LOG DA IA
+        socket.on('ai_decision', (data) => {
+            if (data.ai_decision) {
+                addLog(`Decisão da IA: ${data.ai_decision} | Preço: ${data.price}`, 'info');
+            }
+        });
+
+        socket.on('trade_error', (data) => {
+            addLog(`Erro: ${data.message}`, 'error');
+            updateBotStatus(false);
+        });
+    }
+
+    // --- Lógica do Bot ---
+    function handleStartStopBot() {
+        if (!userSession || !socket?.connected) return;
+        if (isBotRunning) {
+            socket.emit('stop_bot_stream');
+            addLog('Parando o fluxo de preços...', 'status');
+        } else {
+            const placeholder = document.getElementById('logs-placeholder');
+            if(placeholder) placeholder.remove();
+            dom.logsContainer.innerHTML = '';
+            addLog('Iniciando o bot e a análise de mercado...', 'status');
+            socket.emit('start_bot_stream');
+            updateBotStatus(true);
+        }
+    }
+
+    function updateBotStatus(isRunning) {
+        isBotRunning = isRunning;
+        dom.startStopBtn.textContent = isRunning ? 'Parar Bot' : 'Iniciar Bot';
+        dom.startStopBtn.classList.toggle('bg-green-500', !isRunning);
+        dom.startStopBtn.classList.toggle('hover:bg-green-600', !isRunning);
+        dom.startStopBtn.classList.toggle('bg-red-500', isRunning);
+        dom.startStopBtn.classList.toggle('hover:bg-red-600', isRunning);
+        dom.statusIndicatorDot.classList.toggle('bg-green-500', isRunning);
+        dom.statusIndicatorDot.classList.toggle('bg-red-500', !isRunning);
+        dom.botStatusText.textContent = isRunning ? 'Bot em Execução' : 'Bot Parado';
+    }
+
+    function addLog(message, type = 'info') {
+        const logColors = { info: 'text-gray-300', status: 'text-cyan-400', error: 'text-red-400', success: 'text-green-400' };
+        const p = document.createElement('p');
+        p.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+        p.className = `text-sm ${logColors[type] || 'text-gray-400'}`;
+        dom.logsContainer.prepend(p);
+    }
+      // --- Lógica de Autenticação ---
+    if (dom.loginForm) {
+        dom.loginForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('login-email').value;
+            const password = document.getElementById('login-password').value;
+            const submitButton = dom.loginForm.querySelector('button[type="submit"]');
+            const originalText = submitButton.textContent;
+            submitButton.textContent = 'Aguarde...';
+            submitButton.disabled = true;
+            try {
+                const response = await fetch(`${backendUrl}/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || 'Email ou senha inválidos.');
+                
+                userSession = result;
+                
+                // Mostrar dashboard primeiro
+                dom.authContainer.classList.add('hidden');
+                dom.mainDashboard.classList.remove('hidden');
+                showView('dashboard-view');
+                
+                // Aguardar um pouco para o DOM estar pronto e então inicializar
+                setTimeout(() => {
+                    connectSocket();
+                    initializeChart();
+                }, 100);
+                
+            } catch (error) {
+                alert(`Erro no login: ${error.message}`);
+            } finally {
+                submitButton.textContent = 'Iniciar Sesión';
+                submitButton.disabled = false;
+            }
+        });
+    }
+    
+    // --- Renderização Dinâmica e Navegação ---
+    const settingsHTML = `
+        <h2 class="text-2xl font-bold mb-6">Configuraciones del Bot</h2>
+        <div class="space-y-8 max-w-lg mx-auto">
+            <div>
+                <label for="deriv-api-token-input" class="block text-lg font-medium">API Key de Deriv</label>
+                <input type="password" id="deriv-api-token-input" class="mt-2 block w-full bg-gray-800 border border-gray-600 rounded-md py-2 px-3 text-white">
+                <label id="remove-deriv-token-label" class="hidden mt-2 text-sm" for="remove-deriv-token">
+                    <input type="checkbox" id="remove-deriv-token">
+                    Remover a chave salva
+                </label>
+            </div>
+            <div>
+                <label for="ai-strategy" class="block text-lg font-medium">Estrategia de la IA</label>
+                <select id="ai-strategy" class="mt-2 block w-full bg-gray-800 border border-gray-600 rounded-md py-2 px-3 text-white">
+                    <option>Conservadora</option><option>Moderada</option><option>Agresiva</option>
+                </select>
+            </div>
+            <div>
+                <label for="daily-loss-limit" class="block text-lg font-medium">Límite de Pérdida Diaria (<span id="loss-limit-value">10</span>%)</label>
+                <input type="range" id="daily-loss-limit" min="1" max="50" value="10" class="w-full h-2 bg-gray-700 rounded-lg cursor-pointer mt-2">
+            </div>
+            <button id="save-settings-btn" class="mt-6 w-full py-2 px-4 rounded-md font-semibold text-white bg-indigo-600 hover:bg-indigo-700">Guardar Configuraciones</button>
+        </div>`;
+
+    function showView(viewId) {
+        dom.mainViews.forEach(view => view.classList.add('hidden'));
+        dom.navLinks.forEach(link => link.classList.remove('active'));
+        
+        const targetView = document.getElementById(viewId);
+        const targetLink = document.querySelector(`.nav-link[data-target='${viewId}']`);
+
+        if (targetView && targetLink) {
+            targetView.classList.remove('hidden');
+            dom.viewTitle.textContent = targetLink.textContent.trim();
+            targetLink.classList.add('active');
+            
+            if (viewId === 'settings-view' && dom.settingsView.innerHTML.trim() === '') {
+                dom.settingsView.innerHTML = settingsHTML;
+                document.getElementById('save-settings-btn').addEventListener('click', saveSettings);
+                document.getElementById('daily-loss-limit').addEventListener('input', (e) => {
+                    document.getElementById('loss-limit-value').textContent = e.target.value;
+                });
+            }
+        }
+        dom.sidebar.classList.add('sidebar-closed');
+    }
+
+    dom.navLinks.forEach(link => {
+        link.addEventListener('click', (e) => {
+            e.preventDefault();
+            const targetId = link.dataset.target;
+            if (targetId) {
+                showView(targetId);
+                if(targetId === 'settings-view') fetchSettings();
+            }
+        });
+    });
+
+    if (dom.menuToggleBtn) dom.menuToggleBtn.addEventListener('click', () => dom.sidebar.classList.toggle('sidebar-closed'));
+    if (dom.startStopBtn) dom.startStopBtn.addEventListener('click', handleStartStopBot);
+    
+    if (dom.logoutBtn) {
+        dom.logoutBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (socket) socket.disconnect();
+            userSession = null;
+            isBotRunning = false;
+            if(chart) { chart.remove(); chart = null; }
+            dom.mainDashboard.classList.add('hidden');
+            dom.authContainer.classList.remove('hidden');
+        });
+    }
+
+    // --- Funções de Configurações ---
+    async function fetchSettings() {
+        if (!userSession?.id) return;
+        try {
+            const response = await fetch(`${backendUrl}/settings`, {
+                headers: { 'Authorization': `Bearer ${userSession.access_token}` }
+            });
+            if (!response.ok) {
+                const errText = await response.text();
+                throw new Error(errText || 'Não foi possível carregar as configurações.');
+            }
+            const userSettings = await response.json();
+            
+            const tokenInput = document.getElementById('deriv-api-token-input');
+            tokenInput.value = '';
+            tokenInput.placeholder = userSettings.deriv_token_configured ? 'Chave salva' : '';
+            document.getElementById('remove-deriv-token').checked = false;
+            document.getElementById('remove-deriv-token-label').classList.toggle(
+                'hidden', !userSettings.deriv_token_configured
+            );
+            document.getElementById('ai-strategy').value = userSettings.ai_strategy || 'Moderada';
+            const lossSlider = document.getElementById('daily-loss-limit');
+            const lossValue = document.getElementById('loss-limit-value');
+            if (lossSlider) lossSlider.value = userSettings.daily_loss_limit || 10;
+            if (lossValue) lossValue.textContent = lossSlider.value;
+        } catch (error) {
+            console.error("Erro ao carregar configurações:", error);
+            alert(`Erro ao carregar configurações: ${error.message}`);
+        }
+    }
+
+    async function saveSettings() {
+        if (!userSession?.id) return;
+        const settingsData = {
+            ai_strategy: document.getElementById('ai-strategy').value,
+            daily_loss_limit: parseInt(document.getElementById('daily-loss-limit').value, 10)
+        };
+        const token = document.getElementById('deriv-api-token-input').value.trim();
+        if (document.getElementById('remove-deriv-token').checked) {
+            settingsData.deriv_api_token = null;
+        } else if (token) {
+            settingsData.deriv_api_token = token;
+        }
+        const saveButton = document.getElementById('save-settings-btn');
+        const originalText = saveButton.textContent;
+        saveButton.textContent = 'Guardando...';
+        saveButton.disabled = true;
+        try {
+            const response = await fetch(`${backendUrl}/settings`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${userSession.access_token}`
+                },
+                body: JSON.stringify(settingsData)
+            });
+            if (!response.ok) {
+                const errText = await response.text();
+                throw new Error(errText || 'Não foi possível guardar as configurações.');
+            }
+            await fetchSettings();
+            alert('Configurações salvas com sucesso!');
+        } catch (error) {
+            alert(`Erro ao salvar: ${error.message}`);
+        } finally {
+            saveButton.textContent = originalText;
+            saveButton.disabled = false;
+        }
+    }
+});
+</script>
+</body>
+</html>

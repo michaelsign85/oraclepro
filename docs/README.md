@@ -1,0 +1,29 @@
+# Diário técnico do Oracle Pro
+
+Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. Cada backtest informa o período, a versão das regras, o tratamento de custos e as limitações antes de qualquer decisão de implantação.
+
+- [Avanços e situação atual do Oracle Pro](avancos-oraclepro.md)
+- [Acesso, diagnóstico e manutenção na Hostinger](operacao-hostinger.md)
+
+## Dezembro de 2026
+
+- [Operações iniciais na Deriv Demo](backtests/2026-12-12-deriv-demo.md)
+- [Comparação histórica de confirmação técnica no ouro e breakeven com lucro no BTC](backtests/2026-12-12-ouro-btc-fora-da-amostra.md)
+- [Auditoria da concentração de vendas no Automatic Gold](backtests/2026-12-12-auditoria-vendas-ouro.md)
+- [Checkpoint estável do painel, motor e modelos](../deployed/README.md)
+- [Treino e logs do Boom 1000 Index](backtests/2026-12-12-treino-boom-1000.md)
+- [Resultado da sessão de Sintéticos](backtests/2026-12-12-sessao-sinteticos.md)
+- [Backtest do intervalo após perdas e dos ajustes de Sintéticos](backtests/2026-12-12-backtest-sinteticos.md)
+- [Backtest separado de TrendShift e ADX no Boom 1000](backtests/2026-12-13-boom-trendshift-adx.md)
+- [Backtest de 30 dias do Boom 1000](backtests/2026-12-13-boom-trendshift-adx-30-dias.md)
+- [Filtros M15, H1 e RSI do Boom 1000 em 30 dias](backtests/2026-12-13-boom-m15-h1-rsi.md)
+- [Correção do bloqueio da EMA50 e novo teste do RSI no Boom 1000](backtests/2026-12-13-boom-ema50-rsi.md)
+- [Validação de RSI 25 com ajuste do H1 no Boom 1000](backtests/2026-12-13-boom-rsi25-h1-validacao.md)
+- [Comparação de 60 dias de RSI e H1 no Boom 1000](backtests/2026-12-13-boom-rsi25-h1-60-dias.md)
+- [Auditoria das perdas nos últimos 20 dias do Boom 1000](backtests/2026-12-13-boom-perdas-ultimos-20-dias.md)
+- [H1 baixista para RSI de 25 a 38 no Boom 1000](backtests/2026-12-13-boom-rsi25-h1-condicional.md)
+- [Validação anterior à janela de 60 dias do H1 condicional](backtests/2026-12-13-boom-h1-condicional-validacao.md)
+
+## Hospedagem
+
+A VPS Hostinger executa o MT5, o motor e o painel. O painel Flask usa o socket Unix do serviço de controle na VPS. Uma migração do frontend para a Vercel exigiria uma API HTTPS autenticada na VPS para o estado e os comandos do bot. O terminal MT5 e o motor precisam de processos persistentes. A Vercel limita a duração de suas funções. Manter os três componentes na VPS evita um segundo deploy e preserva o custo atual. [Limites das funções da Vercel](https://vercel.com/docs/functions/limitations)
