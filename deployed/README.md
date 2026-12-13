@@ -2,6 +2,8 @@
 
 Checkpoint de 12 de dezembro de 2026, capturado dos contêineres que atendiam o painel e a conta Deriv Demo. A tag `oraclepro-estavel-2026-12-12` identifica o commit de retorno antes das mudanças de aprendizagem e sinais do ouro.
 
+Para o domínio atual, o acesso SSH e os procedimentos da Hostinger, consulte o [guia de operação](../docs/operacao-hostinger.md). O [registro de avanços](../docs/avancos-oraclepro.md) reúne as mudanças posteriores ao checkpoint.
+
 | Componente | Origem | Preservação |
 | --- | --- | --- |
 | Painel Flask e interface | `/app` no contêiner do painel | Fontes e dependências declaradas em `dashboard/backend` |
