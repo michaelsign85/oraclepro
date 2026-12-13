@@ -13,6 +13,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 - [Backtest do intervalo após perdas e dos ajustes de Sintéticos](backtests/2026-12-12-backtest-sinteticos.md)
 - [Backtest separado de TrendShift e ADX no Boom 1000](backtests/2026-12-13-boom-trendshift-adx.md)
 - [Backtest de 30 dias do Boom 1000](backtests/2026-12-13-boom-trendshift-adx-30-dias.md)
+- [Filtros M15, H1 e RSI do Boom 1000 em 30 dias](backtests/2026-12-13-boom-m15-h1-rsi.md)
 
 ## Hospedagem
 

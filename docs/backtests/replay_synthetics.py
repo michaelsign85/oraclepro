@@ -30,7 +30,7 @@ def epoch(date):
 
 
 def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_trend_3_of_4=False,
-             allow_m1_gaps=False):
+             allow_m1_gaps=False, boom_allow_opposing_htf=None):
     # Import the real decision and risk code only after installing an offline MT5 stub.
     mt5 = SimpleNamespace(ORDER_TYPE_BUY=0, ORDER_TYPE_SELL=1, **{
         f'TIMEFRAME_{label}': value for label, value in PERIOD_MINUTES.items()})
@@ -65,6 +65,7 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
     ticket = 0
     completed = []
     reasons = Counter()
+    trend_checks_failed = Counter()
     phase = 'ENTRY'
     point = spec.point
     spacing = max(spec.trade_stops_level, spec.trade_freeze_level) * point
@@ -202,6 +203,20 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
 
         trend.confirm = confirm_partial_trend
 
+    if boom_allow_opposing_htf:
+        trend = engine.boom_crash._trend_shift
+        confirm = trend.confirm
+
+        def confirm_without_opposing_veto(ctx, m15, h1):
+            # Neutralize only the selected opposition. Bearish confidence bonuses remain intact.
+            if boom_allow_opposing_htf == 'M15' and m15 == 'UP':
+                m15 = 'NEUTRAL'
+            if boom_allow_opposing_htf == 'H1' and h1 == 'UP':
+                h1 = 'NEUTRAL'
+            return confirm(ctx, m15, h1)
+
+        trend.confirm = confirm_without_opposing_veto
+
     worker = TradingEngine.__new__(TradingEngine)
     worker._settings, worker.executor = settings, executor
     worker.collector, worker.risk = collector, risk
@@ -275,6 +290,8 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
                 else:
                     reason = decision.blockReason or 'Sem decisão'
                     reasons[reason.split(':',1)[0].split(' (',1)[0]] += 1
+                    if reason.startswith('TrendShift falhou: '):
+                        trend_checks_failed.update(reason.partition(': ')[2].split(', '))
             now += 60
             if position:
                 p = position
@@ -315,6 +332,7 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
                 swap=round(sum(p['swap'] for p in completed), 2), median_spread=median * point,
                 initial_risk_avg=round(sum(p['risk'] for p in completed) / len(completed), 2) if completed else None,
                 bars_m1=len(minutes), missing_m1=missing_m1,
+                trend_checks_failed=dict(trend_checks_failed),
                 exits=dict(Counter(p['reason'] for p in completed)),
                 blocked=reasons.most_common(16)), completed
 
@@ -334,16 +352,19 @@ def main():
     boom_filter = parser.add_mutually_exclusive_group()
     boom_filter.add_argument('--boom-trend-3-of-4', action='store_true')
     boom_filter.add_argument('--boom-trend-adx-min', type=float, choices=(10.0,))
+    boom_filter.add_argument('--boom-allow-opposing-htf', choices=('M15', 'H1'))
+    boom_filter.add_argument('--boom-relax-entry-rsi', action='store_true')
     parser.add_argument('--stress', action='store_true')
     args = parser.parse_args()
-    boom_variant = args.boom_adjust or args.boom_trend_3_of_4 or args.boom_trend_adx_min is not None
+    boom_variant = (args.boom_adjust or args.boom_trend_3_of_4 or args.boom_trend_adx_min is not None
+                    or args.boom_allow_opposing_htf or args.boom_relax_entry_rsi)
     if (args.vol_confirm and args.symbol != SYMBOLS[0]) or (boom_variant and args.symbol != SYMBOLS[2]):
         parser.error('The strategy switches are specific to their symbols')
     if args.start >= args.end:
         parser.error('--end must be later than --start')
     period = args.start.isoformat(), args.end.isoformat()
     sys.path.insert(0, str(args.engine.resolve()))
-    from config.config import load_settings
+    from config.config import BoomCrashStrategyConfig, load_settings
     import tempfile
 
     with gzip.open(args.bundle, 'rt', encoding='utf-8') as source:
@@ -355,6 +376,8 @@ def main():
     boom_cfg['boom1000_allow_stoch_continuation'] = args.boom_adjust
     if args.boom_trend_adx_min is not None:
         boom_cfg['trend_shift_adx_min'] = args.boom_trend_adx_min
+    if args.boom_relax_entry_rsi:
+        boom_cfg['boom_rsi_entry_min'] = boom_cfg.get('boom_rsi_block_low', BoomCrashStrategyConfig().boom_rsi_block_low)
     with tempfile.TemporaryDirectory() as tmp:
         cfg = Path(tmp, 'settings.json')
         cfg.write_text(json.dumps(bundle['settings']), encoding='utf-8')
@@ -362,11 +385,13 @@ def main():
         logging.basicConfig(level=logging.ERROR)
         scenario = dict(cooldown=args.cooldown, vol_confirm=args.vol_confirm, boom_adjust=args.boom_adjust,
                         boom_trend_3_of_4=args.boom_trend_3_of_4, boom_trend_adx_min=args.boom_trend_adx_min,
+                        boom_allow_opposing_htf=args.boom_allow_opposing_htf, boom_relax_entry_rsi=args.boom_relax_entry_rsi,
                         stress=args.stress)
         print(args.symbol, period, scenario, flush=True)
         metrics, operations = simulate(bundle['markets'][args.symbol], settings, args.symbol,
                                        cooldown=args.cooldown, stress=args.stress, period=period,
-                                       boom_trend_3_of_4=args.boom_trend_3_of_4, allow_m1_gaps=args.allow_m1_gaps)
+                                       boom_trend_3_of_4=args.boom_trend_3_of_4, allow_m1_gaps=args.allow_m1_gaps,
+                                       boom_allow_opposing_htf=args.boom_allow_opposing_htf)
     result = dict(symbol=args.symbol, start=period[0], end_exclusive=period[1], **scenario, metrics=metrics,
                   input_sha256=hashlib.sha256(args.bundle.read_bytes()).hexdigest(), operations=operations)
     args.out.parent.mkdir(parents=True, exist_ok=True)
