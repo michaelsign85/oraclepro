@@ -219,8 +219,9 @@ class TradingEngine:
             deals = mt5.history_deals_get(since, now)
             if deals is None:
                 return False
-            if synthetic:
-                self.auto_synth_engine.sync_closed_positions(deals, open_ids, self._settings.trading.magic_number)
+            if synthetic and not self.auto_synth_engine.sync_closed_positions(
+                    deals, open_ids, self._settings.trading.magic_number):
+                return False
 
             # Filtrar apenas fechamentos (entry == 1 = saída)
             if not hasattr(self, "_tracked_deals"):

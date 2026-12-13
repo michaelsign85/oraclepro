@@ -38,11 +38,12 @@ def positions_get(*, symbol=None, ticket=None):
     return [SimpleNamespace(**position) for position in positions] if positions is not None else None
 
 
-def history_deals_get(start, end):
+def history_deals_get(start=None, end=None, *, position=None):
     def utc_epoch(value):
         return int((value if value.tzinfo else value.replace(tzinfo=timezone.utc)).timestamp())
 
-    deals = rpc('history_deals_get', utc_epoch(start), utc_epoch(end))
+    arguments = (position,) if position is not None else (utc_epoch(start), utc_epoch(end))
+    deals = rpc('history_deals_get', *arguments)
     return tuple(SimpleNamespace(**deal) for deal in deals) if deals is not None else None
 
 

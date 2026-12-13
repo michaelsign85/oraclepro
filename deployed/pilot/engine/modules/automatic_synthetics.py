@@ -2190,7 +2190,7 @@ class AutomaticSyntheticsEngine:
 
         return False
 
-    def sync_closed_positions(self, deals, open_ids, magic: int) -> None:
+    def sync_closed_positions(self, deals, open_ids, magic: int) -> bool:
         """Record each fully closed bot position once from confirmed broker deals."""
         groups = {}
         active = set(self.get_active_symbols())
@@ -2202,19 +2202,26 @@ class AutomaticSyntheticsEngine:
             if position in open_ids or position in self._recorded_closed_positions:
                 continue
             exits = [deal for deal in rows if deal.entry in (1, 2, 3)]
-            ours = any(deal.magic == magic for deal in rows)
-            if exits and ours:
-                last = max(exits, key=lambda deal: (deal.time, deal.ticket))
-                net = sum(deal.profit + deal.swap + deal.commission + deal.fee for deal in rows)
-                finalized.append((last.time, last.ticket, last, net))
-        for _, _, deal, net in sorted(finalized, key=lambda row: row[:2]):
-            direction = "BUY" if deal.type == mt5.ORDER_TYPE_SELL else "SELL"
-            closed_at = datetime.utcfromtimestamp(deal.time)
-            self.record_trade_result(deal.symbol, "loss" if net < 0 else "win", closed_at, direction)
+            if not exits:
+                continue
+            last = max(exits, key=lambda deal: (deal.time, deal.ticket))
+            if not any(deal.entry == 0 and deal.order == position for deal in rows):
+                rows = mt5.history_deals_get(position=position)
+                if not rows or not any(deal.ticket == last.ticket for deal in rows):
+                    return False
+            net = sum(deal.profit + deal.swap + deal.commission + deal.fee for deal in rows)
+            ours = any(deal.entry == 0 and deal.magic == magic for deal in rows)
+            finalized.append((last.time, last.ticket, last, net, ours))
+        for _, _, deal, net, ours in sorted(finalized, key=lambda row: row[:2]):
+            if ours:
+                direction = "BUY" if deal.type == mt5.ORDER_TYPE_SELL else "SELL"
+                closed_at = datetime.utcfromtimestamp(deal.time)
+                self.record_trade_result(deal.symbol, "loss" if net < 0 else "win", closed_at, direction)
             self._recorded_closed_positions[deal.position_id] = deal.time
         cutoff = (datetime.utcnow() - datetime(1970, 1, 1)).total_seconds() - 65 * 60
         self._recorded_closed_positions = {position: stamp for position, stamp in self._recorded_closed_positions.items()
                                            if stamp >= cutoff}
+        return True
 
     def record_trade_result(self, symbol: str, result: str, closed_at: Optional[datetime] = None,
                             direction: Optional[str] = None) -> None:

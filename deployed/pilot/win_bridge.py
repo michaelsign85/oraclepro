@@ -225,13 +225,18 @@ def dispatch(method, arguments):
         raise ValueError('Deriv Demo is not connected')
     if method in {'terminal_info', 'account_info'}:
         return serialize(terminal if method == 'terminal_info' else account)
-    if method == 'history_deals_get' and len(arguments) == 2:
-        start, end = arguments
-        now = time.time()
-        if not now - 26 * 3600 <= start <= end <= now + 5:
-            raise ValueError('Invalid daily history range')
-        deals = mt5.history_deals_get(datetime.fromtimestamp(start, timezone.utc),
-                                     datetime.fromtimestamp(end, timezone.utc))
+    if method == 'history_deals_get':
+        if len(arguments) == 1 and type(arguments[0]) is int and arguments[0] > 0:
+            deals = mt5.history_deals_get(position=arguments[0])
+        elif len(arguments) == 2:
+            start, end = arguments
+            now = time.time()
+            if not now - 26 * 3600 <= start <= end <= now + 5:
+                raise ValueError('Invalid daily history range')
+            deals = mt5.history_deals_get(datetime.fromtimestamp(start, timezone.utc),
+                                         datetime.fromtimestamp(end, timezone.utc))
+        else:
+            raise ValueError('Invalid history request')
         fields = ('ticket', 'order', 'time', 'type', 'entry', 'magic', 'position_id', 'symbol',
                   'volume', 'price', 'profit', 'swap', 'commission', 'fee')
         return [{key: getattr(deal, key) for key in fields} for deal in deals] if deals is not None else None
