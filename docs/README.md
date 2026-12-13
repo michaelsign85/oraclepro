@@ -16,6 +16,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 - [Filtros M15, H1 e RSI do Boom 1000 em 30 dias](backtests/2026-12-13-boom-m15-h1-rsi.md)
 - [Correção do bloqueio da EMA50 e novo teste do RSI no Boom 1000](backtests/2026-12-13-boom-ema50-rsi.md)
 - [Validação de RSI 25 com ajuste do H1 no Boom 1000](backtests/2026-12-13-boom-rsi25-h1-validacao.md)
+- [Comparação de 60 dias de RSI e H1 no Boom 1000](backtests/2026-12-13-boom-rsi25-h1-60-dias.md)
 
 ## Hospedagem
 
