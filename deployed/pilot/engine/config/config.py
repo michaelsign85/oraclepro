@@ -278,6 +278,7 @@ class BoomCrashStrategyConfig:
     ai_contra_penalty: float = 0.10
     # RSI por tipo
     boom_rsi_entry_min: float = 38.0
+    boom1000_allow_stoch_continuation: bool = False
     boom_rsi_entry_max: float = 58.0
     boom_rsi_block_low: float = 25.0
     boom_rsi_block_high: float = 65.0
@@ -346,6 +347,7 @@ class VolatilityStrategyConfig:
     rsi_period: int = 14                          # V7: era 7, agora 14 padrão
     rsi_oversold: float = 25.0
     rsi_overbought: float = 75.0
+    vol75_confirm_reversal_macd_sign: bool = False
     bb_period: int = 20
     bb_std: int = 2
     # Pesos legados (usado como fallback)

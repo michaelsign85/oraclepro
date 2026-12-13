@@ -783,7 +783,7 @@ class _PullbackEntryEngine:
     def __init__(self, strat) -> None:
         self.strat = strat
 
-    def confirm(self, ctx: _BoomCrashContext, df: pd.DataFrame) -> Tuple[bool, str, float]:
+    def confirm(self, ctx: _BoomCrashContext, df: pd.DataFrame, symbol: str) -> Tuple[bool, str, float]:
         if len(df) < 3:
             return (False, "dados insuficientes para candle de retomada", 0.0)
         last = df.iloc[-1]
@@ -817,7 +817,10 @@ class _PullbackEntryEngine:
                 if drift_resume:
                     return (True, f"ContinuationEntry OK: drift_sell_sem_pullback_perfeito, dist={ctx.ema20_distance_atr:.2f}ATR", 0.28)
                 return (False, f"sem pullback/continuacao SELL valido (dist={ctx.ema20_distance_atr:.2f} ATR)", 0.0)
-            if not (ctx.stoch_k_prev >= ctx.stoch_d_prev and ctx.stoch_k < ctx.stoch_d):
+            stoch_crossed = ctx.stoch_k_prev >= ctx.stoch_d_prev and ctx.stoch_k < ctx.stoch_d
+            stoch_continues = (symbol == "Boom 1000 Index" and self.strat.boom1000_allow_stoch_continuation
+                               and ctx.stoch_k < ctx.stoch_d and ctx.stoch_k < ctx.stoch_k_prev)
+            if not (stoch_crossed or stoch_continues):
                 return (False, f"Stochastic nao virou para baixo ({ctx.stoch_k:.1f}/{ctx.stoch_d:.1f})", 0.0)
             if not float(last["close"]) < float(last["open"]):
                 return (False, "candle de retomada nao fechou bearish", 0.0)
@@ -994,7 +997,7 @@ class BoomCrashEngine:
         trend_ok, trend_reason, trend_conf = self._trend_shift.confirm(ctx, m15_trend, h1_trend)
         if not trend_ok:
             return ("NO_TRADE", None, trend_reason, trend_conf)
-        pullback_ok, pullback_reason, pullback_conf = self._pullback.confirm(ctx, df)
+        pullback_ok, pullback_reason, pullback_conf = self._pullback.confirm(ctx, df, symbol)
         if not pullback_ok:
             return ("NO_TRADE", None, pullback_reason + " | " + trend_reason, trend_conf)
         spike_ok, spike_reason, risk_penalty = self._anti_spike.check(symbol, ctx, df)
@@ -1238,6 +1241,8 @@ class VolatilityEngine:
         macd_cross_down = ind["macd_cross_down"]
         macd_hist = ind["macd_hist"]
         macd_hist_prev = ind["macd_hist_prev"]
+        confirm_macd_sign = (self._current_symbol == "Volatility 75 Index"
+                             and self.strat.vol75_confirm_reversal_macd_sign)
         price = ind["price"]
         ema50 = ind["ema50"]
 
@@ -1250,7 +1255,7 @@ class VolatilityEngine:
             if 15 <= rsi <= 50 and rsi_recovering:
                 # MACD confirma: crossover bullish OU melhorando (ficando menos negativo)
                 macd_improving = macd_hist > macd_hist_prev
-                if macd_cross_up or macd_improving:
+                if (macd_cross_up or macd_improving) and (not confirm_macd_sign or macd_hist > 0):
                     conf = 0.0
                     reasons = []
                     conf += 0.30
@@ -1283,7 +1288,7 @@ class VolatilityEngine:
             rsi_declining = (rsi < rsi_prev) or (rsi < rsi_max_5 - 5)
             if 50 <= rsi <= 85 and rsi_declining:
                 macd_declining = macd_hist < macd_hist_prev
-                if macd_cross_down or macd_declining:
+                if (macd_cross_down or macd_declining) and (not confirm_macd_sign or macd_hist < 0):
                     conf = 0.0
                     reasons = []
                     conf += 0.30
@@ -2077,6 +2082,7 @@ class AutomaticSyntheticsEngine:
         self._last_opened_dir: Dict[str, str] = {}
         self._consec_dir_losses: Dict[str, Dict[str, int]] = {}
         self._last_dir_loss_time: Dict[str, Dict[str, datetime]] = {}
+        self._recorded_closed_positions: Dict[int, int] = {}
 
     # ── Filtros ──────────────────────────────────────────────────────────────
 
@@ -2184,22 +2190,50 @@ class AutomaticSyntheticsEngine:
 
         return False
 
-    def record_trade_result(self, symbol: str, result: str) -> None:
+    def sync_closed_positions(self, deals, open_ids, magic: int) -> None:
+        """Record each fully closed bot position once from confirmed broker deals."""
+        groups = {}
+        active = set(self.get_active_symbols())
+        for deal in deals:
+            if deal.position_id and deal.symbol in active and self.is_synthetic_symbol(deal.symbol):
+                groups.setdefault(deal.position_id, []).append(deal)
+        finalized = []
+        for position, rows in groups.items():
+            if position in open_ids or position in self._recorded_closed_positions:
+                continue
+            exits = [deal for deal in rows if deal.entry in (1, 2, 3)]
+            ours = any(deal.magic == magic for deal in rows)
+            if exits and ours:
+                last = max(exits, key=lambda deal: (deal.time, deal.ticket))
+                net = sum(deal.profit + deal.swap + deal.commission + deal.fee for deal in rows)
+                finalized.append((last.time, last.ticket, last, net))
+        for _, _, deal, net in sorted(finalized, key=lambda row: row[:2]):
+            direction = "BUY" if deal.type == mt5.ORDER_TYPE_SELL else "SELL"
+            closed_at = datetime.utcfromtimestamp(deal.time)
+            self.record_trade_result(deal.symbol, "loss" if net < 0 else "win", closed_at, direction)
+            self._recorded_closed_positions[deal.position_id] = deal.time
+        cutoff = (datetime.utcnow() - datetime(1970, 1, 1)).total_seconds() - 65 * 60
+        self._recorded_closed_positions = {position: stamp for position, stamp in self._recorded_closed_positions.items()
+                                           if stamp >= cutoff}
+
+    def record_trade_result(self, symbol: str, result: str, closed_at: Optional[datetime] = None,
+                            direction: Optional[str] = None) -> None:
         """
         v4: Registra resultado de trade para cooldown adaptativo.
         result: "win" | "loss" | "catastrophic"
         """
+        closed_at = closed_at or datetime.utcnow()
         self._last_trade_result[symbol] = result
-        last_dir = self._last_opened_dir.get(symbol)
+        last_dir = direction or self._last_opened_dir.get(symbol)
         if last_dir:
             dir_losses = self._consec_dir_losses.setdefault(symbol, {"BUY": 0, "SELL": 0})
             if result in ("loss", "catastrophic"):
                 dir_losses[last_dir] = dir_losses.get(last_dir, 0) + 1
-                self._last_dir_loss_time.setdefault(symbol, {})[last_dir] = datetime.utcnow()
+                self._last_dir_loss_time.setdefault(symbol, {})[last_dir] = closed_at
             elif result == "win":
                 dir_losses[last_dir] = 0
         # V8.3: Reseta o tempo do último trade no momento do FECHAMENTO (cooldown conta a partir de agora)
-        self._last_trade_time[symbol] = datetime.utcnow()
+        self._last_trade_time[symbol] = max(closed_at, self._last_trade_time.get(symbol, closed_at))
         if result in ("loss", "catastrophic"):
             self._consecutive_losses[symbol] = self._consecutive_losses.get(symbol, 0) + 1
             # V7.11: Captura EMA50 e preço no momento do loss para drift-trap detection

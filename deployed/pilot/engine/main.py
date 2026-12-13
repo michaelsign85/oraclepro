@@ -151,6 +151,7 @@ class TradingEngine:
 
                 # ── 2. Verificar limite de risco diário ──────────────────────
                 may_open = self.risk.check_daily_loss_limit()
+                self._track_closed_trades()
                 if not may_open:
                     logger.warning("Novas entradas bloqueadas pelo limite diário.")
                     self.orchestrator.on_risk_alert(self.risk.risk_summary())
@@ -178,9 +179,6 @@ class TradingEngine:
                 # ── 5c. AI Position Re-Analyzer (AIRA) ──────────────────────
                 self._ai_position_reanalyze()
 
-                # ── 5d. Rastrear resultados para cooldown adaptativo ─────────
-                self._track_closed_trades()
-
                 # ── 6. Monitorar posições sintéticas (trailing + spike protection) ─
                 if self._settings.automatic_synthetics.enabled:
                     self._monitor_synthetic_positions()
@@ -205,29 +203,35 @@ class TradingEngine:
 
     # ── Rastrear fechamentos para cooldown adaptativo ────────────────────────
 
-    def _track_closed_trades(self) -> None:
+    def _track_closed_trades(self) -> bool:
         """Verifica histórico recente e atualiza _last_trade_result / _consecutive_losses."""
         import MetaTrader5 as mt5
         from datetime import datetime, timedelta
 
         try:
-            # Consultar deals fechados nos últimos 30 min
+            synthetic = self._settings.automatic_synthetics.enabled
+            positions = mt5.positions_get() if synthetic else ()
+            if positions is None:
+                return False
+            open_ids = {getattr(p, "identifier", p.ticket) for p in positions}
             now = datetime.utcnow()
-            since = now - timedelta(minutes=30)
+            since = now - timedelta(minutes=65 if synthetic else 30)
             deals = mt5.history_deals_get(since, now)
-            if not deals:
-                return
+            if deals is None:
+                return False
+            if synthetic:
+                self.auto_synth_engine.sync_closed_positions(deals, open_ids, self._settings.trading.magic_number)
 
             # Filtrar apenas fechamentos (entry == 1 = saída)
             if not hasattr(self, "_tracked_deals"):
-                self._tracked_deals: set = set()
+                self._tracked_deals: dict = {}
 
             for deal in sorted(deals, key=lambda row: (row.time, row.ticket)):
                 if deal.entry not in (1, 2, 3) or deal.magic != self._settings.trading.magic_number:
                     continue
                 if deal.ticket in self._tracked_deals:
                     continue
-                self._tracked_deals.add(deal.ticket)
+                self._tracked_deals[deal.ticket] = deal.time
 
                 sym = deal.symbol
                 profit = deal.profit + deal.swap + deal.commission + deal.fee
@@ -242,12 +246,14 @@ class TradingEngine:
                         sym, profit, self._consecutive_losses[sym],
                     )
 
-            # Limpar deals antigos para não acumular memória
-            if len(self._tracked_deals) > 500:
-                self._tracked_deals = set(list(self._tracked_deals)[-200:])
+            cutoff = (since - datetime(1970, 1, 1)).total_seconds()
+            self._tracked_deals = {ticket: closed_at for ticket, closed_at in self._tracked_deals.items()
+                                   if closed_at >= cutoff}
+            return True
 
-        except Exception:
-            pass  # Não interromper loop por falha no tracking
+        except Exception as exc:
+            logger.debug("Histórico de fechamentos indisponível: %s", exc)
+            return False
 
     # ── Processar um símbolo ─────────────────────────────────────────────────
 
@@ -442,8 +448,10 @@ class TradingEngine:
             import MetaTrader5 as mt5
             broker_sym = self._settings.resolve_broker_symbol(symbol)
             existing = mt5.positions_get(symbol=broker_sym)
-            if existing and len(existing) > 0:
+            if existing is None or existing:
                 return  # Já tem posição aberta, pula silenciosamente
+            if not self._track_closed_trades():
+                return
 
             decision = self.auto_synth_engine.generate_decision(
                 symbol=symbol,
@@ -1217,7 +1225,6 @@ class TradingEngine:
                             target_usd, int(age_seconds)
                         )
                         self.executor.close_position(pos.ticket)
-                        self.auto_synth_engine.record_trade_result(pos.symbol, "win")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
@@ -1229,7 +1236,6 @@ class TradingEngine:
                             max_loss_usd, int(age_seconds)
                         )
                         self.executor.close_position(pos.ticket)
-                        self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
@@ -1242,7 +1248,6 @@ class TradingEngine:
                             max_seconds, profit_usd, result.upper()
                         )
                         self.executor.close_position(pos.ticket)
-                        self.auto_synth_engine.record_trade_result(pos.symbol, result)
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
@@ -1256,7 +1261,6 @@ class TradingEngine:
                                 lock_value, int(age_seconds)
                             )
                             self.executor.close_position(pos.ticket)
-                            self.auto_synth_engine.record_trade_result(pos.symbol, "win" if profit_usd > 0 else "loss")
                             self._cleanup_peak(peak_key, pos.symbol)
                             continue
 
@@ -1281,7 +1285,6 @@ class TradingEngine:
                             vol_max_loss, int(age_seconds)
                         )
                         self.executor.close_position(pos.ticket)
-                        self.auto_synth_engine.record_trade_result(pos.symbol, "loss")
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
 
