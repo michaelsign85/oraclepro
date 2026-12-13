@@ -9,6 +9,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 - [Auditoria da concentração de vendas no Automatic Gold](backtests/2026-12-12-auditoria-vendas-ouro.md)
 - [Checkpoint estável do painel, motor e modelos](../deployed/README.md)
 - [Treino e logs do Boom 1000 Index](backtests/2026-12-12-treino-boom-1000.md)
+- [Resultado da sessão de Sintéticos](backtests/2026-12-12-sessao-sinteticos.md)
 
 ## Hospedagem
 
