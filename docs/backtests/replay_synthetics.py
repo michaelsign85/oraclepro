@@ -353,7 +353,7 @@ def main():
     boom_filter.add_argument('--boom-trend-3-of-4', action='store_true')
     boom_filter.add_argument('--boom-trend-adx-min', type=float, choices=(10.0,))
     boom_filter.add_argument('--boom-allow-opposing-htf', choices=('M15', 'H1'))
-    boom_filter.add_argument('--boom-relax-entry-rsi', action='store_true')
+    parser.add_argument('--boom-relax-entry-rsi', action='store_true')
     parser.add_argument('--stress', action='store_true')
     args = parser.parse_args()
     boom_variant = (args.boom_adjust or args.boom_trend_3_of_4 or args.boom_trend_adx_min is not None
