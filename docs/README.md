@@ -11,6 +11,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 - [Treino e logs do Boom 1000 Index](backtests/2026-12-12-treino-boom-1000.md)
 - [Resultado da sessão de Sintéticos](backtests/2026-12-12-sessao-sinteticos.md)
 - [Backtest do intervalo após perdas e dos ajustes de Sintéticos](backtests/2026-12-12-backtest-sinteticos.md)
+- [Backtest separado de TrendShift e ADX no Boom 1000](backtests/2026-12-13-boom-trendshift-adx.md)
 
 ## Hospedagem
 

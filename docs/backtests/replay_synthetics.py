@@ -2,7 +2,8 @@
 
 import argparse
 from collections import Counter
-from datetime import datetime, timezone
+from dataclasses import replace
+from datetime import date, datetime, timezone
 import gzip
 import hashlib
 import json
@@ -27,7 +28,7 @@ def epoch(date):
     return int(datetime.fromisoformat(date).replace(tzinfo=timezone.utc).timestamp())
 
 
-def simulate(data, settings, symbol, *, cooldown, stress):
+def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_trend_3_of_4=False):
     # Import the real decision and risk code only after installing an offline MT5 stub.
     mt5 = SimpleNamespace(ORDER_TYPE_BUY=0, ORDER_TYPE_SELL=1, **{
         f'TIMEFRAME_{label}': value for label, value in PERIOD_MINUTES.items()})
@@ -40,7 +41,7 @@ def simulate(data, settings, symbol, *, cooldown, stress):
 
     frames = {PERIOD_MINUTES[tf]: pd.DataFrame(v['rows'], columns=v['columns']).set_index('time')
               for tf, v in data['bars'].items()}
-    start, finish = map(epoch, PERIOD)
+    start, finish = map(epoch, period)
     minutes = frames[1].loc[start:finish - 60]
     if len(minutes) != (finish - start) // 60 or not (np.diff(minutes.index) == 60).all():
         raise ValueError(f'Incomplete M1 replay for {symbol}')
@@ -150,6 +151,43 @@ def simulate(data, settings, symbol, *, cooldown, stress):
     collector = SimpleNamespace(fetch_ohlcv=bars)
     risk = RiskManager(settings, executor)
     engine = synthetic.AutomaticSyntheticsEngine(settings, collector, risk)
+    if symbol == SYMBOLS[2]:
+        boom = engine.boom_crash
+        build_context = boom._build_context
+        context_key, context = None, None
+
+        def context_for_closed_bar(symbol, df):
+            nonlocal context_key, context
+            # The Boom indicators use the same immutable M5 window for up to five M1 evaluations.
+            key = df.index[0], df.index[-1]
+            if key != context_key:
+                context_key, context = key, build_context(symbol, df)
+            return context
+
+        boom._build_context = context_for_closed_bar
+
+    if boom_trend_3_of_4:
+        trend = engine.boom_crash._trend_shift
+        confirm = trend.confirm
+
+        def confirm_partial_trend(ctx, m15, h1):
+            if not (ctx.price < ctx.ema20 and ctx.rsi < 50):
+                return confirm(ctx, m15, h1)
+            slope_down, averages_bearish = ctx.ema20_slope < 0, ctx.ema20 < ctx.ema50
+            if slope_down == averages_bearish:
+                return confirm(ctx, m15, h1)
+            # Supply the optional check only inside TrendShift. Downstream rules receive the original context.
+            if slope_down:
+                candidate = replace(ctx, ema50=np.nextafter(ctx.ema20, np.inf))
+                waived = 'EMA20<EMA50'
+            else:
+                candidate = replace(ctx, ema20_slope=-1.0)
+                waived = 'slope EMA20 negativo'
+            allowed, reason, confidence = confirm(candidate, m15, h1)
+            return allowed, reason.replace(waived, f'{waived} dispensado no replay'), confidence
+
+        trend.confirm = confirm_partial_trend
+
     worker = TradingEngine.__new__(TradingEngine)
     worker._settings, worker.executor = settings, executor
     worker.collector, worker.risk = collector, risk
@@ -264,13 +302,22 @@ def main():
     parser.add_argument('--engine', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--symbol', choices=SYMBOLS, required=True)
+    parser.add_argument('--start', type=date.fromisoformat, default=date.fromisoformat(PERIOD[0]))
+    parser.add_argument('--end', type=date.fromisoformat, default=date.fromisoformat(PERIOD[1]))
     parser.add_argument('--cooldown', action='store_true')
     parser.add_argument('--vol-confirm', action='store_true')
     parser.add_argument('--boom-adjust', action='store_true')
+    boom_filter = parser.add_mutually_exclusive_group()
+    boom_filter.add_argument('--boom-trend-3-of-4', action='store_true')
+    boom_filter.add_argument('--boom-trend-adx-min', type=float, choices=(10.0,))
     parser.add_argument('--stress', action='store_true')
     args = parser.parse_args()
-    if (args.vol_confirm and args.symbol != SYMBOLS[0]) or (args.boom_adjust and args.symbol != SYMBOLS[2]):
-        parser.error('The confirmation and continuation switches are specific to their symbols')
+    boom_variant = args.boom_adjust or args.boom_trend_3_of_4 or args.boom_trend_adx_min is not None
+    if (args.vol_confirm and args.symbol != SYMBOLS[0]) or (boom_variant and args.symbol != SYMBOLS[2]):
+        parser.error('The strategy switches are specific to their symbols')
+    if args.start >= args.end:
+        parser.error('--end must be later than --start')
+    period = args.start.isoformat(), args.end.isoformat()
     sys.path.insert(0, str(args.engine.resolve()))
     from config.config import load_settings
     import tempfile
@@ -280,17 +327,23 @@ def main():
     synthetic_cfg = bundle['settings']['automatic_synthetics']
     synthetic_cfg['active_symbols'] = [args.symbol]
     synthetic_cfg.setdefault('volatility_strategy', {})['vol75_confirm_reversal_macd_sign'] = args.vol_confirm
-    synthetic_cfg.setdefault('boom_crash_strategy', {})['boom1000_allow_stoch_continuation'] = args.boom_adjust
+    boom_cfg = synthetic_cfg.setdefault('boom_crash_strategy', {})
+    boom_cfg['boom1000_allow_stoch_continuation'] = args.boom_adjust
+    if args.boom_trend_adx_min is not None:
+        boom_cfg['trend_shift_adx_min'] = args.boom_trend_adx_min
     with tempfile.TemporaryDirectory() as tmp:
         cfg = Path(tmp, 'settings.json')
         cfg.write_text(json.dumps(bundle['settings']), encoding='utf-8')
         settings = load_settings(cfg)
         logging.basicConfig(level=logging.ERROR)
-        scenario = dict(cooldown=args.cooldown, vol_confirm=args.vol_confirm, boom_adjust=args.boom_adjust, stress=args.stress)
-        print(args.symbol, PERIOD, scenario, flush=True)
+        scenario = dict(cooldown=args.cooldown, vol_confirm=args.vol_confirm, boom_adjust=args.boom_adjust,
+                        boom_trend_3_of_4=args.boom_trend_3_of_4, boom_trend_adx_min=args.boom_trend_adx_min,
+                        stress=args.stress)
+        print(args.symbol, period, scenario, flush=True)
         metrics, operations = simulate(bundle['markets'][args.symbol], settings, args.symbol,
-                                       cooldown=args.cooldown, stress=args.stress)
-    result = dict(symbol=args.symbol, start=PERIOD[0], end_exclusive=PERIOD[1], **scenario, metrics=metrics,
+                                       cooldown=args.cooldown, stress=args.stress, period=period,
+                                       boom_trend_3_of_4=args.boom_trend_3_of_4)
+    result = dict(symbol=args.symbol, start=period[0], end_exclusive=period[1], **scenario, metrics=metrics,
                   input_sha256=hashlib.sha256(args.bundle.read_bytes()).hexdigest(), operations=operations)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=2, allow_nan=False) + '\n', encoding='utf-8')
