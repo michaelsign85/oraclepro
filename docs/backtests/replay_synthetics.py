@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 from dataclasses import replace
 from datetime import date, datetime, timezone
+from functools import lru_cache
 import gzip
 import hashlib
 import json
@@ -28,7 +29,8 @@ def epoch(date):
     return int(datetime.fromisoformat(date).replace(tzinfo=timezone.utc).timestamp())
 
 
-def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_trend_3_of_4=False):
+def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_trend_3_of_4=False,
+             allow_m1_gaps=False):
     # Import the real decision and risk code only after installing an offline MT5 stub.
     mt5 = SimpleNamespace(ORDER_TYPE_BUY=0, ORDER_TYPE_SELL=1, **{
         f'TIMEFRAME_{label}': value for label, value in PERIOD_MINUTES.items()})
@@ -43,10 +45,16 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
               for tf, v in data['bars'].items()}
     start, finish = map(epoch, period)
     minutes = frames[1].loc[start:finish - 60]
-    if len(minutes) != (finish - start) // 60 or not (np.diff(minutes.index) == 60).all():
+    steps = np.diff(minutes.index)
+    missing_m1 = (finish - start) // 60 - len(minutes)
+    if minutes.empty or (steps <= 0).any() or (minutes.index % 60 != 0).any():
+        raise ValueError(f'Invalid M1 timestamps for {symbol}')
+    if missing_m1 and not allow_m1_gaps:
         raise ValueError(f'Incomplete M1 replay for {symbol}')
     ends = {tf: frame.index.to_numpy() + tf * 60 for tf, frame in frames.items()}
     records = {tf: frame.to_records() for tf, frame in frames.items()}
+    indicator_frames = {tf: frame.rename(columns={'real_volume': 'volume'}, copy=False)
+                        for tf, frame in frames.items()}
     spec = SimpleNamespace(**data['specs'])
     quote = None
     now = start
@@ -85,10 +93,14 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
             price = quote.bid if position.type == mt5.ORDER_TYPE_BUY else quote.ask
             position.profit = mt5.order_calc_profit(position.type, symbol, position.volume, position.price_open, price)
 
+    @lru_cache(maxsize=24)
+    def closed_window(tf, end, count):
+        return indicator_frames[tf].iloc[max(end - count, 0):end]
+
     def bars(_symbol=None, timeframe='M5', bars=1000, **_):
         tf = PERIOD_MINUTES[timeframe]
         end = int(np.searchsorted(ends[tf], now, side='right'))
-        return frames[tf].iloc[max(end - bars, 0):end].rename(columns={'real_volume': 'volume'}, copy=False)
+        return closed_window(tf, end, bars)
 
     def rates(_symbol, tf, offset, count):
         end = max(0, int(np.searchsorted(ends[tf], now, side='right')) - offset)
@@ -153,18 +165,20 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
     engine = synthetic.AutomaticSyntheticsEngine(settings, collector, risk)
     if symbol == SYMBOLS[2]:
         boom = engine.boom_crash
-        build_context = boom._build_context
-        context_key, context = None, None
+        evaluate = boom.evaluate
+        last_windows, last_evaluation = None, None
 
-        def context_for_closed_bar(symbol, df):
-            nonlocal context_key, context
-            # The Boom indicators use the same immutable M5 window for up to five M1 evaluations.
-            key = df.index[0], df.index[-1]
-            if key != context_key:
-                context_key, context = key, build_context(symbol, df)
-            return context
+        def evaluate_closed_bars(symbol, df, *, df_m15, df_h1, ai_confidence, ai_direction):
+            nonlocal last_windows, last_evaluation
+            windows = (df, df_m15, df_h1)
+            # Replay supplies fixed AI inputs. Broker spread and risk still run every minute.
+            if last_windows is None or any(a is not b for a, b in zip(windows, last_windows)):
+                last_evaluation = evaluate(symbol, df, df_m15=df_m15, df_h1=df_h1,
+                                           ai_confidence=ai_confidence, ai_direction=ai_direction)
+                last_windows = windows
+            return last_evaluation
 
-        boom._build_context = context_for_closed_bar
+        boom.evaluate = evaluate_closed_bars
 
     if boom_trend_3_of_4:
         trend = engine.boom_crash._trend_shift
@@ -236,6 +250,11 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
     time.time = lambda: now
     try:
         for candle in minutes.itertuples():
+            follows_gap = candle.Index != now
+            if follows_gap:
+                if position:
+                    raise ValueError(f'Open position spans an M1 gap at Unix time {now}')
+                reasons['entry_skipped_after_M1_gap'] += 1
             now = candle.Index
             local_day = (now - 14_400) // 86400
             if day != local_day:
@@ -248,7 +267,8 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
                     position.swap += rate / 100 / 360 * candle.open * position.volume * spec.trade_contract_size
                 elif spec.swap_mode == 1:
                     position.swap += rate * point * position.volume * spec.trade_contract_size
-            if position is None and now < finish - 60 and balance > day_start_balance * (1 - settings.risk.max_daily_loss_pct / 100):
+            eligible = position is None and not follows_gap and now < finish - 60
+            if eligible and balance > day_start_balance * (1 - settings.risk.max_daily_loss_pct / 100):
                 decision = engine.generate_decision(symbol, ai_confidence=0.5)
                 if decision.allowed:
                     enter(decision)
@@ -277,6 +297,8 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
             top, dd = max(top, equity), max(dd, top - equity)
             last_gap = gap
         if position:
+            if now != finish:
+                raise ValueError(f'Open position spans the final M1 gap at Unix time {now}')
             phase = 'END_OF_SAMPLE'
             market_close(position.ticket)
             dd = max(dd, top - balance)
@@ -292,6 +314,7 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
                 commission=round(sum(p['commission'] for p in completed), 2),
                 swap=round(sum(p['swap'] for p in completed), 2), median_spread=median * point,
                 initial_risk_avg=round(sum(p['risk'] for p in completed) / len(completed), 2) if completed else None,
+                bars_m1=len(minutes), missing_m1=missing_m1,
                 exits=dict(Counter(p['reason'] for p in completed)),
                 blocked=reasons.most_common(16)), completed
 
@@ -304,6 +327,7 @@ def main():
     parser.add_argument('--symbol', choices=SYMBOLS, required=True)
     parser.add_argument('--start', type=date.fromisoformat, default=date.fromisoformat(PERIOD[0]))
     parser.add_argument('--end', type=date.fromisoformat, default=date.fromisoformat(PERIOD[1]))
+    parser.add_argument('--allow-m1-gaps', action='store_true')
     parser.add_argument('--cooldown', action='store_true')
     parser.add_argument('--vol-confirm', action='store_true')
     parser.add_argument('--boom-adjust', action='store_true')
@@ -342,7 +366,7 @@ def main():
         print(args.symbol, period, scenario, flush=True)
         metrics, operations = simulate(bundle['markets'][args.symbol], settings, args.symbol,
                                        cooldown=args.cooldown, stress=args.stress, period=period,
-                                       boom_trend_3_of_4=args.boom_trend_3_of_4)
+                                       boom_trend_3_of_4=args.boom_trend_3_of_4, allow_m1_gaps=args.allow_m1_gaps)
     result = dict(symbol=args.symbol, start=period[0], end_exclusive=period[1], **scenario, metrics=metrics,
                   input_sha256=hashlib.sha256(args.bundle.read_bytes()).hexdigest(), operations=operations)
     args.out.parent.mkdir(parents=True, exist_ok=True)
