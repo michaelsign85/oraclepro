@@ -1,4 +1,6 @@
-# Oracle Pro — Guia de Deploy em Produção
+# Oracle Pro — Guia histórico do frontend Next.js
+
+Este guia descreve a arquitetura anterior com Vercel e uma VPS Windows. Para o painel em uso e a operação do MT5, consulte o [guia da Hostinger](../docs/operacao-hostinger.md).
 
 ## Arquitetura
 

@@ -55,3 +55,5 @@ Com o noVNC habilitado na VPS, abra `http://127.0.0.1:16081/vnc.html` no navegad
 ## Deploy e retorno
 
 O GitHub preserva código, configuração revisada e documentação. A VPS recebe a atualização por um passo separado. O serviço do painel usa uma imagem Docker local e o motor usa os arquivos montados em `/pilot`. Antes de atualizar, registre os identificadores das imagens e hashes dos arquivos, faça backup dos arquivos a substituir e preserve `/state`. Depois valide conexão, configuração efetiva, estado do motor e logs antes de retomar ordens. A [tag estável e o manifesto](../deployed/README.md) documentam a referência de retorno.
+
+A integração da Vercel com o GitHub ainda gera previews do projeto. A interface em operação e os serviços de trading são os da Hostinger. O [guia antigo do frontend Next.js](../web/DEPLOY.md) descreve a arquitetura anterior.
