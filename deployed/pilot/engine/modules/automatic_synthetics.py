@@ -802,7 +802,10 @@ class _PullbackEntryEngine:
             or float(last["high"]) >= ctx.ema20 >= float(last["low"])
         )
         if ctx.stype == "boom":
-            if not (self.strat.boom_rsi_entry_min <= ctx.rsi <= self.strat.boom_rsi_entry_max):
+            rsi_min = self.strat.boom_rsi_entry_min
+            if symbol == "Boom 1000 Index" and self.strat.boom1000_relax_entry_rsi:
+                rsi_min = self.strat.boom_rsi_block_low
+            if not (rsi_min <= ctx.rsi <= self.strat.boom_rsi_entry_max):
                 return (False, f"RSI fora zona Boom SELL: {ctx.rsi:.1f}", 0.0)
             if not pulled_back:
                 compact_drift = (
@@ -1000,7 +1003,10 @@ class BoomCrashEngine:
         self.last_spike_risk = ctx.spike_risk
         m15_trend = _classify_trend_context(df_m15, self.strat)
         h1_trend = _classify_trend_context(df_h1, self.strat)
-        trend_ok, trend_reason, trend_conf = self._trend_shift.confirm(ctx, m15_trend, h1_trend)
+        h1_for_confirmation = h1_trend
+        if symbol == "Boom 1000 Index" and self.strat.boom1000_allow_opposing_h1 and h1_trend == "UP":
+            h1_for_confirmation = "NEUTRAL"
+        trend_ok, trend_reason, trend_conf = self._trend_shift.confirm(ctx, m15_trend, h1_for_confirmation)
         if not trend_ok:
             return ("NO_TRADE", None, trend_reason, trend_conf)
         pullback_ok, pullback_reason, pullback_conf = self._pullback.confirm(ctx, df, symbol)

@@ -203,16 +203,14 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
 
         trend.confirm = confirm_partial_trend
 
-    if boom_allow_opposing_htf:
+    if boom_allow_opposing_htf == 'M15':
         trend = engine.boom_crash._trend_shift
         confirm = trend.confirm
 
         def confirm_without_opposing_veto(ctx, m15, h1):
             # Neutralize only the selected opposition. Bearish confidence bonuses remain intact.
-            if boom_allow_opposing_htf == 'M15' and m15 == 'UP':
+            if m15 == 'UP':
                 m15 = 'NEUTRAL'
-            if boom_allow_opposing_htf == 'H1' and h1 == 'UP':
-                h1 = 'NEUTRAL'
             return confirm(ctx, m15, h1)
 
         trend.confirm = confirm_without_opposing_veto
@@ -364,7 +362,7 @@ def main():
         parser.error('--end must be later than --start')
     period = args.start.isoformat(), args.end.isoformat()
     sys.path.insert(0, str(args.engine.resolve()))
-    from config.config import BoomCrashStrategyConfig, load_settings
+    from config.config import load_settings
     import tempfile
 
     with gzip.open(args.bundle, 'rt', encoding='utf-8') as source:
@@ -374,10 +372,10 @@ def main():
     synthetic_cfg.setdefault('volatility_strategy', {})['vol75_confirm_reversal_macd_sign'] = args.vol_confirm
     boom_cfg = synthetic_cfg.setdefault('boom_crash_strategy', {})
     boom_cfg['boom1000_allow_stoch_continuation'] = args.boom_adjust
+    boom_cfg['boom1000_relax_entry_rsi'] = args.boom_relax_entry_rsi
+    boom_cfg['boom1000_allow_opposing_h1'] = args.boom_allow_opposing_htf == 'H1'
     if args.boom_trend_adx_min is not None:
         boom_cfg['trend_shift_adx_min'] = args.boom_trend_adx_min
-    if args.boom_relax_entry_rsi:
-        boom_cfg['boom_rsi_entry_min'] = boom_cfg.get('boom_rsi_block_low', BoomCrashStrategyConfig().boom_rsi_block_low)
     with tempfile.TemporaryDirectory() as tmp:
         cfg = Path(tmp, 'settings.json')
         cfg.write_text(json.dumps(bundle['settings']), encoding='utf-8')

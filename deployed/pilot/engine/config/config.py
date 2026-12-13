@@ -279,6 +279,8 @@ class BoomCrashStrategyConfig:
     # RSI por tipo
     boom_rsi_entry_min: float = 38.0
     boom1000_allow_stoch_continuation: bool = False
+    boom1000_relax_entry_rsi: bool = False
+    boom1000_allow_opposing_h1: bool = False
     boom_rsi_entry_max: float = 58.0
     boom_rsi_block_low: float = 25.0
     boom_rsi_block_high: float = 65.0
