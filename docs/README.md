@@ -18,6 +18,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 - [Validação de RSI 25 com ajuste do H1 no Boom 1000](backtests/2026-12-13-boom-rsi25-h1-validacao.md)
 - [Comparação de 60 dias de RSI e H1 no Boom 1000](backtests/2026-12-13-boom-rsi25-h1-60-dias.md)
 - [Auditoria das perdas nos últimos 20 dias do Boom 1000](backtests/2026-12-13-boom-perdas-ultimos-20-dias.md)
+- [H1 baixista para RSI de 25 a 38 no Boom 1000](backtests/2026-12-13-boom-rsi25-h1-condicional.md)
 
 ## Hospedagem
 

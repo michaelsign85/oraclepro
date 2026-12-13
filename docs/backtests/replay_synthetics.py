@@ -30,7 +30,7 @@ def epoch(date):
 
 
 def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_trend_3_of_4=False,
-             allow_m1_gaps=False, boom_allow_opposing_htf=None):
+             allow_m1_gaps=False, boom_allow_opposing_htf=None, boom_require_bearish_h1_low_rsi=False):
     # Import the real decision and risk code only after installing an offline MT5 stub.
     mt5 = SimpleNamespace(ORDER_TYPE_BUY=0, ORDER_TYPE_SELL=1, **{
         f'TIMEFRAME_{label}': value for label, value in PERIOD_MINUTES.items()})
@@ -176,6 +176,11 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
             if last_windows is None or any(a is not b for a, b in zip(windows, last_windows)):
                 last_evaluation = evaluate(symbol, df, df_m15=df_m15, df_h1=df_h1,
                                            ai_confidence=ai_confidence, ai_direction=ai_direction)
+                if boom_require_bearish_h1_low_rsi and last_evaluation[1] == 'SELL':
+                    rsi = boom.last_context.rsi
+                    if (boom.strat.boom_rsi_block_low <= rsi < boom.strat.boom_rsi_entry_min
+                            and synthetic._classify_trend_context(df_h1, boom.strat) != 'DOWN'):
+                        last_evaluation = ('NO_TRADE', None, 'RSI baixo sem H1 de baixa', last_evaluation[3])
                 last_windows = windows
             return last_evaluation
 
@@ -352,12 +357,15 @@ def main():
     boom_filter.add_argument('--boom-trend-adx-min', type=float, choices=(10.0,))
     boom_filter.add_argument('--boom-allow-opposing-htf', choices=('M15', 'H1'))
     parser.add_argument('--boom-relax-entry-rsi', action='store_true')
+    parser.add_argument('--boom-require-bearish-h1-low-rsi', action='store_true')
     parser.add_argument('--stress', action='store_true')
     args = parser.parse_args()
     boom_variant = (args.boom_adjust or args.boom_trend_3_of_4 or args.boom_trend_adx_min is not None
                     or args.boom_allow_opposing_htf or args.boom_relax_entry_rsi)
     if (args.vol_confirm and args.symbol != SYMBOLS[0]) or (boom_variant and args.symbol != SYMBOLS[2]):
         parser.error('The strategy switches are specific to their symbols')
+    if args.boom_require_bearish_h1_low_rsi and (args.symbol != SYMBOLS[2] or not args.boom_relax_entry_rsi):
+        parser.error('--boom-require-bearish-h1-low-rsi requires the Boom 1000 RSI variant')
     if args.start >= args.end:
         parser.error('--end must be later than --start')
     period = args.start.isoformat(), args.end.isoformat()
@@ -384,12 +392,14 @@ def main():
         scenario = dict(cooldown=args.cooldown, vol_confirm=args.vol_confirm, boom_adjust=args.boom_adjust,
                         boom_trend_3_of_4=args.boom_trend_3_of_4, boom_trend_adx_min=args.boom_trend_adx_min,
                         boom_allow_opposing_htf=args.boom_allow_opposing_htf, boom_relax_entry_rsi=args.boom_relax_entry_rsi,
+                        boom_require_bearish_h1_low_rsi=args.boom_require_bearish_h1_low_rsi,
                         stress=args.stress)
         print(args.symbol, period, scenario, flush=True)
         metrics, operations = simulate(bundle['markets'][args.symbol], settings, args.symbol,
                                        cooldown=args.cooldown, stress=args.stress, period=period,
                                        boom_trend_3_of_4=args.boom_trend_3_of_4, allow_m1_gaps=args.allow_m1_gaps,
-                                       boom_allow_opposing_htf=args.boom_allow_opposing_htf)
+                                       boom_allow_opposing_htf=args.boom_allow_opposing_htf,
+                                       boom_require_bearish_h1_low_rsi=args.boom_require_bearish_h1_low_rsi)
     result = dict(symbol=args.symbol, start=period[0], end_exclusive=period[1], **scenario, metrics=metrics,
                   input_sha256=hashlib.sha256(args.bundle.read_bytes()).hexdigest(), operations=operations)
     args.out.parent.mkdir(parents=True, exist_ok=True)
