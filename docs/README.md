@@ -17,6 +17,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 - [Correção do bloqueio da EMA50 e novo teste do RSI no Boom 1000](backtests/2026-12-13-boom-ema50-rsi.md)
 - [Validação de RSI 25 com ajuste do H1 no Boom 1000](backtests/2026-12-13-boom-rsi25-h1-validacao.md)
 - [Comparação de 60 dias de RSI e H1 no Boom 1000](backtests/2026-12-13-boom-rsi25-h1-60-dias.md)
+- [Auditoria das perdas nos últimos 20 dias do Boom 1000](backtests/2026-12-13-boom-perdas-ultimos-20-dias.md)
 
 ## Hospedagem
 
