@@ -53,7 +53,7 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
         raise ValueError(f'Incomplete M1 replay for {symbol}')
     ends = {tf: frame.index.to_numpy() + tf * 60 for tf, frame in frames.items()}
     records = {tf: frame.to_records() for tf, frame in frames.items()}
-    indicator_frames = {tf: frame.rename(columns={'real_volume': 'volume'}, copy=False)
+    indicator_frames = {tf: frame.set_axis(pd.to_datetime(frame.index, unit='s')).rename(columns={'real_volume': 'volume'})
                         for tf, frame in frames.items()}
     spec = SimpleNamespace(**data['specs'])
     quote = None
