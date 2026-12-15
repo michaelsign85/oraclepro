@@ -10,7 +10,7 @@ import gen5 as sim
 from gen55 import load
 
 
-def check(book, tape, plan, metrics):
+def check(book, tape, plan, metrics, *, trace=None):
     equity = [sim.CAPITAL]
     realized = sim.CAPITAL
     active = []
@@ -74,6 +74,9 @@ def check(book, tape, plan, metrics):
                 realized += trade['net']
                 active.remove([trade,swap])
         equity.append(realized + floating(close))
+        if trace is not None:
+            # One observed open, then the close before and after timed exits.
+            trace.append((t, *equity[-3:]))
     assert not active
     costs = sum(leg['commission']+leg['slippage']+leg['spread']-leg['swap']
                 for tr in book for leg in tr['legs'])
