@@ -20,6 +20,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 ## QuantLab
 
+- [Gen 5.1 - BTCUSD, BUY e SELL, prazos, XGBoost e Gradient Boosting](backtests/quantlab-gen51-deriv.md)
 - [Gen 5 - BTCUSD Deriv, compras, vendas e custos](backtests/quantlab-gen5-deriv.md)
 - [Gen 4: valor esperado, fluxo agressor, funding e auditoria do Astra](backtests/quantlab-gen4-ev.md)
 - [Gen 3: meta-labeling e registro de observações futuras](backtests/quantlab-gen3-meta.md)
