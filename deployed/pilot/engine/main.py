@@ -143,6 +143,8 @@ class TradingEngine:
                      ", ".join(active_symbols),
                      self._settings.trading.timeframe)
         active_profile = self._settings.get_active_profile() if hasattr(self._settings, "get_active_profile") else None
+        logger.info("Horários de entrada (Manaus) | Forex e ouro %s–%s conforme mercado | BTCUSD 24h | Sintéticos habilitados apenas no fim de semana",
+                    self._settings.trading.allowed_hours['start'], self._settings.trading.allowed_hours['end'])
         if active_profile:
             logger.info("  Perfil: %s", active_profile.name)
         if self._settings.automatic_synthetics.enabled:
@@ -436,7 +438,7 @@ class TradingEngine:
                             return
                         if policy:
                             policy.record('rejected',retcode=result.retcode)
-                        logger.warning("[%s] Ordem rejeitada | MT5=%s | Sem iniciar intervalo", symbol, result.retcode)
+                        logger.warning("[%s] Sinal bloqueado | Ordem rejeitada | código=%s | %s | Sem iniciar intervalo", symbol, result.retcode, result.comment)
                         return
                     logger.info("[%s] Ordem executada | %s #%s | Preço=%s | Lote=%s", symbol,
                                 decision.direction, result.ticket, result.price, result.volume)
@@ -495,7 +497,7 @@ class TradingEngine:
                     if (signal.direction == "BUY" and _macd_h < 0) or \
                        (signal.direction == "SELL" and _macd_h > 0):
                         logger.info(
-                            "[%s] %s REJEITADO — MACD histogram (%.5f) contrário à direção.",
+                            "[%s] Sinal bloqueado | %s — MACD histogram (%.5f) contrário à direção.",
                             symbol, signal.direction, _macd_h,
                         )
                         return
@@ -506,7 +508,7 @@ class TradingEngine:
                     # Modo agressivo M1: permite inversão com conf >= 0.18 (alinhado com min_confidence)
                     if signal.confidence < 0.18:
                         logger.info(
-                            "[%s] %s ignorado — última operação foi %s (evitar flip-flop).",
+                            "[%s] Sinal bloqueado | %s — última operação foi %s (evitar flip-flop).",
                             symbol, signal.direction, last_dir,
                         )
                         return
@@ -514,17 +516,14 @@ class TradingEngine:
                 filter_result = self._signal_quality_filter(
                     signal.direction, df_enriched, symbol
                 )
-                if filter_result == "ALLOW":
-                    self._execute_signal(signal, df_enriched, symbol)
-                elif filter_result == "REVERSAL":
-                    self._execute_signal(signal, df_enriched, symbol)
-                    logger.info(
-                        "[%s] %s executado como SCALP contra-tendência (RSI extremo).",
-                        symbol, signal.direction,
-                    )
+                if filter_result in ("ALLOW", "REVERSAL"):
+                    filled = self._execute_signal(signal, df_enriched, symbol)
+                    if filled and filter_result == "REVERSAL":
+                        logger.info("[%s] Sinal: %s | SCALP contra-tendência executado e confirmado pelo MT5.",
+                                    symbol, signal.direction)
                 else:
                     logger.info(
-                        "[%s] Sinal %s REJEITADO — contra tendência HTF sem reversão RSI.",
+                        "[%s] Sinal bloqueado | %s contra tendência superior sem reversão RSI.",
                         symbol, signal.direction,
                     )
 
@@ -819,7 +818,7 @@ class TradingEngine:
 
     # ── Execução de Sinal ────────────────────────────────────────────────────
 
-    def _execute_signal(self, signal: Signal, df, symbol: str = None) -> None:
+    def _execute_signal(self, signal: Signal, df, symbol: str = None) -> bool:
         """Calcula risk levels e envia a ordem."""
         import MetaTrader5 as mt5
 
@@ -828,7 +827,8 @@ class TradingEngine:
         info = mt5.symbol_info(broker_sym)
         tick = mt5.symbol_info_tick(broker_sym)
         if tick is None or info is None:
-            return
+            logger.warning("[%s] Sinal bloqueado | Sem cotação ou especificação do MT5.", symbol)
+            return False
 
         price = tick.ask if signal.direction == "BUY" else tick.bid
         atr = df["atr"].iloc[-1] if "atr" in df.columns else 0
@@ -864,31 +864,31 @@ class TradingEngine:
             )
 
         logger.info(
-            "Níveis de risco [%s]: SL=%.5f | TP=%.5f | Size=%.2f | RR=%.2f",
-            levels.method, levels.stop_loss, levels.take_profit,
+            "[%s] Níveis de risco [%s]: SL=%.5f | TP=%.5f | Size=%.2f | RR=%.2f",
+            symbol, levels.method, levels.stop_loss, levels.take_profit,
             levels.position_size, levels.risk_reward_ratio,
         )
 
         # Só executa se Risk/Reward for favorável
         min_rr = self._settings.ai.signal_thresholds.min_rr
         if levels.risk_reward_ratio < min_rr:
-            logger.info("R/R insuficiente (%.2f < %.2f). Operação descartada.", levels.risk_reward_ratio, min_rr)
-            return
+            logger.info("[%s] Sinal bloqueado | R/R insuficiente (%.2f < %.2f). Operação descartada.", symbol, levels.risk_reward_ratio, min_rr)
+            return False
 
         # ── Rejeitar se position_size = 0 (volume_min excede risco) ────
         if levels.position_size <= 0:
-            logger.info("[%s] REJEITADO — volume mínimo do broker excede orçamento de risco.", symbol)
-            return
+            logger.info("[%s] Sinal bloqueado — volume mínimo do broker excede orçamento de risco.", symbol)
+            return False
 
         # ── Filtro de spread: SL deve ser ≥ 1.5× spread ─────────────────
         spread_price = info.spread * info.point if info else 0
         sl_dist = abs(price - levels.stop_loss)
         if spread_price > 0 and sl_dist < spread_price * 1.5:
             logger.info(
-                "[%s] REJEITADO — SL (%.5f) < 1.5× spread (%.5f). Spread muito alto.",
+                "[%s] Sinal bloqueado — SL (%.5f) < 1.5× spread (%.5f). Spread muito alto.",
                 symbol, sl_dist, spread_price * 1.5,
             )
-            return
+            return False
 
         result = self.executor.open_position(
             direction=signal.direction,
@@ -924,7 +924,11 @@ class TradingEngine:
             self._last_trade_time[symbol] = time.time()
             self._last_direction[symbol] = signal.direction
 
+        else:
+            logger.warning("[%s] Sinal bloqueado | %s sem execução confirmada | código=%s | %s",
+                           symbol, signal.direction, result.retcode, result.comment)
         self.orchestrator.on_order(result)
+        return bool(result.success)
 
     # ── Encerramento Antecipado (Early Exit + Smart Profit Guard) ────────────
 

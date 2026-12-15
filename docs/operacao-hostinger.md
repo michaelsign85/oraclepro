@@ -2,6 +2,14 @@
 
 O Oracle Pro usa a VPS Linux da Hostinger que já estava disponível. O MT5 para Windows roda em Wine no contêiner `oracle-mt5-wine-pilot`, junto com o motor Python e a ponte do MT5. O painel Flask roda no serviço `oraclepro` do Docker Swarm e é publicado por HTTPS com EasyPanel e Traefik. O Supabase fornece o login e armazena as preferências do usuário. Desligar o computador local ou fechar a página preserva a execução na VPS enquanto o MT5 e o motor estiverem ativos.
 
+## Horários e confirmação de execução na demo
+
+Em 15/12/2026 a janela de novas entradas de Forex e ouro mudou de 09h05–03h55 para 00h00–23h59 em Manaus. A abertura depende do mercado, das cotações e dos controles de risco. O BTCUSD ignora essa janela e pode ser analisado todos os dias. Boom, Crash e Volatility só aceitam novas entradas no sábado e domingo de Manaus, quando selecionados. O perfil clássico ativo não liga os sintéticos automaticamente.
+
+Em Logs, filtre pelo ativo e procure “Sinal bloqueado” para identificar o motivo, incluindo a relação entre alvo e risco. Para confirmar uma execução, confira “Ordem executada” com ticket e o histórico do MT5. O comentário de scalp contra a tendência depende da confirmação do MT5. As mensagens antigas permanecem no histórico.
+
+Na implantação, o motor foi recarregado sem posições ou ordens pendentes. O MT5 ficou aberto. A cópia anterior dos três arquivos e das preferências está em `/opt/oracle-mt5-wine/backups/session-20261215-zhCsMr/original` na VPS. Para reverter apenas o horário de Forex e ouro, restaure início 09h05 e fim 03h55 no controle da demo. Para reverter também as regras específicas por mercado e os logs, confira se houve atualizações posteriores, preserve as configurações atuais e recarregue o motor com os arquivos correspondentes à versão anterior durante uma janela sem posições.
+
 ## Acessos
 
 | Acesso | Como abrir |

@@ -9,7 +9,7 @@ import logging
 import math
 import os
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import MetaTrader5 as mt5
@@ -42,6 +42,20 @@ class OrderResult:
 
 
 # ═══════════════════════════ Order Executor ═══════════════════════════════════
+
+def session_open(symbol, hours, now):
+    """Only control new orders. Manaus has UTC-4 for the demo."""
+    local = now.astimezone(timezone(timedelta(hours=-4)))
+    if symbol.startswith(("Boom ", "Crash ", "Volatility ")):
+        return local.weekday() >= 5
+    if symbol == "BTCUSD":
+        return True
+    clock = local.strftime("%H:%M")
+    start, end = hours["start"], hours["end"]
+    if end <= start:
+        return clock >= start or clock <= end
+    return start <= clock <= end
+
 
 class OrderExecutor:
     """Responsável por enviar e gerenciar ordens no MT5."""
@@ -95,47 +109,24 @@ class OrderExecutor:
     def _validate_pre_trade(self, symbol: str) -> bool:
         """Checagens antes de enviar ordem."""
         if self._count_open_positions(symbol) >= self._cfg.max_positions_per_symbol:
-            logger.warning("Máximo de posições por símbolo atingido (%d) para %s",
+            logger.warning("Sinal bloqueado | Máximo de posições por símbolo atingido (%d) para %s",
                            self._cfg.max_positions_per_symbol, symbol)
             return False
 
         if self._count_total_positions() >= self._cfg.max_positions_total:
-            logger.warning("Máximo total de posições atingido (%d)",
+            logger.warning("Sinal bloqueado | Máximo total de posições atingido (%d)",
                            self._cfg.max_positions_total)
             return False
 
-        now = datetime.now()
-        start_h, start_m = map(int, self._cfg.allowed_hours["start"].split(":"))
-        end_h, end_m = map(int, self._cfg.allowed_hours["end"].split(":"))
-        now_mins = now.hour * 60 + now.minute
-        start_mins = start_h * 60 + start_m
-        end_mins = end_h * 60 + end_m
-
-        # Sintéticos (Boom, Crash, Volatility) operam 24/7 — pular filtro de horário
-        synth_cfg = getattr(self._settings, "automatic_synthetics", None)
-        synthetic_btc_active = bool(
-            synth_cfg and synth_cfg.enabled and "BTCUSD" in getattr(synth_cfg, "active_symbols", [])
-        )
-        is_synth = any(sn in symbol for sn in ("Boom", "Crash", "Volatility")) or (
-            synthetic_btc_active and symbol == "BTCUSD"
-        )
-
-        if not is_synth:
-            if end_mins <= start_mins:
-                # Horário cruza meia-noite (ex: 07:00 → 00:00 ou 22:00 → 06:00)
-                in_range = now_mins >= start_mins or now_mins <= end_mins
-            else:
-                in_range = start_mins <= now_mins <= end_mins
-
-            if not in_range:
-                logger.info("Fora do horário permitido de negociação.")
-                return False
+        if not session_open(symbol, self._cfg.allowed_hours, datetime.now(timezone.utc)):
+            logger.info("[%s] Sinal bloqueado | Fora da janela de novas entradas (Manaus).", symbol)
+            return False
 
         # Verificar se o mercado do símbolo está aberto
         broker_sym = self._settings.resolve_broker_symbol(symbol)
         sym_info = mt5.symbol_info(broker_sym)
-        if sym_info is not None and sym_info.trade_mode == 0:
-            logger.info("[%s] Mercado fechado (trade_mode=DISABLED). Pulando.", symbol)
+        if sym_info is None or sym_info.trade_mode in (0, 3):
+            logger.info("[%s] Sinal bloqueado | Mercado indisponível para abrir posição.", symbol)
             return False
 
         return True
@@ -247,13 +238,13 @@ class OrderExecutor:
 
         if success:
             logger.info(
-                "Ordem executada — Ticket: %d | %s %.2f lots @ %.5f | SL: %.5f | TP: %.5f",
-                order_result.ticket, direction, volume, order_result.price, sl, tp,
+                "[%s] Ordem executada — Ticket: %d | %s %.2f lots @ %.5f | SL: %.5f | TP: %.5f",
+                symbol, order_result.ticket, direction, volume, order_result.price, sl, tp,
             )
         else:
             logger.error(
-                "Ordem rejeitada — Retcode: %d | %s",
-                result.retcode, result.comment,
+                "[%s] Ordem rejeitada — Retcode: %d | %s",
+                symbol, result.retcode, result.comment,
             )
 
         if success and os.getenv('ORACLE_SHADOW_FILE'):

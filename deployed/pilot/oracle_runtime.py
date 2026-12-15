@@ -17,7 +17,7 @@ DEFAULT = {'mode': 'classic', 'symbols': list(CLASSIC),
            'synthetics': ['Boom 1000 Index', 'Volatility 75 Index', 'Volatility 100 Index'],
            'timeframe': 'M5', 'lot': 0.1, 'daily_loss': 5.0, 'risk': 1.5,
            'gold_risk': 0.5, 'synthetic_risk': 0.5,
-           'start': '09:05', 'end': '03:55', 'per_symbol': 2, 'total': 8,
+           'start': '00:00', 'end': '23:59', 'per_symbol': 2, 'total': 8,
            'breakeven': True, 'trailing': True, 'gold_mode': True}
 
 
