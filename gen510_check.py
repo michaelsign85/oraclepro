@@ -34,7 +34,7 @@ def max_test(delta, block, seed, count=10000):
     return result
 
 
-def trials(d):
+def trials(d, *, sell_only=False):
     for year in ('2025','2026'):
         for c in ('base','stress'):
             r = {a:d[year]['metrics'][a+'/'+c] for a in d['arms']}
@@ -46,13 +46,23 @@ def trials(d):
                 v = returns(s)
                 t = v.mean()*np.sqrt(len(v))/v.std(ddof=1)
                 z = s['drawdowns']['largest_pct']
-                yield dict(year=year,cost_case=c,manager=m,h1_pct=h,filter_side={1:'BUY',-1:'SELL',0:'BOTH'}[d['exploratory'].get(a,0)],
-                           selected_2025=int(a not in d['exploratory'] and d['selection'][m]==h),
+                if sell_only:
+                    side = 'SELL' if h else 'NONE'
+                    other = ('HALF3' if m=='RAMP' else 'RAMP')+'_'+str(h)
+                    detail = dict(delta_vs_other=round(s['net']-r[other]['net'],2),
+                                  buy_n=s['buy'],sell_n=s['n']-s['buy'],buy_net=s['buy_net'],
+                                  sell_net=s['sell_net'],eligible_sell=s['eligible_sell'],
+                                  eligible_buy=s['eligible_buy'],clean_net=s['clean']['net'])
+                else:
+                    side = {1:'BUY',-1:'SELL',0:'BOTH'}[d['exploratory'].get(a,0)]
+                    detail = dict(delta_vs_fixed=round(s['net']-r['BASE_'+a.split('_')[1]]['net'],2))
+                yield dict(year=year,cost_case=c,manager=m,h1_pct=h,filter_side=side,
+                           selected_2025=int(a not in d.get('exploratory',{}) and d['selection'][m]==h),
                            trades=s['n'],cost_usd=s['cost'],net_usd=s['net'],dd_usd=s['dd'],dd_pct=s['dd_pct'],
                            recovered=int(z['recovered'] is not None),days_peak=z['underwater'],days_low=z['from_low'],
                            longest_days=s['drawdowns']['longest']['underwater'],
                            delta_vs_no_h1=round(s['net']-r[m+'_0']['net'],2),
-                           delta_vs_fixed=round(s['net']-r['BASE_'+a.split('_')[1]]['net'],2),
+                           **detail,
                            daily_t=round(t,4),screen=int(t>3 and s['n']>=100),
                            **{f'p_adj_{b}':round(p[b][a],5) if h else '' for b in p})
 
@@ -76,7 +86,7 @@ def verify(root):
                            for t in book for l in t['legs'])-s['cost'])<.00501
             assert s['curve'][-1]==s['net']
             assert abs(sum(m['net'] for m in s['months'])-s['net'])<.07
-    rows = list(trials(d))
+    rows = list(trials(d,sell_only=d.get('filter_side')=='SELL'))
     with (root/'trials.csv').open('w',encoding='utf8',newline='') as f:
         w = csv.DictWriter(f,fieldnames=rows[0],lineterminator='\n')
         w.writeheader()

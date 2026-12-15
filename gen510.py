@@ -37,14 +37,14 @@ class Filter:
         return plan
 
 
-def choose(metrics, manager):
+def choose(metrics, manager, *, levels=LEVELS):
     """2025 only. Maximize worst net / dollar DD across costs, with trade floor."""
     def score(level):
         rows = [metrics[f'{manager}_{level}/{c}'] for c in COSTS]
         if min(s['n'] for s in rows)<80 or min(s['dd'] for s in rows)<=0:
             return (-float('inf'),-level)
         return (min(s['net']/s['dd'] for s in rows),-level)
-    best = max(LEVELS,key=score)
+    best = max(levels,key=score)
     if score(best)[0] == -float('inf'):
         raise ValueError('No eligible configuration')
     return best
