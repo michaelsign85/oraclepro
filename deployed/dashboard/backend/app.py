@@ -14,6 +14,7 @@ from deriv_service import stream_ticks
 from mt5_demo_status import mt5_demo
 from lab_view import serve as serve_lab
 from lab_monitor import serve as serve_monitor
+from capital import serve as serve_capital
 from settings_service import create_default_settings, get_user_settings, update_user_settings
 
 app = Flask(__name__, template_folder="templates")
@@ -54,6 +55,11 @@ def serve_app():
         "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     )
     return response
+
+
+@app.get("/risk/capital")
+def risk_capital():
+    return serve_capital(request_user() if bearer_token() else None)
 
 
 @app.get("/quantlab/btc")

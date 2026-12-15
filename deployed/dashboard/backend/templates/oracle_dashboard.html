@@ -781,6 +781,7 @@
             .header-actions { flex-wrap: wrap; justify-content: flex-end; }
         }
         {% include 'btc_lab.css' %}
+        {% include 'capital.css' %}
     </style>
 </head>
 
@@ -822,6 +823,12 @@
                         <rect x="14" y="14" width="7" height="7" rx="1" />
                     </svg>
                     Dashboard
+                </button>
+                <button class="nav-item" data-page="capital" data-oracle-page="capital">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 2l8 3v7c0 5-4 8-8 10-4-2-8-5-8-10V5l8-3Z M8 12l3 3 5-6"/>
+                    </svg>
+                    Risco e capital
                 </button>
                 <button class="nav-item" data-page="btc-lab" data-oracle-page="btc-lab">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -926,6 +933,7 @@
             </p>
 
             {% include 'btc_lab.html' %}
+            {% include 'capital.html' %}
             <div class="content page" id="page-quantlab">
                 <p id="lab-status" role="status" style="color:var(--text-secondary)"></p>
                 <iframe id="lab-report" title="Estudo de risco do QuantLab" sandbox="" hidden
@@ -1323,7 +1331,8 @@
     <div class="toast-container" id="toastContainer"></div>
 
     <script src="/static/btc-lab.js?v=518-1" defer></script>
-    <script src="/static/oracle-dashboard.js?v=quantlab-btc-1" defer></script>
+    <script src="/static/capital.js?v=1" defer></script>
+    <script src="/static/oracle-dashboard.js?v=capital-1" defer></script>
 </body>
 
 </html>

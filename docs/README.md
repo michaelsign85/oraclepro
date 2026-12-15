@@ -4,6 +4,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 - [Avanços e situação atual do Oracle Pro](avancos-oraclepro.md)
 - [Acesso, diagnóstico e manutenção na Hostinger](operacao-hostinger.md)
+- [Risco e capital · limites e simulação conjunta](risco-capital.md)
 - [BTCUSD · validação prospectiva de F, SELL e E na VPS](btc-shadow.md)
 - [EURUSD com risco fixo, ADX crescente e saída parcial](backtests/2026-12-15-eurusd-risco-fixo.md)
 - [EURUSD com ADX, ATR, tendência H1 e alvos de 1,5R a 2,5R](backtests/2026-12-15-eurusd-filtros.md)

@@ -1,0 +1,15 @@
+[Unit]
+Description=Oracle Pro independent capital observer
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/oracle-capital/capital_publish.py
+TimeoutStartSec=26
+ProtectSystem=strict
+ReadWritePaths=/opt/oracle-capital/feed
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+Nice=12
+UMask=0077

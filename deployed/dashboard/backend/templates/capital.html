@@ -1,0 +1,55 @@
+<section class="content page" id="page-capital" aria-label="Risco e capital">
+    <div class="ql-line">
+        <div><div class="ql-kicker">DERIV DEMO · SOMENTE LEITURA</div><h2>Orçamento de risco</h2></div>
+        <span id="rc-status" role="status"></span>
+    </div>
+    <p id="rc-alert" role="alert" hidden></p>
+    <div id="rc-view" hidden>
+        <div id="rc-facts"></div>
+        <div class="rc-board">
+            <section class="rc-box">
+                <div class="ql-line"><h3>Limite diário</h3><span id="rc-limit"></span></div>
+                <div id="rc-bar" aria-hidden="true"></div>
+                <div id="rc-parts"></div>
+                <div id="rc-available"></div>
+                <p id="rc-base"></p>
+            </section>
+            <section class="rc-box">
+                <h3>Exposição da conta</h3>
+                <dl id="rc-usage"></dl>
+            </section>
+        </div>
+        <section class="rc-box">
+            <div class="ql-line">
+                <div><h3>Simular entradas simultâneas</h3>
+                <p>Distribuição proporcional ao risco configurado dos ativos selecionados. Sem envio de ordens.</p></div>
+                <button type="button" class="btn btn-outline btn-sm" id="rc-reset">Usar vagas disponíveis</button>
+            </div>
+            <form id="rc-form">
+                <div class="rc-wrap"><table><thead><tr><th>Ativo</th><th>Abertas</th><th>Novas</th><th>Risco nominal</th><th>Teto por entrada</th><th>Total distribuído</th></tr></thead>
+                <tbody id="rc-rows"></tbody></table></div>
+                <div class="ql-line">
+                    <label>Reserva para custos e derrapagem (US$) <input id="rc-buffer" required type="number" min="0" max="100000000" step="0.01" value="0"></label>
+                    <button class="btn btn-primary btn-sm" type="submit">Simular cenário</button>
+                </div>
+            </form>
+            <div id="rc-plan"></div>
+            <p id="rc-explain" role="status"></p>
+        </section>
+        <section class="rc-box">
+            <h3>Posições abertas e risco até o stop</h3>
+            <div id="rc-positions"></div>
+            <p>Inclui posições manuais e do robô. A estimativa mede a perda adicional do preço atual até o stop. Gaps e custos de execução podem aumentar a perda.</p>
+        </section>
+        <section class="rc-box">
+            <div class="ql-line"><h3>QuantLab · capital virtual separado</h3><button type="button" class="btn btn-outline btn-sm" data-oracle-page="btc-lab">Ver QuantLab</button></div>
+            <p>F, SELL e E têm US$ 10.000 iniciais cada. Suas operações virtuais não consomem o orçamento da demo.</p>
+            <div id="rc-paper"></div>
+        </section>
+        <details class="ql-guide"><summary>Regras do cálculo</summary>
+            <p>O dia começa à meia-noite de Manaus. A base é o saldo menos o realizado líquido de hoje, excluindo aportes e retiradas do resultado. O orçamento desconta prejuízo líquido diário, risco adicional até os stops e a reserva escolhida. Lucros não ampliam o teto inicial.</p>
+            <p>A simulação parte das vagas disponíveis na ordem dos ativos do perfil. Cada entrada recebe no máximo o risco nominal sobre o saldo. Se os pedidos excederem a verba, os valores diminuem proporcionalmente, com arredondamento para baixo. O ouro automático também respeita seu limite diário próprio.</p>
+            <p>Posições sem risco mensurável, ordens pendentes ou falta de margem livre suspendem a distribuição. O risco configurado é uma referência. Lote mínimo, regras de cada estratégia, margem exigida e horários de mercado não são validados pelo simulador. O cenário existe apenas nesta tela.</p>
+        </details>
+    </div>
+</section>
