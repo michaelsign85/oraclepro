@@ -14,7 +14,7 @@ from gen514 import write_csv
 from gen515 import ARMS, COSTS
 
 
-def verify_exit(t,tape,arm,end):
+def verify_exit(t,tape,arm,end,*,early=False):
     start=t['at']
     entry=t['entry']
     buy=t['side']==1
@@ -63,7 +63,7 @@ def verify_exit(t,tape,arm,end):
             reason='END' if deadline<start+(24 if buy else 12)*3600 else 'TIME'
             price=c-side*slip
             break
-        if buy and arm=='EARLY' and now-start>=1800:
+        if buy and (arm=='EARLY' or early) and now-start>=1800:
             scheduled=c<=entry-risk/2 and all(np.diff(tape.quotes[j-2:j+1,3])<0)
         if trigger is None or (not changes and side*(c-level)<-1e-8):
             continue

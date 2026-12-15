@@ -54,7 +54,9 @@ def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None, sell_trail
     if side == 1 and buy_exit is not None:
         if arm != CONTROL or m.seconds != 900:
             raise ValueError('BUY overrides require ORIGINAL M15')
-        if buy_exit in ('BE50','BE75','BE100'):
+        if buy_exit == 'BE50_EARLY':
+            arm, activation, early = 'BE', .5, True
+        elif buy_exit in ('BE50','BE75','BE100'):
             arm, activation = 'BE', int(buy_exit[2:])/100
         elif buy_exit == 'TRAIL':
             arm = 'TRAIL'
