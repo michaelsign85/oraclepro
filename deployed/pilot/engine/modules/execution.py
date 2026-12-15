@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional
@@ -149,6 +150,7 @@ class OrderExecutor:
         tp: float = 0.0,
         comment: str = "OraclePro",
         symbol: Optional[str] = None,
+        entry_gate=None,
     ) -> OrderResult:
         """
         Abre uma posição BUY ou SELL.
@@ -189,6 +191,9 @@ class OrderExecutor:
         if not bracket_ok:
             return OrderResult(False, 0, symbol, direction, volume, price, sl, tp,
                                'Cotação ou proteções incompatíveis', -1, datetime.utcnow())
+        if entry_gate is not None and not entry_gate(tick):
+            return OrderResult(False, 0, symbol, direction, volume, price, sl, tp,
+                               'Veto XGBoost', -2, datetime.utcnow())
         broker_sym = self._settings.resolve_broker_symbol(symbol)
         request = {
             "action": mt5.TRADE_ACTION_DEAL,
@@ -251,7 +256,7 @@ class OrderExecutor:
                 result.retcode, result.comment,
             )
 
-        if success:
+        if success and os.getenv('ORACLE_SHADOW_FILE'):
             # Only a copy of a confirmed fill; no model, no decision returned to the engine.
             try:
                 from quantlab.capture import observe

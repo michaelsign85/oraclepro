@@ -4,6 +4,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 - [Avanços e situação atual do Oracle Pro](avancos-oraclepro.md)
 - [Acesso, diagnóstico e manutenção na Hostinger](operacao-hostinger.md)
+- [Automatic Gold com XGBoost na Deriv Demo, 15 de dezembro de 2026](backtests/2026-12-15-ouro-xgboost-demo.md)
 
 ## QuantLab
 

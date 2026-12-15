@@ -779,7 +779,13 @@ class AIBrain:
 
         # 1. Previsão LSTM — usa modelo específico se disponível
         lstm_model_path = symbol_strategy.lstm_model if symbol_strategy else None
-        prob, lstm_confidence = self.lstm.predict(X_latest, model_path=lstm_model_path)
+        gold = self._settings.automatic_gold
+        neutral = (gold.xgbDemo and gold.enabled and gold.tradingMode == 'automatic_gold'
+                   and symbol in (gold.symbol, self._settings.resolve_broker_symbol(gold.symbol)))
+        if neutral:
+            prob, lstm_confidence = .5, 0.0
+        else:
+            prob, lstm_confidence = self.lstm.predict(X_latest, model_path=lstm_model_path)
 
         if not 0 <= prob <= 1:
             raise ValueError("Escore neural inválido")
@@ -889,7 +895,7 @@ class AIBrain:
             "[%s|%s] Sinal: %s | Rede: %s (escore %.4f) | Técnica: %s (%.2f) | Regime: %s | Força combinada: %.2f",
             symbol or "?",
             symbol_strategy.category if symbol_strategy else "default",
-            signal.direction, network_vote, prob,
+            signal.direction, "desativada (XGBoost)" if neutral else network_vote, prob,
             tech_direction, tech_strength,
             signal.regime.name, signal.confidence,
         )

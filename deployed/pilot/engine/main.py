@@ -93,6 +93,15 @@ class TradingEngine:
 
         # ── Motor Restrito (Sidecar) ───────────────────
         self.auto_gold_engine = AutomaticGoldEngine(settings, self.collector, self.risk)
+        self.gold_demo = None
+        if settings.automatic_gold.xgbDemo and automatic_gold(settings, 'XAUUSD'):
+            try:
+                import MetaTrader5 as mt5
+                from modules.gold_xgb import GoldDemo
+                self.gold_demo = GoldDemo(Path(__file__).parent/'xgb-demo', Path('/state'),
+                                          mt5, settings.trading.magic_number)
+            except Exception:
+                logger.exception('[XAUUSD] XGBoost indisponível. Novas entradas bloqueadas.')
 
         # ── Motor Sintéticos (Sidecar) ─────────────────
         self.auto_synth_engine = AutomaticSyntheticsEngine(settings, self.collector, self.risk)
@@ -166,6 +175,13 @@ class TradingEngine:
 
     # ── Loop Principal ───────────────────────────────────────────────────────
 
+    def _monitor_gold_demo(self):
+        if self.gold_demo is not None:
+            try:
+                self.gold_demo.monitor(self.collector, self.executor)
+            except Exception:
+                logger.exception('[XAUUSD] Falha na avaliação XGBoost. Stops técnicos preservados.')
+
     def _main_loop(self) -> None:
         """Loop contínuo: coleta → análise → decisão → execução → monitoramento."""
         cycle = 0
@@ -193,6 +209,10 @@ class TradingEngine:
 
                 # ── 3. Iterar sobre cada símbolo ─────────────────────────────
                 active_symbols = self._settings.get_active_symbols() if hasattr(self._settings, "get_active_symbols") else self._settings.trading.symbols
+                # After a reload, manage existing trades until the next M5 open.
+                if cycle == 1 and self.gold_demo is not None and time.time() % 300 > 20:
+                    logger.info('[XAUUSD] XGBoost iniciado. Novas entradas no próximo ciclo M5.')
+                    may_open = False
                 if may_open:
                     for symbol in active_symbols:
                         self._process_symbol(symbol, cycle)
@@ -213,6 +233,7 @@ class TradingEngine:
 
                 # ── 5c. AI Position Re-Analyzer (AIRA) ──────────────────────
                 self._ai_position_reanalyze()
+                self._monitor_gold_demo()
 
                 # ── 6. Monitorar posições sintéticas (trailing + spike protection) ─
                 if self._settings.automatic_synthetics.enabled:
@@ -250,7 +271,8 @@ class TradingEngine:
                 return False
             open_ids = {getattr(p, "identifier", p.ticket) for p in positions}
             now = datetime.utcnow()
-            since = now - timedelta(minutes=65 if synthetic else 30)
+            restore = getattr(self, 'gold_demo', None) is not None and not hasattr(self, '_tracked_deals')
+            since = now - timedelta(minutes=65 if synthetic or restore else 30)
             deals = mt5.history_deals_get(since, now)
             if deals is None:
                 return False
@@ -263,6 +285,8 @@ class TradingEngine:
                 self._tracked_deals: dict = {}
 
             for deal in sorted(deals, key=lambda row: (row.time, row.ticket)):
+                if restore and deal.entry == 0 and deal.magic == self._settings.trading.magic_number:
+                    self._last_trade_time[deal.symbol] = max(self._last_trade_time.get(deal.symbol, 0), deal.time)
                 if deal.entry not in (1, 2, 3) or deal.magic != self._settings.trading.magic_number:
                     continue
                 if deal.ticket in self._tracked_deals:
@@ -360,6 +384,10 @@ class TradingEngine:
             # ── BIFURCAÇÃO DE MODO: AUTOMATIC GOLD VS MANUAL/HYBRID ─────────────
             # ════════════════════════════════════════════════════════════════════
             if automatic_gold(self._settings, symbol):
+                policy = getattr(self, 'gold_demo', None)
+                if self._settings.automatic_gold.xgbDemo and (policy is None or self._settings.trading.timeframe != 'M5'):
+                    logger.error("[%s] Entrada bloqueada. XGBoost requer modelos válidos e M5.", symbol)
+                    return
                 logger.info("[%s] Automatic Gold | Força combinada=%.2f | Direção=%s", symbol, signal.confidence, signal.direction)
                 
                 decision = self.auto_gold_engine.generate_decision(
@@ -368,6 +396,9 @@ class TradingEngine:
                     closed_m5=df,
                 )
                 if not decision.allowed:
+                    if policy:
+                        policy.record('filtered',bar=int(df.index[-1].value//10**9)+300,
+                                      technical=signal.metadata["technical_vote"],reason=decision.blockReason)
                     logger.info("[%s] Auto Gold Bloqueado: %s", symbol, decision.blockReason)
                     return
 
@@ -383,23 +414,36 @@ class TradingEngine:
                             symbol, decision.direction, decision.selectedStrategy, signal.metadata["network_vote"],
                             signal.metadata["technical_vote"], signal.direction)
                 
-                # Executa diretamente pela decisão rígida do Auto Gold
+                proposal = None
+                def gate(tick):
+                    nonlocal proposal
+                    proposal = policy.proposal(df, decision, tick)
+                    return proposal is not None
+
+                # Score the same quote used to build the order request.
                 try:
                     result = self.executor.open_position(
                         direction=decision.direction,
                         volume=decision.recommendedLot,
                         sl=decision.stopLoss,
                         tp=decision.takeProfit,
-                        comment=f"AutoGold_{decision.selectedStrategy}_{decision.direction}",
+                        comment=f"{'XGB' if policy else 'AutoGold'}_{decision.selectedStrategy}_{decision.direction}",
+                        entry_gate=gate if policy else None,
                         symbol=symbol,
                     )
                     if not result.success:
+                        if result.retcode == -2:
+                            return
+                        if policy:
+                            policy.record('rejected',retcode=result.retcode)
                         logger.warning("[%s] Ordem rejeitada | MT5=%s | Sem iniciar intervalo", symbol, result.retcode)
                         return
                     logger.info("[%s] Ordem executada | %s #%s | Preço=%s | Lote=%s", symbol,
                                 decision.direction, result.ticket, result.price, result.volume)
                     self.auto_gold_engine.record_open(decision)
                     self._last_trade_time[symbol] = time.time()
+                    if policy:
+                        policy.filled(result, proposal)
                 except Exception as e:
                     logger.error("[%s] Falha Crítica ao tentar executar via Auto Gold: %s", symbol, e)
                 return  # Interrompe o fluxo legadonormal
@@ -534,7 +578,8 @@ class TradingEngine:
             )
             if not result.success:
                 return
-            self.auto_synth_engine.record_open(decision)
+            if hasattr(self.auto_synth_engine, "record_open"):
+                self.auto_synth_engine.record_open(decision)
             self._last_trade_time[symbol] = time.time()
 
             # V7.15: Armazenar ATR de entrada para trailing baseado em ATR
@@ -1487,6 +1532,7 @@ class TradingEngine:
                     self.risk.apply_trailing_stop()
                     self.risk.smart_position_monitor()
                     self._check_early_exit()  # Consulta IA para ver reversões
+                    self._monitor_gold_demo()
                     # Monitor rápido de sintéticos (trailing + spike protection)
                     if synth_enabled:
                         self._monitor_synthetic_positions()

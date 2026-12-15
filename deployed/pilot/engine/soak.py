@@ -27,6 +27,8 @@ def main():
     active = set(config['trading']['symbols'])
     for market, label, symbols in (('gold', 'Automatic Gold', ('XAUUSD',)), ('forex', 'Forex', FOREX_SYMBOLS)):
         monitored = [symbol for symbol in symbols if symbol in active]
+        if market == 'gold' and config['automatic_gold']['enabled'] and config['automatic_gold'].get('xgbDemo'):
+            continue  # Retain the prior CNN selection on disk for rollback.
         candidate = selected_candidate(STATE, market) if monitored else None
         if candidate:
             job, path = candidate

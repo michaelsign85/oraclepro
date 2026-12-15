@@ -199,6 +199,7 @@ class AutomaticGoldConfig:
     symbol: str = "XAUUSD"
     earlyEmergencyExit: bool = False
     highImpactCalendar: str = ""
+    xgbDemo: bool = False
     riskProfile: str = "conservador"
     autoSelectTimeframe: bool = True
     autoSelectStrategy: bool = True
