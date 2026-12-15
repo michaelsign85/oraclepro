@@ -20,6 +20,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 ## QuantLab
 
+- [Gen 5.18 - BTCUSD, walk-forward, auditoria do XGBoost, custos extremos e concentração](backtests/quantlab-gen518-btc.md)
 - [Gen 5.17 - BTCUSD, seis combinações e Monte Carlo](backtests/quantlab-gen517-btc.md)
 - [Gen 5.16 - BTCUSD, breakeven e contador de perdas](backtests/quantlab-gen516-btc.md)
 - [Gen 5.15 - BTCUSD, breakeven, trailing, volatilidade e saída antecipada no BUY](backtests/quantlab-gen515-btc.md)
