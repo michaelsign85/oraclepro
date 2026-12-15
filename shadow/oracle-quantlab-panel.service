@@ -1,0 +1,15 @@
+[Unit]
+Description=Oracle Pro QuantLab read-only dashboard feed
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/oracle-quantlab-panel/panel_feed.py
+TimeoutStartSec=12
+ProtectSystem=strict
+ReadWritePaths=/opt/oracle-quantlab-panel/feed
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+Nice=12
+UMask=0077

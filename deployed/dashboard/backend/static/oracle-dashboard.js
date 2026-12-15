@@ -11,6 +11,7 @@
     const percent = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
     const clock = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Manaus' });
     let accessToken = null;
+    const paper = globalThis.createBtcLab?.(signOut);
     let mt5Poll = null;
     let controlState = null;
     let controlPending = false;
@@ -30,6 +31,9 @@
         page.classList.add('active');
         nav.classList.add('active');
         document.getElementById('pageTitle').textContent = nav.textContent.trim();
+        get('mt5-demo-notice').hidden = pageId === 'btc-lab';
+        if (pageId === 'btc-lab') return paper?.open(accessToken);
+        paper?.close();
         if (pageId === 'quantlab') return refreshLab();
         if (pageId !== 'logs' && pageId !== 'positions') refreshControl();
         if (pageId === 'logs' || pageId === 'dashboard') refreshLogs();
@@ -85,6 +89,7 @@
 
     function signOut(message = '') {
         accessToken = null;
+        paper?.close();
         clearLab();
         clearInterval(mt5Poll);
         controlPending = false;
@@ -456,10 +461,11 @@
             }
             accessToken = result.access_token;
             form.reset();
-            showPage('dashboard');
+            showPage(globalThis.location?.hash === '#quantlab' ? 'btc-lab' : 'dashboard');
             login.hidden = true;
             dashboard.hidden = false;
-            mt5Poll = setInterval(() => Promise.all([refreshMt5(), refreshVisibleControl()]), 15000);
+            mt5Poll = setInterval(() => get('page-btc-lab').classList.contains('active')
+                ? paper?.poll() : Promise.all([refreshMt5(), refreshVisibleControl()]), 15000);
             await refreshMt5();
         } catch (error) {
             loginStatus.textContent = error.message || 'Não foi possível entrar.';
@@ -511,6 +517,9 @@
     get('logsFilters').addEventListener('submit', (event) => { event.preventDefault(); refreshLogs(); });
     for (const id of ['logFilter', 'logKind', 'logLimit']) get(id).addEventListener('change', refreshLogs);
     get('logsLive').addEventListener('change', (event) => { if (event.target.checked) refreshLogs(); });
-    get('oracle-refresh').addEventListener('click', () => get('page-quantlab').classList.contains('active')
-        ? refreshLab() : Promise.all([refreshMt5(), refreshControl(), refreshLogs()]));
+    get('oracle-refresh').addEventListener('click', () => {
+        if (get('page-btc-lab').classList.contains('active')) return paper?.poll();
+        if (get('page-quantlab').classList.contains('active')) return refreshLab();
+        return Promise.all([refreshMt5(), refreshControl(), refreshLogs()]);
+    });
 })();

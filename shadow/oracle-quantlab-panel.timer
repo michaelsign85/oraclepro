@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh the QuantLab dashboard feed
+
+[Timer]
+OnActiveSec=1s
+OnUnitActiveSec=15s
+AccuracySec=1s
+Unit=oracle-quantlab-panel.service
+
+[Install]
+WantedBy=timers.target

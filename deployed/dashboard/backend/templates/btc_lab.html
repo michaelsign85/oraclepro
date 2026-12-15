@@ -1,0 +1,44 @@
+<section class="content page" id="page-btc-lab" aria-label="QuantLab BTC">
+    <div class="ql-line">
+        <div><div class="ql-kicker">BTCUSD &nbsp; / &nbsp; DERIV &nbsp; · &nbsp; SIMULAÇÃO SEM ORDENS</div>
+            <h2>Comparativo de estratégias</h2></div>
+        <div id="ql-status" role="status">Aguardando leitura</div>
+    </div>
+    <p id="ql-error" role="alert" hidden></p>
+    <div id="ql-content" hidden>
+        <div class="ql-tape">
+            <div><small>Bid / Ask · BTCUSD</small><b id="ql-tick"></b></div>
+            <div><small>Spread atual</small><b id="ql-spread"></b></div>
+            <div><small>Última cotação</small><b id="ql-quote"></b></div>
+            <div><small>Última leitura M15</small><b id="ql-last"></b></div>
+            <div><small>Próxima decisão H1</small><b id="ql-next"></b></div>
+        </div>
+        <div class="ql-line ql-sub"><span id="ql-dates"></span><span id="ql-hours"></span></div>
+        <progress id="ql-progress" max="720" value="0" aria-label="Horas de observação"></progress>
+        <div id="ql-cards"></div>
+        <div class="ql-line ql-sub"><span id="ql-delta"></span><span>US$ 10.000 iniciais por carteira · Horário de Manaus</span></div>
+        <section class="ql-journal">
+            <div class="ql-line">
+                <div class="ql-tabs" role="group" aria-label="Visualização">
+                    <button type="button" data-view="open" aria-pressed="true">Abertas</button>
+                    <button type="button" data-view="decisions" aria-pressed="false">Decisões</button>
+                    <button type="button" data-view="closed" aria-pressed="false">Encerradas</button>
+                </div>
+                <select id="ql-arm" aria-label="Filtrar estratégia">
+                    <option value="">Todas as estratégias</option><option>F</option><option>SELL</option><option>E</option>
+                </select>
+            </div>
+            <div id="ql-log"></div>
+            <div class="ql-line ql-sub">
+                <span id="ql-count"></span>
+                <button type="button" id="ql-more" hidden>Mostrar mais</button>
+            </div>
+        </section>
+        <details class="ql-guide">
+            <summary>Como interpretar os dados</summary>
+            <p>O painel consulta a VPS a cada 15 segundos. O valor ao vivo estima o resultado das posições do último M15 pelo bid nas compras e pelo ask nas vendas, incluindo o swap já registrado. Um stop ou alvo tocado durante a vela só é confirmado no próximo cálculo de 15 minutos.</p>
+            <p>O laboratório usa a abertura M15 e o spread anterior. O realizado já desconta os custos. O patrimônio e o drawdown seguem a simulação M15. O preço observado pode diferir da execução simulada.</p>
+            <p>A cada hora, F e E só consultam o XGBoost se houver sinal técnico de compra H4. O valor esperado (EV) precisa atingir US$ 0,75. F também exige volatilidade acima da referência. E usa o modelo original. As três vendem por rompimento técnico, com eficiência absoluta H1 de pelo menos 20%. SELL nunca compra.</p>
+        </details>
+    </div>
+</section>

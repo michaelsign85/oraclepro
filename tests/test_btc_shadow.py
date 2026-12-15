@@ -28,6 +28,10 @@ def test_immediate_mark_then_stop(monkeypatch):
     snap['m']['rows'][-1][3]=40000
     state=b.advance(None,snap,{},'test')
     assert state['summaries']['SELL']['entries']==0
+    from shadow.panel_feed import project
+    state=json.loads(b.encode(state))
+    assert project(state)['arms']['F']['trades'][0]['carry']==0
+    assert project(state)['history'][0]['ev']=={'F':1.,'E':1.}
     for key in ('F','E'):
         assert state['summaries'][key]['opened']==1 and not state['books'][key][0]['legs']
         assert state['summaries'][key]['realized']==0 and state['summaries'][key]['floating']<0
@@ -36,6 +40,7 @@ def test_immediate_mark_then_stop(monkeypatch):
     snap['m']['rows'][-2][3]=40000
     state=b.advance(state,snap,{},'test')
     assert state['books']['E'][0]['legs'][0]['reason']=='SL'
+    assert project(json.loads(b.encode(state)))['arms']['E']['trades'][0]['reason']=='SL'
     assert state['summaries']['F']['realized']<0
     assert b.advance(state,snap,{},'test')==state
     assert b.advance(json.loads(b.encode(state)),snapshot(T+1800),{},'test')['books']==state['books']

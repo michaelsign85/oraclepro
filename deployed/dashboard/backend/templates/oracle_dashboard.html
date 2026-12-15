@@ -780,6 +780,7 @@
             .header { height: auto; min-height: var(--header-h); }
             .header-actions { flex-wrap: wrap; justify-content: flex-end; }
         }
+        {% include 'btc_lab.css' %}
     </style>
 </head>
 
@@ -822,7 +823,13 @@
                     </svg>
                     Dashboard
                 </button>
-                <button class="nav-item" data-page="quantlab" data-oracle-page="quantlab">
+                <button class="nav-item" data-page="btc-lab" data-oracle-page="btc-lab">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M2 12h5l3-8 4 16 3-8h5" />
+                    </svg>
+                    QuantLab · BTC
+                </button>
+                <button class="nav-item" data-page="quantlab" data-oracle-page="quantlab"{% if not risk_available %} hidden style="display:none"{% endif %}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M3 3v18h18M6 15l4-5 4 3 7-8M16 5h5v5" />
                     </svg>
@@ -918,6 +925,7 @@
                 Aguardando conexão com o MetaTrader 5.
             </p>
 
+            {% include 'btc_lab.html' %}
             <div class="content page" id="page-quantlab">
                 <p id="lab-status" role="status" style="color:var(--text-secondary)"></p>
                 <iframe id="lab-report" title="Estudo de risco do QuantLab" sandbox="" hidden
@@ -1314,7 +1322,8 @@
     <!-- Toast container -->
     <div class="toast-container" id="toastContainer"></div>
 
-    <script src="/static/oracle-dashboard.js?v=quantlab-risk-1" defer></script>
+    <script src="/static/btc-lab.js?v=518-1" defer></script>
+    <script src="/static/oracle-dashboard.js?v=quantlab-btc-1" defer></script>
 </body>
 
 </html>

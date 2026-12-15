@@ -1,4 +1,5 @@
 import asyncio
+import os
 import time
 from contextlib import aclosing
 from threading import Event, Lock
@@ -12,6 +13,7 @@ from auth_service import get_authenticated_user, set_user_password, sign_in_user
 from deriv_service import stream_ticks
 from mt5_demo_status import mt5_demo
 from lab_view import serve as serve_lab
+from lab_monitor import serve as serve_monitor
 from settings_service import create_default_settings, get_user_settings, update_user_settings
 
 app = Flask(__name__, template_folder="templates")
@@ -43,13 +45,20 @@ def public_settings(settings):
 
 @app.get("/")
 def serve_app():
-    response = app.make_response(render_template("oracle_dashboard.html"))
+    response = app.make_response(render_template("oracle_dashboard.html",
+        risk_available=bool(os.getenv('ORACLE_QUANTLAB_REPORT'))))
+    response.headers["Cache-Control"] = "no-cache"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; style-src 'unsafe-inline'; "
         "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     )
     return response
+
+
+@app.get("/quantlab/btc")
+def quantlab_btc():
+    return serve_monitor(request_user() if bearer_token() else None)
 
 
 @app.get("/quantlab/risk")

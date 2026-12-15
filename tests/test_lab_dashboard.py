@@ -32,6 +32,7 @@ class DashboardTest(unittest.TestCase):
         mod = importlib.util.module_from_spec(spec)
         with patch.dict(sys.modules, {**services, 'test_dashboard_app': mod}):
             spec.loader.exec_module(mod)
+            cls.monitor = sys.modules['lab_monitor']
         mod.app.testing = True
         cls.client = mod.app.test_client()
 
@@ -58,6 +59,42 @@ class DashboardTest(unittest.TestCase):
         os.environ.pop('ORACLE_MT5_DEMO_OWNER_ID')
         self.assertEqual(self.fetch('owner').status_code,403)
 
+    def test_btc_private_incremental_and_stale(self):
+        from shadow.panel_feed import project
+        import time
+        now=int(time.time())
+        feed=self.report.parent
+        path=feed/'pulse.json'
+        summary=dict(opened=0,closed=0,wins=0,realized=0,floating=0,buy=0,sell=0,cost=0,dd=0,dd_pct=0)
+        state=dict(start=now,until=now+30*86400,seen=now,stamp=now,missed=0,done=False,
+                   history=[],books={k:[] for k in ['F','SELL','E']},summaries={k:summary for k in ['F','SELL','E']},
+                   bars=['private'],identity='secret')
+        published=project(state)
+        (feed/'study.json').write_text(json.dumps(dict(revision='a',study=published)))
+        pulse=dict(phase='ok',revision='a',published=now,collector=now,tick=dict(time=now,bid=10,ask=11))
+        path.write_text(json.dumps(pulse))
+        def read(token='owner',suffix=''):
+            return self.client.get('/quantlab/btc'+suffix,headers={'Authorization':'Bearer '+token})
+        with patch.object(self.monitor, 'FEED', feed):
+            for token,status in [('',401),('expired',401),('other',403),('owner',200)]:
+                r=read(token)
+                self.assertEqual(r.status_code,status)
+                self.assertIn('no-store',r.headers['Cache-Control'])
+                self.assertEqual('study' in r.json,status==200)
+                self.assertNotIn('secret',r.text)
+                self.assertNotIn('bars',r.text)
+            self.assertEqual(set(r.json['study']['arms']),{'F','SELL','E'})
+            self.assertNotIn('study',read(suffix='?since=a').json)
+            self.assertEqual(self.client.post('/quantlab/btc').status_code,405)
+            pulse.update(published=now-70)
+            path.write_text(json.dumps(pulse))
+            self.assertEqual(read().json['phase'],'stale')
+            self.assertIsNone(read().json['tick'])
+            path.write_text('{')
+            self.assertEqual(read().status_code,503)
+            path.unlink()
+            self.assertEqual(read().status_code,503)
+
     def test_offline_and_authenticated_view_share_template(self):
         response = self.fetch('owner')
         self.assertEqual(response.text.strip(), risk_report.render_report(snapshot()).strip())
@@ -65,6 +102,9 @@ class DashboardTest(unittest.TestCase):
         self.assertNotIn('<script',response.text)
         page = self.client.get('/').text
         self.assertIn('id="page-quantlab"',page)
+        self.assertIn('id="page-btc-lab"',page)
+        self.assertIn('data-oracle-page="btc-lab"',page)
+        self.assertIn('/static/btc-lab.js',page)
         self.assertIn('data-oracle-page="quantlab"',page)
         self.assertIn('sandbox=""',page)
         self.assertNotIn('BTCUSD · REG_100',page)

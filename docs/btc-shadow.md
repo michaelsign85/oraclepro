@@ -24,6 +24,20 @@ Os sinais usam H1 concluído, com contexto de 800 velas. Avaliações por hora s
 
 A simulação usa a abertura M15 e o último spread positivo anterior, com slippage de US$ 0,002 por unidade em execuções de mercado, swap estimado pelo contrato e comissão zero. Registra também bid e ask observados no momento da decisão. A abertura histórica pode não ter estado disponível no instante em que a leitura chegou. Os resultados são de simulação prospectiva com barras, não comprovam a execução da corretora. O drawdown usa as marcações da simulação. O painel distingue o realizado do flutuante e os custos já descontados das posições encerradas.
 
+### Monitor no Oracle Pro
+
+Entre em [QuantLab · BTC](https://oraclepro.aeyt54.easypanel.host/#quantlab) com a conta titular. A aba fica no menu principal. Se o painel já estiver aberto numa versão antiga, recarregue a página no navegador. A tela separa a simulação das posições da conta e não contém ações de negociação.
+
+O navegador consulta `GET /quantlab/btc` a cada 15 segundos enquanto a aba está visível. O parâmetro `since` permite receber só a cotação e a saúde da coleta quando o estudo está inalterado. Os horários usam Manaus. A publicação na VPS e a consulta do navegador são independentes, então a cotação pode demorar dois ciclos para aparecer. Após 60 segundos sem cotação recente a estimativa ao vivo desaparece. Após 25 minutos sem atualização do coletor M15, o painel indica atraso. Os últimos resultados confirmados ficam disponíveis se a coleta estiver em espera. Uma falha de comunicação com a API oculta os dados até a próxima leitura.
+
+- **Abertas** mostra os stops e o histórico de ajustes. A estimativa flutuante usa bid para compras e ask para vendas, com swap já contabilizado. Mesmo se o preço atravessar o stop, o laboratório precisa confirmar a saída na próxima avaliação M15.
+- **Decisões** traz o sinal técnico, a eficiência H1, o valor esperado quando calculado, a decisão por estratégia e os spreads observado e simulado. A ausência de avaliação do XGBoost é esperada fora das propostas de compra.
+- **Encerradas** exibe a hora de abertura da vela M15 de saída, o motivo, os custos e o líquido. Selecione uma carteira para filtrar o histórico. A soma de carteiras com posições coincidentes não representa uma conta única.
+
+O publicador `shadow/panel_feed.py` lê o estudo e usa somente `symbol_info_tick` para BTCUSD. A unidade independente `oracle-quantlab-panel.timer` grava a projeção sem credenciais e sem barras brutas em `/opt/oracle-quantlab-panel/feed`. O serviço web recebe essa pasta em `/run/quantlab` com montagem somente leitura. O endpoint exige o token da sessão e o titular configurado em `ORACLE_MT5_DEMO_OWNER_ID`. Nenhuma chave deve ser colocada em URLs.
+
+Na VPS, verifique `systemctl list-timers oracle-quantlab-panel.timer oracle-btc-shadow.timer` e `journalctl -u oracle-quantlab-panel.service -n 15 --no-pager`. Para suspender apenas a publicação das cotações, use `systemctl disable --now oracle-quantlab-panel.timer`. Para reativar, use `systemctl enable --now oracle-quantlab-panel.timer`. Essas ações preservam a coleta principal. A imagem web em 15/12/2026 é `oraclepro:quantlab-btc-518`. A anterior é `oraclepro:20261213-expanded-logs`. Use o rollback do serviço web somente após confirmar que nenhuma mudança posterior seria perdida.
+
 ### Consulta local
 
 A partir da raiz do projeto, com a chave SSH autorizada, execute no PowerShell
