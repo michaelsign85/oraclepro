@@ -20,6 +20,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 ## QuantLab
 
+- [Gen 5.14 - BTCUSD, resultado mensal, perdas das compras e Monte Carlo](backtests/quantlab-gen514-btc.md)
 - [Gen 5.13 - BTCUSD, valor esperado do XGBoost e volatilidade no BUY](backtests/quantlab-gen513-ev.md)
 - [Gen 5.12 - BTCUSD, XGBoost, técnica, H1 de alta e volatilidade](backtests/quantlab-gen512-buy.md)
 - [Gen 5.11 - BTCUSD, filtro H1 exclusivo no SELL e recuperação](backtests/quantlab-gen511-sell.md)
