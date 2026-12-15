@@ -50,6 +50,8 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
            neutral_network=False, gold_day_cap=False, gold_entries=None, gold_shadow=False,
            gold_exit_model=None, forex=None):
     fx = forex is not None
+    tape = forex.get('tape') if fx else None
+    opening = forex.get('opening') if fx else None
     if fx and (symbol not in ('EURUSD','GBPUSD','USDJPY') or not local_engine or variant
                or gold_shadow or gold_exit_model or model_path or review):
         raise ValueError('Forex replays require the isolated local FX configuration')
@@ -132,6 +134,8 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
     slip = max(2 * spec.point, 2.0 if costs == 'stress' and symbol == 'BTCUSD' else 0)
     if fx and costs == 'measured':
         slip = 0.0
+    if tape is not None and costs == 'quotes':
+        slip = 0.0
     if costs == 'stress' and symbol == 'XAUUSD':
         slip = max(slip, 0.05)
     commission_per_lot = 6.0 if costs == 'stress' else 0.0
@@ -169,6 +173,12 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
     def rates_as_of(_symbol, period, offset, count):
         seconds = period * 60
         end_index = int(np.searchsorted(closes[seconds], now, side='right')) - offset
+        if opening is not None and seconds in (900,3600) and offset==0:
+            # Only the close is used in the live M15/H1 trend check.
+            past = records[seconds][end_index-count:end_index].copy()
+            past[:-1] = past[1:].copy()
+            past[-1]['close'] = quote.bid
+            return past
         return records[seconds][max(0, end_index - count):end_index]
 
     def fetch_ohlcv(_symbol=None, timeframe='M5', bars=500, **kwargs):
@@ -196,9 +206,13 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
                                 profit=p['sign'] * (mark(p) - p['entry']) * size(p))
                 for key, p in active.items()]
 
-    def close(key, price, label, exit_slip):
+    def close(key, price, label, exit_slip, hit_spread=None):
         nonlocal balance, last_result, consecutive_losses
         p = active.pop(key)
+        if tape is not None:
+            closing_spread = quote.ask-quote.bid if hit_spread is None else hit_spread
+            p['spread_cost'] = (p['spread_at_entry'] + closing_spread * size(p,price))/2
+            tape.release(now,p['sign'],hit_spread is not None)
         fee = p['volume'] * commission_per_lot
         net = p['sign'] * (price - p['entry']) * size(p, price) + p['swap'] - fee
         if exit_rule is not None:
@@ -273,6 +287,11 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
         if len(frame) < 60 or frame.index[-1] != now - 300:
             return
         probability = float(probabilities[now])
+        if opening is not None:
+            if now not in opening.index:
+                return
+            frame = pd.concat([frame.iloc[1:],opening.loc[[now],frame.columns]])
+            probability = float(opening.at[now,'prob'])
         if technical_only:
             direction = 'NEUTRAL'
             confidence = settings.automatic_gold.minConfidenceScore
@@ -392,12 +411,23 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
                 apply_rollover(previous, now)
             if not math.isfinite(known_spread.at[now]):
                 continue
+            if tape is not None:
+                tape.begin(now)
             if (now in probabilities and previous and previous.Index + 60 == now and session_allowed(now, settings)
                     and balance > day_balance * (1 - settings.risk.max_daily_loss_pct / 100)):
                 set_quote(candle.open, spread_price(known_spread.at[previous.Index]))
-                try_open()
+                if tape is None or tape.available:
+                    if tape is not None:
+                        set_quote(*tape.quote(first=True))
+                    try_open()
             spread = spread_price(known_spread.at[now])
             for key, p in list(active.items()):
+                if tape is not None and tape.available:
+                    hit = tape.hit(p,slip)
+                    if hit:
+                        price,label,hit_spread = hit
+                        close(key,price,label,0 if label=='TP' else slip,hit_spread)
+                    continue
                 hit = stop_or_target(p, candle, spread, slip)
                 if exit_rule is not None:
                     gap = previous is not None and previous.Index + 60 != now
@@ -405,12 +435,18 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
                                        hit, bool(gap))
                 if hit:
                     price, label = hit
-                    close(key, price, label, 0 if label == 'TP' else slip)
+                    if tape is not None:
+                        tape.fallbacks += 1
+                    close(key, price, label, 0 if label == 'TP' else slip,spread if tape is not None else None)
             now += 60
             set_quote(candle.close, spread)
+            if tape is not None and tape.available:
+                set_quote(*tape.quote(first=False))
             equity = balance + sum(p['sign'] * (mark(p) - p['entry']) * size(p) + p['swap']
                                    - p['volume'] * commission_per_lot for p in active.values())
             peak, worst = max(peak, equity), max(worst, peak - equity)
+            if tape is not None:
+                tape.curve.append((now,equity-INITIAL_BALANCE))
             if active:
                 reason = 'BREAKEVEN'
                 risk.apply_breakeven()

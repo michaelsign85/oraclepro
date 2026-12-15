@@ -4,6 +4,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 - [Avanços e situação atual do Oracle Pro](avancos-oraclepro.md)
 - [Acesso, diagnóstico e manutenção na Hostinger](operacao-hostinger.md)
+- [Validação dos ajustes combinados do Forex em agosto de 2026](backtests/2026-12-15-forex-validacao-agosto.md)
 - [Forex na Deriv Demo, custos observados e comparação com XGBoost](backtests/2026-12-15-forex.md)
 - [Automatic Gold com XGBoost na Deriv Demo, 15 de dezembro de 2026](backtests/2026-12-15-ouro-xgboost-demo.md)
 
