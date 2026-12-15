@@ -76,6 +76,9 @@ class Market:
     spec: dict
     slip: float
     fee: float
+    risk_rate: float = .003
+    exposure_limit: float = .25
+    reserved: float = 0.
 
     @classmethod
     def make(cls, frame, spec, seconds, stress):
@@ -101,7 +104,8 @@ class Market:
         if distance - spread - self.slip < minimum:
             return None
         per_unit = distance + self.slip + self.fee
-        lots = min(balance*.003/per_unit, balance*.25/entry, self.spec['volume_max'])
+        available = max(0., balance*self.exposure_limit - self.reserved)
+        lots = min(balance*self.risk_rate/per_unit, available/entry, self.spec['volume_max'])
         lots = math.floor(lots*100+1e-9)/100
         if lots < self.spec['volume_min']:
             return None
