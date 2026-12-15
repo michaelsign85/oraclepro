@@ -76,12 +76,19 @@ def candidates(frame,m15,m1,start,end):
     return [found[t] for t in sorted(found)],count
 
 
-def levels(side,entry,extreme,point,digits):
+def levels(side,entry,extreme,point,digits,*,reward=2.):
     stop=round(extreme-side*point,digits)
     risk=side*(entry-stop)
     if risk<=0:
         raise ValueError('Invalid stop direction')
-    return stop,round(entry+2*side*risk,digits)
+    if reward not in (1.5,2.,2.5):
+        raise ValueError('Unexpected reward ratio')
+    # Round half-ticks outwards. Reproduce the original 2R calculation exactly.
+    if reward==2.:
+        return stop,round(entry+2*side*risk,digits)
+    ticks=int(round(risk/point))
+    target_ticks=(ticks*int(reward*2)+1)//2
+    return stop,round(entry+side*target_ticks*point,digits)
 
 
 def first_exit(prices,i,side,sl,tp,slip):
@@ -106,7 +113,7 @@ def rollovers(start,end,spec,side):
         yield at,rate*spec['point']*UNITS*(3 if day==spec['swap_rollover3days'] else 1)
 
 
-def evaluate(r,tape,ms,spec,stress,bar):
+def evaluate(r,tape,ms,spec,stress,bar,*,reward=2.):
     t,side=r['at'],r['side']
     if t not in tape.bounds or any(j not in tape.bounds for j in range(r['start'],t,60)):
         return None,'gap'
@@ -123,7 +130,7 @@ def evaluate(r,tape,ms,spec,stress,bar):
     extreme=prices[a:i].min() if side==1 else prices[a:i].max()
     if side*(prices[i]-extreme)<0 or side*(bid-r['level'])<=0:
         return None,'invalidated'
-    sl,tp=levels(side,entry,extreme,pt,spec['digits'])
+    sl,tp=levels(side,entry,extreme,pt,spec['digits'],reward=reward)
     distance=abs(entry-sl)
     if spread>.2*distance+1e-10:
         return None,'spread'
@@ -145,7 +152,7 @@ def evaluate(r,tape,ms,spec,stress,bar):
     spread_cost=(spread+tape.ask[j]-tape.bid[j])*UNITS/2
     slippage=slip*UNITS*(1 if reason=='TP' else 2)
     net=side*(price-entry)*UNITS+swap-commission
-    assert abs(side*(tp-entry)-2*distance)<1e-9
+    assert -1e-9<=side*(tp-entry)-reward*distance<=pt/2+1e-9
     return dict(**r,i=i,j=j,entry_ms=int(ms[i]),entry=entry,exit=price,exit_ms=int(ms[j]),sl=sl,tp=tp,
                 risk=risk,net=net,swap=swap,swaps=swaps,commission=commission,
                 slippage=slippage,spread_cost=spread_cost,reason=reason,proxy=proxy,x=x),None
@@ -288,11 +295,11 @@ def drawdown(equity):
     return round(float((peak-equity).max()),2)
 
 
-def summary(rows,path,minutes):
+def summary(rows,path,minutes,*,reward=2.):
     net=sum(r['net'] for r in rows)
     assert abs(path[-1]-net)<1e-6 and abs(minutes[-1]-net)<1e-6
     for r in rows:
-        assert abs(abs(r['tp']-r['entry'])-2*abs(r['sl']-r['entry']))<1e-9
+        assert -1e-9<=r['side']*(r['tp']-r['entry'])-reward*abs(r['sl']-r['entry'])<=.000005001
         assert abs(r['net']-(r['exit']-r['entry'])*r['side']*UNITS-r['swap']+r['commission'])<1e-7
     costs={k:sum(r[k] for r in rows) for k in ('spread_cost','commission','slippage','swap')}
     cost=costs['spread_cost']+costs['slippage']+costs['commission']-costs['swap']
