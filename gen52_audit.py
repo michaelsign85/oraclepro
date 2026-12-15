@@ -1,4 +1,4 @@
-"""Reconcile Gen 5.2 and 5.3 ledgers and calendar-day realized P&L."""
+"""Reconcile QuantLab ledgers and calendar-day realized P&L."""
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -12,11 +12,15 @@ def verify(path):
     assert sha256(gate).hexdigest()==d['gate_sha']
     assert all(d[k]==v for k,v in json.loads(gate).items())
     count = 0
+    scenarios = 0
     curves = {}
     periods = ['validation','test','hourly'] + (['extra'] if 'extra' in d else [])
     for period in periods:
         book = json.loads((path/(period+'-trades.json')).read_text())
-        assert len(book)==8 and book.keys()==d[period].keys()
+        names = d.get('exits', ('ORIGINAL','BE','TRAIL','PARTIAL'))
+        assert set(book)=={name+'/'+cost for name in names for cost in ('base','stress')}
+        assert book.keys()==d[period].keys()
+        scenarios += len(book)
         start = datetime(2025 if period in ('validation','extra') else 2026,1,1,tzinfo=timezone.utc).timestamp()
         curves[period] = {}
         for key,trades in book.items():
@@ -31,6 +35,11 @@ def verify(path):
             assert sum(t['side']==1 for t in trades)==summary['buy']
             assert sum(t['net']>1e-7 for t in trades)==summary['wins']
             assert sum(t['gap'] for t in trades)==summary['gaps']
+            if 'exits' in d:
+                for side, field in ((1,'buy_adjusted'),(-1,'sell_adjusted')):
+                    assert sum(t['side']==side and bool(t['updates']) for t in trades)==summary[field]
+                if 'filters' in d:
+                    assert summary['buy_adjusted']==0
             gross_costs = 0.
             last = start-step
             peak = balance = 10000.
@@ -81,7 +90,7 @@ def verify(path):
             assert abs(daily[-1]-summary['net'])<.00501
             curves[period][key] = [round(v,2) for v in daily]
             count += len(trades)
-    print(len(periods)*8,'simulations checked. Positions across scenarios:', count)
+    print(scenarios,'simulations checked. Positions across scenarios:', count)
     return d,curves
 
 

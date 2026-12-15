@@ -1,4 +1,4 @@
-"""Local comparison of Gen 5.2/5.3 exits. No network, brokerage or model access."""
+"""Local comparison of QuantLab exits. No network, brokerage or model access."""
 import json
 from pathlib import Path
 import sys
@@ -38,8 +38,9 @@ __SENSITIVITY__
 <p>O cenário alto inclui spread mínimo de US$ 25 por BTC, US$ 2 por BTC de derrapagem a mercado e US$ 6 por lote de ida e volta. A taxa de swap é uma aproximação. Pesquisa retrospectiva sem integração com a conta demo.</p></footer></main>
 <script>
 const d=__DATA__, $=id=>document.getElementById(id);
-const variants=d.exits ? {ORIGINAL:'Original / Original',TRAIL:'Trailing / Trailing',SELL_TRAIL:'Original / Trailing',BE_SELL_TRAIL:'Breakeven / Trailing'} : {ORIGINAL:'Original',BE:'Breakeven',TRAIL:'Trailing',PARTIAL:'Parcial'};
-const palette={ORIGINAL:'#8dacf9',BE:'#f5c476',TRAIL:'#69e0bc',PARTIAL:'#da9cf8',SELL_TRAIL:'#f5c476',BE_SELL_TRAIL:'#da9cf8'};
+const variants=d.filters ? {ORIGINAL:'Sem trailing',SELL_TRAIL:'Sem filtro',TREND:'Tendência',VOL:'Volatilidade',STRENGTH:'Força (ADX)'} :
+ d.exits ? {ORIGINAL:'Original / Original',TRAIL:'Trailing / Trailing',SELL_TRAIL:'Original / Trailing',BE_SELL_TRAIL:'Breakeven / Trailing'} : {ORIGINAL:'Original',BE:'Breakeven',TRAIL:'Trailing',PARTIAL:'Parcial'};
+const palette={ORIGINAL:'#8dacf9',BE:'#f5c476',TRAIL:'#69e0bc',PARTIAL:'#da9cf8',SELL_TRAIL:'#f5c476',BE_SELL_TRAIL:'#da9cf8',TREND:'#69e0bc',VOL:'#da9cf8',STRENGTH:'#ff9991'};
 const fmt=x=>x.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const td=x=>'<td>'+x+'</td>',money=x=>td(fmt(x)),pnl=x=>'<td class="'+(x>0?'pos':x<0?'neg':'')+'">'+fmt(x)+'</td>';
 function draw(){
@@ -57,8 +58,16 @@ function draw(){
  $('grid').innerHTML=rows;$('fees').innerHTML=fees;
  if(d.exits){
   const a=d[stage]['SELL_TRAIL/'+cost],b=d[stage]['BE_SELL_TRAIL/'+cost];
-  $('effect').textContent='Trocar a saída original da compra por breakeven altera o lucro em US$ '+fmt(b.net-a.net)+' e o DD em US$ '+fmt(b.dd-a.dd)+'. A faixa central de 90% da diferença de lucro vai de US$ '+fmt(b.vs_sell_trail[0])+' a US$ '+fmt(b.vs_sell_trail[1])+'.';
-  $('count').textContent=d.excluded[stage].length+' horários de entrada excluídos em comum. A carteira foi recalculada sem entradas que atravessaram lacunas em qualquer cenário. Esta verificação usa informação retrospectiva.';
+  if(d.filters){
+   $('effect').textContent='Diferença no lucro contra o trailing sem filtro, em US$, com faixa central de 90% por reamostragem.';
+   $('effects').innerHTML=Object.keys(d.filters).map(k=>{
+    const v=d[stage][k+'/'+cost], bounds=v.vs_sell_trail;
+    return '<tr>'+td(variants[k])+pnl(v.net-a.net)+money(bounds[0])+money(bounds[1])+money(v.dd-a.dd)+'</tr>';
+   }).join('');
+  }else{
+   $('effect').textContent='Trocar a saída original da compra por breakeven altera o lucro em US$ '+fmt(b.net-a.net)+' e o DD em US$ '+fmt(b.dd-a.dd)+'. A faixa central de 90% da diferença de lucro vai de US$ '+fmt(b.vs_sell_trail[0])+' a US$ '+fmt(b.vs_sell_trail[1])+'.';
+  }
+  $('count').textContent='Horários de entrada excluídos em comum · '+d.excluded[stage].length+'. A carteira foi recalculada sem entradas que atravessaram lacunas em qualquer cenário. Esta verificação usa informação retrospectiva.';
   $('sensitivity').innerHTML=Object.entries(variants).map(([k,title])=>{
    const v=d[stage][k+'/'+cost].clean;
    return '<tr>'+td(title)+td(v.n)+money(v.cost)+pnl(v.net)+money(v.dd)+'</tr>';
@@ -87,10 +96,20 @@ def render(data, target):
         more = more.replace(' (adicional)', '')
     intro = '<p>Leia as saídas na ordem <strong>BUY / SELL</strong>. As duas últimas linhas mantêm o trailing nas vendas e variam apenas a gestão das compras.</p>'
     note = 'Na parcial, até metade sai em 1R e o restante preserva o stop e o alvo de 1,5R.'
+    sensitivity = SENSITIVITY
+    if 'filters' in data:
+        intro = ('<p><strong>BUY original em todas as linhas.</strong> No SELL, cada condição usa o último H1 fechado. '
+                 'Tendência exige EMA20 abaixo da EMA50. Volatilidade exige ATR14 relativo acima da mediana dos 30 dias anteriores. '
+                 'Força exige ADX14 de pelo menos 25. A coluna “Com ajuste” conta vendas com trailing ativado.</p>')
+        table = """<div class="box"><table><thead><tr><th>Filtro</th><th>Δ líquido</th><th>P5 da diferença</th><th>P95 da diferença</th><th>Δ DD</th></tr></thead><tbody id="effects"></tbody></table></div>"""
+        sensitivity = sensitivity.replace('BUY / SELL', 'Venda').replace('<h2>Simulação', table+'<h2>Simulação')
     page = (PAGE.replace('__VERSION__', data['version']).replace('__EXTRA__', more)
             .replace('__INTRO__', intro if hybrid else '')
-            .replace('__SENSITIVITY__', SENSITIVITY if hybrid else '')
+            .replace('__SENSITIVITY__', sensitivity if hybrid else '')
             .replace('__EXIT_NOTE__', 'O alvo permanece em 1,5R.' if hybrid else note))
+    if 'filters' in data:
+        page = page.replace('Breakeven cobre custos estimados acumulados. ', '').replace(
+            'Os dois ajustam o stop para a próxima barra.', 'Uma vez ativado, o trailing continua e os ajustes valem na barra seguinte.')
     target.write_text(page.replace('__DATA__', json.dumps(data,allow_nan=False)), encoding='utf8')
 
 

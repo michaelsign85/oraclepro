@@ -33,7 +33,7 @@ def candidates(hourly, model, params):
     return chosen[chosen.at_s>=VALID]
 
 
-def run_trade(m, at, side, atr, balance, end, arm):
+def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None):
     if arm not in ARMS:
         raise ValueError(arm)
     i = int(np.searchsorted(m.times,at))
@@ -119,6 +119,10 @@ def run_trade(m, at, side, atr, balance, end, arm):
         # Changes start on the NEXT bar. Approved only at a completed close.
         if arm not in ('BE','TRAIL') or (not updates and side*(current-trigger)<-1e-8):
             continue
+        # Gate only the initial activation. Never loosen an existing stop.
+        if (side == -1 and arm == 'TRAIL' and not updates and sell_gate is not None
+                and not sell_gate(t + m.seconds)):
+            continue
         if arm=='BE':
             # Entry spread and entry slip are already in the fill price.
             required = m.fee+m.slip-carry/remaining
@@ -138,7 +142,7 @@ def run_trade(m, at, side, atr, balance, end, arm):
                 legs=legs, updates=updates, gap=gap, marks=marks, touched=touched)
 
 
-def replay(events, tape, end, arm, *, sell_arm=None):
+def replay(events, tape, end, arm, *, sell_arm=None, sell_gate=None):
     trades = []
     capital = sim.CAPITAL
     free = 0
@@ -150,7 +154,7 @@ def replay(events, tape, end, arm, *, sell_arm=None):
             counts['occupied'] += 1
             continue
         exit_rule = sell_arm if r.side == -1 and sell_arm is not None else arm
-        tr = run_trade(tape,r.at_s,r.side,r.atr,capital,end,exit_rule)
+        tr = run_trade(tape,r.at_s,r.side,r.atr,capital,end,exit_rule,sell_gate=sell_gate)
         if not tr:
             counts['skipped'] += 1
             continue
