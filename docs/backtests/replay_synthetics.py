@@ -25,14 +25,39 @@ PERIOD_MINUTES = {'M1': 1, 'M5': 5, 'M15': 15, 'M30': 30, 'H1': 60,
                   'H4': 240, 'D1': 1440, 'W1': 10080, 'MN1': 43200}
 
 
+# The engine imports MT5 at module scope. Keep one offline object across arms,
+# replacing all its quote/account callbacks on each fresh simulation.
+_OFFLINE = SimpleNamespace()
+
+
+def cache_closed_signal(evaluate):
+    """One immutable indicator window per symbol. Never cache risk, fills or quotes."""
+    previous = None
+    result = None
+
+    def current(symbol, df):
+        nonlocal previous, result
+        if previous is None or previous[0] != symbol or previous[1] is not df:
+            result = evaluate(symbol, df)
+            previous = symbol, df
+        return result
+
+    return current
+
+
 def epoch(date):
     return int(datetime.fromisoformat(date).replace(tzinfo=timezone.utc).timestamp())
 
 
 def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_trend_3_of_4=False,
-             allow_m1_gaps=False, boom_allow_opposing_htf=None, boom_require_bearish_h1_low_rsi=False):
+             allow_m1_gaps=False, boom_allow_opposing_htf=None, boom_require_bearish_h1_low_rsi=False,
+             review=None, cache_volatility=False):
     # Import the real decision and risk code only after installing an offline MT5 stub.
-    mt5 = SimpleNamespace(ORDER_TYPE_BUY=0, ORDER_TYPE_SELL=1, **{
+    mt5 = _OFFLINE
+    if sys.modules.get('MetaTrader5', mt5) is not mt5:
+        raise RuntimeError('Run this replay in its own offline process')
+    vars(mt5).clear()
+    vars(mt5).update(ORDER_TYPE_BUY=0, ORDER_TYPE_SELL=1, **{
         f'TIMEFRAME_{label}': value for label, value in PERIOD_MINUTES.items()})
     sys.modules['MetaTrader5'] = mt5
     from main import TradingEngine
@@ -83,7 +108,7 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
         (closing - opening) * volume * spec.trade_contract_size * (1 if side == mt5.ORDER_TYPE_BUY else -1))
 
     def spread(points):
-        return ((points if points > 0 else median) * point) * (1.5 if stress else 1)
+        return points * point * (1.5 if stress else 1)
 
     def mark(bid, gap):
         nonlocal quote
@@ -164,6 +189,8 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
     collector = SimpleNamespace(fetch_ohlcv=bars)
     risk = RiskManager(settings, executor)
     engine = synthetic.AutomaticSyntheticsEngine(settings, collector, risk)
+    if cache_volatility and symbol in SYMBOLS[:2]:
+        engine.volatility.evaluate = cache_closed_signal(engine.volatility.evaluate)
     if symbol == SYMBOLS[2]:
         boom = engine.boom_crash
         evaluate = boom.evaluate
@@ -246,14 +273,22 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
         exit_side = quote.bid if buy else quote.ask
         sign = 1 if buy else -1
         if sign * (exit_side - sl) < spacing - point / 10 or sign * (tp - exit_side) < spacing - point / 10:
-            # The current executor widens both bracket distances after Invalid Stops.
-            extra = max(spec.trade_stops_level * 3, 10) * point
-            sl = round(price - sign * (abs(price - sl) + extra), spec.digits)
-            tp = round(price + sign * (abs(price - tp) + extra), spec.digits)
-            reasons['broker_stop_widened'] += 1
+            reasons['broker_stop_rejected'] += 1
+            return
         fill = price + slips * sign
-        ticket += 1
         volume = decision.recommendedLot
+        if not (volume > 0 and sign * (fill - sl) > 0 and sign * (tp - fill) > 0):
+            reasons['invalid_fill'] += 1
+            return
+        if review is not None:
+            loss = (abs(fill - sl) + slips) * volume * spec.trade_contract_size + volume * commission_rate
+            if not review(now, symbol, decision.selectedStrategy, decision.direction, fill, sl, tp,
+                          quote.ask - quote.bid, loss, balance, bars(timeframe='M5', bars=13)['close']):
+                reasons['review_filtered'] += 1
+                return
+        if hasattr(engine, 'record_open'):
+            engine.record_open(decision)
+        ticket += 1
         position = SimpleNamespace(ticket=ticket, type=side, volume=volume, symbol=symbol,
                                    time=now, price_open=fill, sl=sl, tp=tp, profit=0., swap=0.,
                                    stop_reason='SL', comment='Synth_' + decision.selectedStrategy + '_' + decision.direction,
@@ -261,7 +296,10 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
                                    initial_risk=abs(mt5.order_calc_profit(side, symbol, volume, fill, sl)))
         worker._entry_atr[symbol] = decision.entryATR
 
-    last_gap = spread(median)
+    # Never seed the first quote with a median containing future observations.
+    warmup = frames[1].loc[frames[1].index < start, 'spread']
+    valid = warmup[warmup > 0]
+    last_gap = spread(float(valid.iloc[-1])) if not valid.empty else None
     clock_original = synthetic.datetime
     time_original = time.time
     synthetic.datetime = PlaybackClock
@@ -277,7 +315,13 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
             local_day = (now - 14_400) // 86400
             if day != local_day:
                 day, day_start_balance = local_day, balance
-            gap = spread(candle.spread)
+            if last_gap is None:
+                # No opening quote available; wait for a closed minute with valid spread.
+                if candle.spread > 0:
+                    last_gap = spread(candle.spread)
+                now += 60
+                continue
+            gap = spread(candle.spread) if candle.spread > 0 else last_gap
             mark(candle.open, last_gap)
             if position and now % 86400 == 22 * 3600:
                 rate = spec.swap_long if position.type == 0 else spec.swap_short

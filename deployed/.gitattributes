@@ -1,3 +1,5 @@
 # Keep bytes from the running containers intact on Windows and Linux.
 * -text
 *.keras binary
+# This template intentionally uses CRLF in the checked-in container snapshot.
+dashboard/backend/templates/oracle_dashboard.html whitespace=cr-at-eol,blank-at-eol,blank-at-eof,space-before-tab

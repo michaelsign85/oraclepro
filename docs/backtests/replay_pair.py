@@ -45,16 +45,37 @@ def net_summary(rows):
                 exit_reasons=dict(Counter(row['reason'] for row in rows)))
 
 
-def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
+def replay(settings, market, symbol, model_path, start, end, *, costs, variant, review=None, local_engine=False,
+           exit_rule=None, gold_m5_recovery=False, gold_early_emergency=None, gold_m15_regime=False,
+           neutral_network=False, gold_day_cap=False, gold_entries=None):
+    if (neutral_network or gold_day_cap) and (not local_engine or symbol != 'XAUUSD'):
+        raise ValueError('Offline gold study only')
+    technical_only = model_path is None and not neutral_network
+    if gold_entries is not None and not (technical_only and local_engine and symbol == 'XAUUSD'):
+        raise ValueError('Alternative gold entries are for offline technical studies only')
+    if (technical_only or gold_m5_recovery) and (symbol != 'XAUUSD' or variant):
+        raise ValueError('The gold comparison requires XAUUSD and the reference strategy')
+    if technical_only and gold_m5_recovery:
+        raise ValueError('Test the M5 filter with the reference model')
+    if gold_early_emergency is not None and (symbol != 'XAUUSD' or not local_engine):
+        raise ValueError('The early emergency comparison requires the local gold engine')
+    if gold_m15_regime and symbol != 'XAUUSD':
+        raise ValueError('The M15 regime comparison requires XAUUSD')
+    if exit_rule is not None:
+        import exit_study
+        if not local_engine or variant or symbol != 'BTCUSD' or exit_rule not in exit_study.ARMS:
+            raise ValueError('Exit study requires offline BTCUSD reference engine')
     import numpy as np
     import pandas as pd
-    from backtest import mt5, read_bars, inference_sequences, session_allowed, stop_or_target
+    if local_engine:
+        from market_history import mt5, read_bars, inference_sequences, session_allowed, stop_or_target
+    else:
+        from backtest import mt5, read_bars, inference_sequences, session_allowed, stop_or_target
     from main import TradingEngine
     from modules import automatic_gold as gold_module
     from modules.ai_brain import AIBrain
     from modules.data_collector import DataPipeline
     from modules.risk_manager import RiskManager
-    from tensorflow.keras.models import load_model
 
     bars = {int(key[1:]) * 60 if key.startswith('M') else 3600: read_bars(value)
             for key, value in market['bars'].items()}
@@ -71,8 +92,14 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
     mask = (moments + 300 >= start) & (moments + 300 < end)
     if not mask.any():
         raise ValueError(f'Missing closed M5 signals for {symbol}')
-    probabilities = load_model(model_path, compile=False).predict(sequences[mask], batch_size=512, verbose=0)
-    probabilities = dict(zip(moments[mask] + 300, probabilities.reshape(-1)))
+    signal_times = moments[mask] + 300
+    if technical_only or neutral_network:
+        probabilities = dict.fromkeys(signal_times, 0.5)
+    else:
+        from tensorflow.keras.models import load_model
+
+        predictions = load_model(model_path, compile=False).predict(sequences[mask], batch_size=512, verbose=0)
+        probabilities = dict(zip(signal_times, predictions.reshape(-1)))
 
     balance = peak = INITIAL_BALANCE
     worst = 0.0
@@ -107,8 +134,10 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
         def utcnow(cls):
             return cls.fromtimestamp(now, timezone.utc).replace(tzinfo=None)
 
+    known_spread = bars[60]['spread'].where(bars[60]['spread'] > 0).ffill()
+
     def spread_price(points):
-        value = (points or median) * spec.point
+        value = points * spec.point
         if costs == 'stress':
             return max(value, 25.0) if symbol == 'BTCUSD' else 1.5 * value
         return value
@@ -124,7 +153,7 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
         return records[seconds][max(0, end_index - count):end_index]
 
     def fetch_ohlcv(_symbol=None, timeframe='M5', bars=500, **kwargs):
-        seconds = {'M5': 300, 'H1': 3600}[timeframe]
+        seconds = {'M5': 300, 'H1': 900 if gold_m15_regime else 3600}[timeframe]
         end_index = int(np.searchsorted(closes[seconds], now, side='right'))
         return frames[seconds].iloc[max(0, end_index - bars):end_index]
 
@@ -152,6 +181,8 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
         p = active.pop(key)
         fee = p['volume'] * commission_per_lot
         net = p['sign'] * (price - p['entry']) * size(p) + p['swap'] - fee
+        if exit_rule is not None:
+            exit_study.settle(p, net)
         balance += net
         last_result = net
         consecutive_losses = consecutive_losses + 1 if net < 0 else 0
@@ -189,6 +220,14 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
     risk = RiskManager(settings, executor)
     collector = SimpleNamespace(fetch_ohlcv=fetch_ohlcv)
     automatic_gold = gold_module.AutomaticGoldEngine(settings, collector, risk)
+    if gold_entries is not None:
+        # Keep the same sizing, stop and position management as the technical arm.
+        def select(regime, ind, ai_direction):
+            strategy, side = gold_entries[now]
+            if regime != ('TREND_UP' if side == 'BUY' else 'TREND_DOWN'):
+                return 'NO_TRADE', None, 'H1'
+            return strategy, side, 'M5/H1'
+        automatic_gold._select_strategy = select
     overview = SimpleNamespace(_settings=settings, executor=executor, collector=collector, pipeline=pipe,
                                brain=brain, _smart_profit_guard=None, _last_trade_time={},
                                orchestrator=SimpleNamespace(on_error=lambda *_: None))
@@ -198,6 +237,14 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
 
     def try_open():
         nonlocal last_order, last_direction, probability
+        if gold_entries is not None and now not in gold_entries:
+            return
+        if gold_day_cap:
+            floating = sum(p['sign'] * (mark(p) - p['entry']) * size(p) + p['swap']
+                           for p in active.values())
+            if balance + floating <= day_balance * (1 - settings.automatic_gold.dailyLossLimitPct / 100):
+                counters['DAILY_LIMIT'] += 1
+                return
         cooldown = 3600 if consecutive_losses >= 3 else 1800 if last_result < 0 else 900
         if now - last_order < cooldown or len(active) >= settings.trading.max_positions_per_symbol:
             return
@@ -206,12 +253,16 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
         if len(frame) < 60 or frame.index[-1] != now - 300:
             return
         probability = float(probabilities[now])
-        signal = brain.generate_signal(frame, None, symbol=symbol)
-        direction = signal.direction
+        if technical_only:
+            direction = 'NEUTRAL'
+            confidence = settings.automatic_gold.minConfidenceScore
+        else:
+            signal = brain.generate_signal(frame, None, symbol=symbol)
+            direction, confidence = signal.direction, signal.confidence
         strategy = 'ORACLE'
         if symbol == 'XAUUSD':
             old_trade_time = automatic_gold._last_trade_time
-            decision = automatic_gold.generate_decision(signal.confidence, direction if direction != 'NEUTRAL' else None)
+            decision = automatic_gold.generate_decision(confidence, direction if direction != 'NEUTRAL' else None)
             if not decision.allowed:
                 return
             direction = decision.direction
@@ -221,6 +272,14 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
                 counters['GOLD_FILTERED'] += 1
                 automatic_gold._last_trade_time = old_trade_time
                 return
+            if gold_m5_recovery and strategy == 'AI_CONFIRMED':
+                indicators = automatic_gold._compute_indicators(fetch_ohlcv(symbol, 'M5', bars=200))
+                hist, previous = indicators['macd_hist'], indicators['macd_hist_prev']
+                against = (hist > 0 and hist > previous) if direction == 'SELL' else (hist < 0 and hist < previous)
+                if against:
+                    counters['GOLD_M5_RECOVERY_FILTERED'] += 1
+                    automatic_gold._last_trade_time = old_trade_time
+                    return
             sl, tp, volume = decision.stopLoss, decision.takeProfit, decision.recommendedLot
         else:
             if direction not in ('BUY', 'SELL'):
@@ -244,8 +303,6 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
             if abs(reference - sl) < 1.5 * (quote.ask - quote.bid):
                 return
         sign = 1 if direction == 'BUY' else -1
-        if symbol == 'XAUUSD':
-            last_order = now
         correct_side = (sl < quote.bid < quote.ask < tp if sign == 1 else tp < quote.bid < quote.ask < sl)
         if not correct_side or not spec.volume_min <= volume <= settings.trading.lot_size + 1e-8:
             return
@@ -255,6 +312,18 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
                 or sign * (tp - (quote.bid if sign == 1 else quote.ask)) < minimum_distance - 1e-8):
             return
         entry = (quote.ask if sign == 1 else quote.bid) + sign * slip
+        if review is not None:
+            loss = (abs(entry - sl) + slip) * volume * spec.trade_contract_size + volume * commission_per_lot
+            equity = balance + sum(p['sign'] * (mark(p) - p['entry']) * size(p) + p['swap']
+                                   - p['volume'] * commission_per_lot for p in active.values())
+            if not review(now, symbol, strategy, direction, entry, sl, tp, quote.ask - quote.bid,
+                          loss, equity, frame['close'].tail(13)):
+                counters['REVIEW_FILTERED'] += 1
+                if symbol == 'XAUUSD':
+                    automatic_gold._last_trade_time = old_trade_time
+                return
+        if symbol == 'XAUUSD' and hasattr(automatic_gold, 'record_open'):
+            automatic_gold.record_open(decision)
         counters['OPENED'] += 1
         active[counters['OPENED']] = dict(entry=entry, entry_at=now, direction=direction, sign=sign,
                                          initial_sl=sl, sl=sl, tp=tp, volume=volume, swap=0.0,
@@ -288,13 +357,19 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
                 day_balance, prior_day = balance, day
             if previous and active:
                 apply_rollover(previous, now)
+            if not math.isfinite(known_spread.at[now]):
+                continue
             if (now in probabilities and previous and previous.Index + 60 == now and session_allowed(now, settings)
                     and balance > day_balance * (1 - settings.risk.max_daily_loss_pct / 100)):
-                set_quote(candle.open, spread_price(previous.spread))
+                set_quote(candle.open, spread_price(known_spread.at[previous.Index]))
                 try_open()
-            spread = spread_price(candle.spread)
+            spread = spread_price(known_spread.at[now])
             for key, p in list(active.items()):
                 hit = stop_or_target(p, candle, spread, slip)
+                if exit_rule is not None:
+                    gap = previous is not None and previous.Index + 60 != now
+                    exit_study.observe(p, candle, spread, slip, size(p), p['volume'] * commission_per_lot,
+                                       hit, bool(gap))
                 if hit:
                     price, label = hit
                     close(key, price, label, 0 if label == 'TP' else slip)
@@ -309,13 +384,28 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant):
                 reason = 'TRAILING'
                 risk.apply_trailing_stop()
                 reason = 'SPM'
-                risk.smart_position_monitor()
-                if now in probabilities:
+                if gold_early_emergency is None:
+                    risk.smart_position_monitor()
+                else:
+                    risk.smart_position_monitor(gold_early_emergency=gold_early_emergency)
+                if not technical_only and now in probabilities:
                     probability = float(probabilities[now])
                     reason = 'AIRA'
                     TradingEngine._ai_position_reanalyze(overview)
                 reason = 'EARLY_EXIT'
                 TradingEngine._check_early_exit(overview)
+                # Existing exits take precedence. A new stop can only trigger next minute.
+                if exit_rule is not None and exit_rule != 'PULLBACK':
+                    reason = exit_rule
+                    for key, p in list(active.items()):
+                        action = exit_study.action(exit_rule, p, now, mark(p), slip, size(p),
+                                                   p['volume'] * commission_per_lot, spec.trade_tick_size,
+                                                   minimum_distance)
+                        if action == 'close':
+                            market_close(key)
+                            counters[exit_rule] += 1
+                        elif action is not None:
+                            modify(key, round(action, spec.digits), p['tp'])
                 last_order = max(last_order, overview._last_trade_time.get(symbol, last_order))
             previous = candle
         for key in list(active):

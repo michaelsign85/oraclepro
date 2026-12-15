@@ -17,7 +17,7 @@
     let controlReading = false;
     let controlRevision = 0;
     let settingsDirty = false;
-    let logLines = [];
+    let logsRequest = null;
     const profileName = { classic: 'Forex, Metais e Cripto', gold: 'Automatic Gold', forex: 'Forex', crypto: 'Cripto', synthetic: 'Sintéticos' };
     const markets = { gold: ['XAUUSD'], forex: ['EURUSD', 'GBPUSD', 'USDJPY'], crypto: ['BTCUSD'] };
 
@@ -30,6 +30,7 @@
         page.classList.add('active');
         nav.classList.add('active');
         document.getElementById('pageTitle').textContent = nav.textContent.trim();
+        if (pageId === 'quantlab') return refreshLab();
         if (pageId !== 'logs' && pageId !== 'positions') refreshControl();
         if (pageId === 'logs' || pageId === 'dashboard') refreshLogs();
         if (pageId === 'positions') refreshMt5();
@@ -45,14 +46,56 @@
         tab.classList.add('active');
     }
 
+    let labRevision = 0;
+    function clearLab() {
+        labRevision++;
+        get('lab-report').hidden = true;
+        get('lab-report').removeAttribute('srcdoc');
+        get('lab-status').textContent = '';
+    }
+
+    async function refreshLab() {
+        clearLab();
+        const revision = labRevision;
+        const token = accessToken;
+        if (!token) return;
+        get('lab-status').textContent = 'Carregando estudo de risco…';
+        try {
+            const response = await fetch('/quantlab/risk', {
+                headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', redirect: 'error'
+            });
+            if (revision !== labRevision || token !== accessToken) return;
+            if (response.status === 401) return signOut('Sessão expirada. Entre novamente.');
+            if (response.status === 403) {
+                get('lab-status').textContent = 'Relatório disponível apenas para o titular da conta demo.';
+                return;
+            }
+            if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) throw new Error();
+            const html = await response.text();
+            if (revision !== labRevision || token !== accessToken) return;
+            get('lab-status').textContent = '';
+            get('lab-report').srcdoc = html;
+            get('lab-report').hidden = false;
+        } catch {
+            if (revision === labRevision && token === accessToken) {
+                get('lab-status').textContent = 'Relatório indisponível. Confira a publicação do QuantLab e use Recarregar.';
+            }
+        }
+    }
+
     function signOut(message = '') {
         accessToken = null;
+        clearLab();
         clearInterval(mt5Poll);
         controlPending = false;
         controlReading = false;
         controlRevision++;
         settingsDirty = false;
-        logLines = [];
+        logsRequest?.controller.abort();
+        logsRequest = null;
+        get('logViewer').textContent = 'Aguardando logs da VPS.';
+        get('logsStatus').textContent = '';
+        get('dashboardLogs').textContent = 'Logs do motor indisponíveis.';
         setControl(null);
         get('bot-control-message').textContent = '';
         showMt5Status(false);
@@ -123,12 +166,15 @@
             amount.format(position.sl), amount.format(position.tp), currency.format(position.profit),
             clock.format(new Date(position.time * 1000)), closeButton(position)
         ]);
-        renderTrades('dealsBody', data.deals, 9, 'Nenhuma operação recente.',
-                     'Histórico indisponível.', (deal) => [
-            deal.ticket, deal.symbol, deal.type === 0 ? 'Compra' : 'Venda', amount.format(deal.volume),
-            amount.format(deal.price), currency.format(deal.profit), currency.format(deal.swap),
-            clock.format(new Date(deal.time * 1000)), ['Entrada', 'Saída', 'Reversão', 'Saída'][deal.entry] ?? '—'
-        ]);
+        renderTrades('dealsBody', data.deals, 12, 'Nenhuma operação recente.',
+                     'Histórico indisponível.', (deal) => {
+            const cashflows = [deal.profit, deal.swap, deal.commission, deal.fee];
+            const net = cashflows.every(Number.isFinite) ? cashflows.reduce((total, value) => total + value, 0) : null;
+            const amounts = [...cashflows, net].map((value) => Number.isFinite(value) ? currency.format(value) : '—');
+            return [deal.ticket, deal.symbol, deal.type === 0 ? 'Compra' : 'Venda', amount.format(deal.volume),
+                amount.format(deal.price), ...amounts, clock.format(new Date(deal.time * 1000)),
+                ['Entrada', 'Saída', 'Reversão', 'Saída'][deal.entry] ?? '—'];
+        });
     }
 
     function selectable(field, available, selected, match) {
@@ -327,7 +373,8 @@
     }
 
     function refreshVisibleControl() {
-        if (get('page-logs').classList.contains('active')) return refreshLogs();
+        if (get('page-logs').classList.contains('active')) return get('logsLive').checked ? refreshLogs() : undefined;
+        if (get('page-dashboard').classList.contains('active')) return Promise.all([refreshControl(), refreshLogs()]);
         return refreshControl();
     }
 
@@ -352,33 +399,43 @@
         }
     }
 
-    function renderLogs() {
-        const filter = get('logFilter').value;
-        const newestFirst = logLines.slice().reverse();
-        const visible = newestFirst.filter((line) => !filter || line.includes(`| ${filter}`)).join('\n') || 'Nenhum log para este filtro.';
-        if (get('logViewer').textContent !== visible) get('logViewer').textContent = visible;
-        get('dashboardLogs').textContent = newestFirst.slice(0, 8).join('\n') || 'Aguardando atividade do motor.';
-        get('dashboardLogs').style.whiteSpace = 'pre-wrap';
-    }
-
     async function refreshLogs() {
         const token = accessToken;
-        if (!token) return;
+        const full = get('page-logs').classList.contains('active');
+        if (!token || (!full && !get('page-dashboard').classList.contains('active'))) return;
+        const query = new URLSearchParams({ view: 'logs', limit: full ? get('logLimit').value : '8' });
+        if (full) {
+            query.set('kind', get('logKind').value);
+            query.set('level', get('logFilter').value);
+            query.set('query', get('logQuery').value.trim());
+        }
+        const key = query.toString();
+        if (logsRequest?.key === key) return;
+        logsRequest?.controller.abort();
+        const pending = { key, controller: new AbortController() };
+        logsRequest = pending;
         try {
-            const response = await fetch('/mt5/demo/control?view=logs', {
+            const response = await fetch(`/mt5/demo/control?${key}`, {
                 headers: { Authorization: `Bearer ${token}` },
-                cache: 'no-store'
+                cache: 'no-store', signal: pending.controller.signal
             });
-            if (accessToken !== token) return;
+            if (accessToken !== token || logsRequest !== pending) return;
             if (response.status === 401) return signOut('Sua sessão expirou. Entre novamente.');
             if (!response.ok) throw new Error();
             const data = await response.json();
-            if (accessToken === token) {
-                logLines = data.logs || [];
-                renderLogs();
-            }
+            if (accessToken !== token || logsRequest !== pending) return;
+            if (!Array.isArray(data.logs)) throw new Error();
+            const viewer = get(full ? 'logViewer' : 'dashboardLogs');
+            const text = data.logs.slice().reverse().join('\n') || 'Nenhum registro para os filtros selecionados.';
+            if (viewer.textContent !== text) viewer.textContent = text;
+            if (full) get('logsStatus').textContent = `${data.logs.length} registros · mais recentes primeiro`;
+            else viewer.style.whiteSpace = 'pre-wrap';
         } catch {
-            if (accessToken === token) get('logViewer').textContent = 'Logs indisponíveis. Use Atualizar para tentar novamente.';
+            if (accessToken === token && logsRequest === pending) {
+                get(full ? 'logsStatus' : 'dashboardLogs').textContent = 'Logs indisponíveis. Use Atualizar para tentar novamente.';
+            }
+        } finally {
+            if (logsRequest === pending) logsRequest = null;
         }
     }
 
@@ -451,7 +508,9 @@
     get('btnStop').addEventListener('click', () => refreshControl('pause'));
     get('btnStartTrade').addEventListener('click', () => refreshControl('resume'));
     get('btnStartTrain').addEventListener('click', () => refreshControl('train'));
-    get('logFilter').addEventListener('change', renderLogs);
-    get('refreshLogs').addEventListener('click', refreshLogs);
-    get('oracle-refresh').addEventListener('click', () => Promise.all([refreshMt5(), refreshControl(), refreshLogs()]));
+    get('logsFilters').addEventListener('submit', (event) => { event.preventDefault(); refreshLogs(); });
+    for (const id of ['logFilter', 'logKind', 'logLimit']) get(id).addEventListener('change', refreshLogs);
+    get('logsLive').addEventListener('change', (event) => { if (event.target.checked) refreshLogs(); });
+    get('oracle-refresh').addEventListener('click', () => get('page-quantlab').classList.contains('active')
+        ? refreshLab() : Promise.all([refreshMt5(), refreshControl(), refreshLogs()]));
 })();

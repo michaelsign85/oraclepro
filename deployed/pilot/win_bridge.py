@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from uuid import uuid4
 
 import MetaTrader5 as mt5
 import numpy as np
@@ -66,7 +67,7 @@ def managed_position(ticket):
     return next((p for p in positions or () if p.magic == BOT_MAGIC and p.symbol in SYMBOLS), None)
 
 
-def validate_order(request, terminal, account, manual=False):
+def validate_order(request, terminal, account, manual=False, *, quote=None):
     if not (demo_trade_allowed(terminal, account) and (manual or ORDER_SWITCH.is_file())):
         return reject('Execução demo desativada')
     if not isinstance(request, dict) or request.get('magic') != BOT_MAGIC or request.get('symbol') not in SYMBOLS:
@@ -79,6 +80,8 @@ def validate_order(request, terminal, account, manual=False):
     tick, info = fresh_quote(symbol), mt5.symbol_info(symbol)
     if not tick or not info:
         return reject('Cotação recente indisponível')
+    if quote is not None and request.get('action') == mt5.TRADE_ACTION_DEAL:
+        quote.update(bid=tick.bid, ask=tick.ask, quote_time=tick.time)
     if request.get('action') == mt5.TRADE_ACTION_SLTP and position and not manual:
         if set(request) != {'action', 'symbol', 'position', 'sl', 'tp', 'magic'}:
             return reject('Campos inválidos para atualização do stop')
@@ -149,16 +152,26 @@ def submit(method, request, terminal, account, manual=False):
     if time.monotonic() - uncertain_orders.get(key, -3600) < 300:
         return reject('Aguardando confirmação da tentativa anterior')
     terminal, account = demo_session()
-    rejection = validate_order(request, terminal, account, manual)
+    quote = {}
+    rejection = validate_order(request, terminal, account, manual, quote=quote)
     if rejection:
         return rejection
+    attempt = uuid4().hex
+    submission = {'at': int(time.time()), 'symbol': symbol, 'event': 'submit', 'attempt': attempt,
+                  'action': request['action'], 'position': request.get('position')}
+    if quote:
+        submission.update(quote, side=request['type'], requested_price=request['price'],
+                          requested_volume=request['volume'])
     with ORDER_AUDIT.open('a', encoding='utf-8') as audit:
-        audit.write(json.dumps({'at': int(time.time()), 'symbol': symbol, 'event': 'submit',
-                                'action': request['action'], 'position': request.get('position')}) + '\n')
+        audit.write(json.dumps(submission) + '\n')
         audit.flush()
         result = mt5.order_send(request)
-        audit.write(json.dumps({'at': int(time.time()), 'symbol': symbol, 'event': 'result',
-                                'code': result.retcode if result else None}) + '\n')
+        outcome = {'at': int(time.time()), 'symbol': symbol, 'event': 'result', 'attempt': attempt,
+                   'code': result.retcode if result else None}
+        if result and quote:
+            outcome.update(deal=result.deal, order=result.order, filled_price=result.price,
+                           filled_volume=result.volume)
+        audit.write(json.dumps(outcome) + '\n')
     if not result or result.retcode == mt5.TRADE_RETCODE_TIMEOUT:
         uncertain_orders[key] = time.monotonic()
     if not result:
@@ -189,7 +202,7 @@ def dashboard_snapshot(terminal, account):
     now = datetime.now(timezone.utc)
     deals = mt5.history_deals_get(now - timedelta(days=7), now)
     pfields = ('ticket', 'symbol', 'type', 'volume', 'price_open', 'price_current', 'sl', 'tp', 'profit', 'time')
-    dfields = ('ticket', 'symbol', 'type', 'volume', 'price', 'profit', 'swap', 'time', 'entry')
+    dfields = ('ticket', 'symbol', 'type', 'volume', 'price', 'profit', 'swap', 'commission', 'fee', 'time', 'entry')
     return {
         'connected': True, 'server': 'Deriv-Demo', 'currency': account.currency,
         'balance': account.balance, 'equity': account.equity, 'profit': account.profit,

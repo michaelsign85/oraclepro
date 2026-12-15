@@ -197,6 +197,7 @@ class AutomaticGoldConfig:
     enabled: bool = False
     tradingMode: str = "manual"
     symbol: str = "XAUUSD"
+    earlyEmergencyExit: bool = False
     riskProfile: str = "conservador"
     autoSelectTimeframe: bool = True
     autoSelectStrategy: bool = True
@@ -414,6 +415,7 @@ class VolatilityStrategyConfig:
 class AutomaticSyntheticsConfig:
     """Configuração do motor de sintéticos (Boom/Crash + Volatility)."""
     enabled: bool = False
+    weekend_only: bool = False
     tradingMode: str = "manual"
     riskProfile: str = "moderado"
     symbols_boom_crash: List[str] = field(default_factory=lambda: [

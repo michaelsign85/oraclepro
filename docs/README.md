@@ -5,6 +5,15 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 - [Avanços e situação atual do Oracle Pro](avancos-oraclepro.md)
 - [Acesso, diagnóstico e manutenção na Hostinger](operacao-hostinger.md)
 
+## QuantLab
+
+- [Gen 4: valor esperado, fluxo agressor, funding e auditoria do Astra](backtests/quantlab-gen4-ev.md)
+- [Gen 3: meta-labeling e registro de observações futuras](backtests/quantlab-gen3-meta.md)
+- [Gen 2: pesquisa independente com BTC/USDT à vista](backtests/quantlab-gen2-spot.md)
+- [Risco e regimes em três mercados](backtests/quantlab-regimes-risco.md)
+- [Estudo de saídas do Bitcoin](backtests/quantlab-btc-saidas.md)
+- [Seleção de entradas com o Astra](backtests/quantlab-btc-astra-survey.md)
+
 ## Dezembro de 2026
 
 - [Operações iniciais na Deriv Demo](backtests/2026-12-12-deriv-demo.md)

@@ -6,6 +6,7 @@ Envio de ordens Buy/Sell ao MetaTrader 5 com validação pré-envio.
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional
@@ -150,7 +151,10 @@ class OrderExecutor:
         Retorna OrderResult com detalhes da operação.
         """
         symbol = symbol or self._cfg.symbol
-        volume = volume or self._cfg.lot_size
+        volume = self._cfg.lot_size if volume is None else volume
+        if not all(math.isfinite(v) and v > 0 for v in (volume, sl, tp)):
+            return OrderResult(False, 0, symbol, direction, volume, 0, sl, tp,
+                               'Volume ou proteções inválidos', -1, datetime.utcnow())
 
         if not self._validate_pre_trade(symbol):
             return OrderResult(
@@ -176,7 +180,11 @@ class OrderExecutor:
         else:
             raise ValueError(f"Direção inválida: {direction}")
 
-        # Usa o nome do broker para a ordem (mapeamento transparente)
+        bracket_ok = (sl < tick.bid < tick.ask < tp if direction.upper() == 'BUY'
+                      else tp < tick.bid < tick.ask < sl)
+        if not bracket_ok:
+            return OrderResult(False, 0, symbol, direction, volume, price, sl, tp,
+                               'Cotação ou proteções incompatíveis', -1, datetime.utcnow())
         broker_sym = self._settings.resolve_broker_symbol(symbol)
         request = {
             "action": mt5.TRADE_ACTION_DEAL,
@@ -196,30 +204,12 @@ class OrderExecutor:
         # ── Pré-validação: evita Retcode 10016 (Invalid Stops) ───────────────
         # order_check() simula a ordem sem enviar — detecta stops inválidos
         check = mt5.order_check(request)
-        if check is not None and check.retcode not in (0, mt5.TRADE_RETCODE_DONE):
-            # Retcode 10016 = Invalid stops — tentar corrigir com margem extra
-            if check.retcode == 10016:
-                broker_sym = self._settings.resolve_broker_symbol(symbol)
-                info = mt5.symbol_info(broker_sym)
-                if info is not None:
-                    extra_margin = max(info.trade_stops_level * 3, 10) * info.point
-                    if direction.upper() == "BUY":
-                        sl = round(price - (abs(price - sl) + extra_margin), info.digits)
-                        tp = round(price + (abs(tp - price) + extra_margin), info.digits)
-                    else:
-                        sl = round(price + (abs(sl - price) + extra_margin), info.digits)
-                        tp = round(price - (abs(price - tp) + extra_margin), info.digits)
-                    request["sl"] = sl
-                    request["tp"] = tp
-                    logger.warning(
-                        "[%s] Stops ALARGADOS por order_check 10016: SL=%.5f | TP=%.5f | extra_margin=%.2f",
-                        symbol, sl, tp, extra_margin,
-                    )
-            else:
-                logger.warning(
-                    "[%s] order_check rejeitou pré-envio: retcode=%d | %s",
-                    symbol, check.retcode, check.comment,
-                )
+        # Nunca aumentar a distância ao stop depois de dimensionar o lote.
+        if check is None or check.retcode not in (0, mt5.TRADE_RETCODE_DONE):
+            code = getattr(check, 'retcode', -1)
+            logger.warning('[%s] Entrada recusada na pré-validação: %s', symbol, code)
+            return OrderResult(False, 0, symbol, direction, volume, price, sl, tp,
+                               'Pré-validação indisponível ou rejeitada', code, datetime.utcnow())
 
         result = mt5.order_send(request)
         if result is None:
@@ -257,6 +247,14 @@ class OrderExecutor:
                 result.retcode, result.comment,
             )
 
+        if success:
+            # Only a copy of a confirmed fill; no model, no decision returned to the engine.
+            try:
+                from quantlab.capture import observe
+                observe(mt5, symbol, broker_sym, direction.upper(), comment,
+                        int(tick.time), result.price, sl, tp, tick.ask - tick.bid, volume)
+            except Exception:
+                logger.warning('Observador opcional indisponível; execução já confirmada.')
         return order_result
 
     # ── Fechar Posição ───────────────────────────────────────────────────────

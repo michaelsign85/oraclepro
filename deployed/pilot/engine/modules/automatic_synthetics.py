@@ -2098,6 +2098,10 @@ class AutomaticSyntheticsEngine:
 
     # ── Filtros ──────────────────────────────────────────────────────────────
 
+    def record_open(self, decision: SyntheticDecision) -> None:
+        self._last_trade_time[decision.symbol] = datetime.utcnow()
+        self._last_opened_dir[decision.symbol] = decision.direction
+
     def _check_cooldown(self, symbol: str) -> bool:
         """Verifica cooldown adaptativo (v4): depende do resultado recente."""
         last = self._last_trade_time.get(symbol)
@@ -2935,10 +2939,6 @@ class AutomaticSyntheticsEngine:
                         allowed=False, symbol=symbol, category=category,
                         blockReason=f"VOL guard_final: lot={lot:.2f} SL_efetivo={effective_sl_dist:.0f}pts → ${loss_at_effective_sl:.2f} > ${vol_max_loss:.0f}"
                     )
-
-        # Registrar trade time
-        self._last_trade_time[symbol] = datetime.utcnow()
-        self._last_opened_dir[symbol] = direction
 
         # Regime para log (v4: ADX-based)
         regime = regime_for_lot

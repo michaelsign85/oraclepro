@@ -1,0 +1,92 @@
+"""Serve the real dashboard routes against fake identity and no broker/database clients."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock, patch
+
+import risk_report
+
+
+def snapshot():
+    risk = dict(p05=-10, p50=0, p95=30, loss_pct=41, dd95=20, drop500_pct=0, delta05=-2, delta95=8)
+    rows = [dict(cost=c, arm=a, trades=6, net=8.35, drawdown=4.8, risk=risk)
+            for c in ('base','stress') for a in ('motor','guard','REG_100')]
+    return dict(schema='quantlab-risk-v1', block=2, paths=10000, studies=[dict(
+        start='2026-01-09', end='2026-01-17', training_start='2026-01-01', training_end='2026-01-09',
+        symbol='BTCUSD', choice='REG_100', flags=['SMALL_SAMPLE'], rows=rows, raw='private-not-for-output')])
+
+
+class DashboardTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        auth = Mock()
+        auth.get_authenticated_user.side_effect = lambda token: NS(id=token) if token in ('owner','other') else None
+        services = {'config': NS(ORACLE_PUBLIC_ORIGIN='http://localhost'), 'auth_service': auth,
+                    'settings_service': Mock(), 'deriv_service': Mock(), 'ai_service': Mock()}
+        spec = importlib.util.spec_from_file_location('test_dashboard_app', risk_report.BACKEND / 'app.py')
+        mod = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {**services, 'test_dashboard_app': mod}):
+            spec.loader.exec_module(mod)
+        mod.app.testing = True
+        cls.client = mod.app.test_client()
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.report = Path(folder.name) / 'risk.json'
+        self.report.write_text(json.dumps(snapshot()))
+        env = patch.dict(os.environ, ORACLE_QUANTLAB_REPORT=str(self.report), ORACLE_MT5_DEMO_OWNER_ID='owner')
+        env.start()
+        self.addCleanup(env.stop)
+
+    def fetch(self, token):
+        return self.client.get('/quantlab/risk', headers={'Authorization':'Bearer '+token})
+
+    def test_owner_only_and_no_cache(self):
+        for token, expected in [('',401), ('expired',401), ('other',403), ('owner',200)]:
+            res = self.fetch(token)
+            self.assertEqual(res.status_code, expected)
+            self.assertIn('no-store', res.headers['Cache-Control'])
+            self.assertEqual('BTCUSD' in res.text, expected == 200)
+            self.assertNotIn('private-not-for-output', res.text)
+        self.assertEqual(self.client.post('/quantlab/risk').status_code,405)
+        os.environ.pop('ORACLE_MT5_DEMO_OWNER_ID')
+        self.assertEqual(self.fetch('owner').status_code,403)
+
+    def test_offline_and_authenticated_view_share_template(self):
+        response = self.fetch('owner')
+        self.assertEqual(response.text.strip(), risk_report.render_report(snapshot()).strip())
+        self.assertIn('Amostra curta',response.text)
+        self.assertNotIn('<script',response.text)
+        page = self.client.get('/').text
+        self.assertIn('id="page-quantlab"',page)
+        self.assertIn('data-oracle-page="quantlab"',page)
+        self.assertIn('sandbox=""',page)
+        self.assertNotIn('BTCUSD · REG_100',page)
+
+    def test_invalid_oversized_or_missing_report_is_not_served(self):
+        bad = snapshot()
+        bad['studies'][0]['rows'][0]['arm'] = '<img onerror=alert(1)>'
+        for value in ['{', 'x'*131073, json.dumps(bad)]:
+            self.report.write_text(value)
+            response = self.fetch('owner')
+            self.assertEqual(response.status_code, 503)
+            self.assertNotIn('onerror',response.text)
+            self.assertNotIn(str(self.report),response.text)
+        os.environ.pop('ORACLE_QUANTLAB_REPORT')
+        self.assertEqual(self.fetch('owner').status_code,503)
+
+    def test_duplicate_and_nonfinite_metrics_rejected(self):
+        data = snapshot()
+        data['studies'][0]['rows'][1]['risk']['loss_pct'] = float('nan')
+        with self.assertRaises(ValueError):
+            risk_report.render_report(data)
+        data = snapshot()
+        data['studies'][0]['rows'].append(data['studies'][0]['rows'][0])
+        with self.assertRaises(ValueError):
+            risk_report.render_report(data)

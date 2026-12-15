@@ -369,6 +369,7 @@
     "enabled": true,
     "tradingMode": "automatic_gold",
     "symbol": "XAUUSD",
+    "earlyEmergencyExit": true,
     "riskProfile": "moderado",
     "autoSelectTimeframe": true,
     "autoSelectStrategy": true,
@@ -481,6 +482,7 @@
   },
   "automatic_synthetics": {
     "enabled": false,
+    "weekend_only": true,
     "tradingMode": "manual",
     "riskProfile": "moderado",
     "symbols_boom_crash": [
@@ -538,6 +540,7 @@
       "grid_spacing_atr": 0.5
     },
     "volatility_strategy": {
+      "vol75_confirm_reversal_macd_sign": true,
       "ema_spans": [
         8,
         21,

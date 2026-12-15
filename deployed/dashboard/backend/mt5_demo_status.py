@@ -53,6 +53,8 @@ def safe_rows(rows, numeric_fields, history=False):
         if history:
             entry = row.get('entry')
             fields['entry'] = entry if type(entry) is int and entry in (0, 1, 2, 3) else None
+            for key in ('commission', 'fee'):
+                fields[key] = row[key] if safe_number(row.get(key)) else None
         result.append(fields)
     return result
 
@@ -93,7 +95,16 @@ def demo_control():
     owner = os.getenv('ORACLE_MT5_DEMO_OWNER_ID')
     if not owner or str(user.id) != owner:
         return jsonify(error='Controle disponível para o titular da conta demo.'), 403
-    command = 'logs' if request.args.get('view') == 'logs' else 'status'
+    command = 'status'
+    max_response = 24000
+    if request.method == 'GET' and request.args.get('view') == 'logs':
+        command = {'action': 'logs', 'limit': request.args.get('limit', 300, type=int),
+                   'level': request.args.get('level', ''), 'kind': request.args.get('kind', ''),
+                   'query': request.args.get('query', '')}
+        if (not 1 <= command['limit'] <= 1000 or len(command['query']) > 80
+                or len(command['kind']) > 12 or len(command['level']) > 8):
+            return jsonify(error='Filtros de log inválidos.'), 400
+        max_response = 5 * 1024 * 1024
     if request.method == 'POST':
         if not 0 < (request.content_length or 0) <= 3072:
             return jsonify(error='Comando inválido.'), 400
@@ -108,7 +119,7 @@ def demo_control():
             client.connect('/run/oracle-mt5/control.sock')
             client.sendall(json.dumps(command).encode() + b'\n')
             with client.makefile('rb') as stream:
-                result = json.loads(stream.readline(24000))
+                result = json.loads(stream.readline(max_response))
     except (OSError, ValueError):
         return jsonify(error='Controle da VPS indisponível.'), 503
     response = jsonify(result)

@@ -23,6 +23,12 @@ WORKER = STATE / 'enable-oracle-soak'
 DIRECTORY = STATE / 'training'
 REPORT = DIRECTORY / 'status.json'
 LOCK = DIRECTORY / 'training.lock'
+LOG_LEVELS = {'DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'}
+LOG_KINDS = {
+    'decision': re.compile(r'\bsinal:|\b(?:bloquead[oa]|vet[oa]|sem sinal|no_trade)\b|intervalo entre operações|limite diário', re.I),
+    'execution': re.compile(r'\|\s*oracle_pro\.execution\s*\||\bexecutando\b', re.I),
+    'management': re.compile(r'\b(?:SPM|AIRA|breakeven|trailing|micro-trail|spike protection)\b', re.I),
+}
 child = None
 
 
@@ -87,13 +93,56 @@ def store_runtime(config):
         stop_worker()
 
 
-def log_tail():
+def recent_log_lines():
     path = STATE / 'oracle-engine.log'
+    remaining = 3 * 1024 * 1024
+    for log in (path, *(path.with_suffix(f'.log.{index}') for index in range(1, 4))):
+        if not remaining:
+            break
+        try:
+            source = log.open('rb')
+        except FileNotFoundError:
+            continue
+        with source:
+            cursor = source.seek(0, os.SEEK_END)
+            partial = b''
+            while cursor and remaining:
+                chunk_size = min(cursor, remaining, 64 * 1024)
+                cursor -= chunk_size
+                remaining -= chunk_size
+                source.seek(cursor)
+                partial, *rows = (source.read(chunk_size) + partial).split(b'\n')
+                for row in reversed(rows):
+                    if row:
+                        yield row.decode('utf-8', errors='replace').rstrip('\r')
+            if not cursor and partial:
+                yield partial.decode('utf-8', errors='replace').rstrip('\r')
+
+
+def log_tail(limit=75, level='', kind='', query=''):
+    if (type(limit) is not int or not 1 <= limit <= 1000 or level not in ('', *LOG_LEVELS)
+            or kind not in ('', *LOG_KINDS) or not isinstance(query, str) or len(query) > 80):
+        raise ValueError('Filtros de log inválidos.')
+    pattern = LOG_KINDS.get(kind)
+    query = query.strip().casefold()
+
+    def filtered(line):
+        line = re.sub(r'(?i)(conta:\s*)\d+', r'\1••••', line)
+        fields = line.split('|', 2)
+        if level and (len(fields) < 2 or fields[1].strip() != level):
+            return None
+        if (pattern and not pattern.search(line)) or query not in line.casefold():
+            return None
+        return line[:700]
+
     lines = []
-    if path.is_file():
-        with path.open('rb') as source:
-            source.seek(max(0, path.stat().st_size - 12000))
-            lines = source.read().decode('utf-8', errors='replace').splitlines()
+    for line in recent_log_lines():
+        match = filtered(line)
+        if match:
+            lines.append(match)
+            if len(lines) == limit:
+                break
+    lines.reverse()
     training = training_status()
     job = training.get('job', '')
     if isinstance(job, str) and re.fullmatch(r'[0-9a-f]{12}', job):
@@ -102,7 +151,7 @@ def log_tail():
         symbol = training.get('symbol') or 'ativo'
         prefix = f'Treino de {symbol} ({job})'
         state = training['state']
-        level = 'ERROR' if state == 'failed' else 'INFO '
+        training_level = 'ERROR' if state == 'failed' else 'INFO'
         if state == 'failed':
             message = ('foi interrompido antes de salvar um modelo.' if training.get('interrupted')
                        else 'falhou antes de salvar um modelo.')
@@ -118,8 +167,11 @@ def log_tail():
             message = 'treinando o modelo após coletar o histórico.'
         else:
             message = 'coletando velas fechadas no MT5.'
-        lines.append(f'{timestamp} | {level}    | oracle_pro.training | {prefix} {message}')
-    return [re.sub(r'(?i)(conta:\s*)\d+', r'\1••••', line) for line in lines[-75:]]
+        line = filtered(f'{timestamp} | {training_level:<8} | oracle_pro.training | {prefix} {message}')
+        if line:
+            lines.append(line)
+            lines.sort(key=lambda item: item[:19])
+    return lines[-limit:]
 
 
 def start_training(symbol):
@@ -151,7 +203,9 @@ def dispatch(action, data=None):
     if action == 'pause':
         pause()
     if action == 'logs':
-        return {'logs': log_tail()}
+        options = data or {}
+        return {'logs': log_tail(options.get('limit', 75), options.get('level', ''),
+                                 options.get('kind', ''), options.get('query', ''))}
     if action == 'close':
         ticket = data.get('ticket')
         if type(ticket) is not int or not 0 < ticket < 2**53:
@@ -246,7 +300,7 @@ class Handler(socketserver.StreamRequestHandler):
         except (OSError, KeyError, TypeError) as error:
             print(f'Controle indisponível: {error}', flush=True)
             result = {'error': 'Controle da VPS indisponível.'}
-        self.wfile.write(json.dumps(result).encode() + b'\n')
+        self.wfile.write(json.dumps(result, ensure_ascii=False).encode() + b'\n')
 
 
 if __name__ == '__main__':

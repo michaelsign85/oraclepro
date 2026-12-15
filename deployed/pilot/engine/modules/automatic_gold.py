@@ -130,6 +130,9 @@ class AutomaticGoldEngine:
             return True
         return False
 
+    def record_open(self, decision: AutomaticGoldDecision) -> None:
+        self._last_trade_time = datetime.utcnow()
+
     def _check_cooldown(self) -> bool:
         """Verifica se está dentro do cooldown entre trades."""
         if self._last_trade_time is None:
@@ -434,9 +437,6 @@ class AutomaticGoldEngine:
             effective_confidence = min(ai_confidence + 0.15, 1.0)
         elif strategy == "TREND_PULLBACK":
             effective_confidence = min(ai_confidence + 0.10, 1.0)
-
-        # Registrar timestamp do trade
-        self._last_trade_time = datetime.utcnow()
 
         info = mt5.symbol_info(broker_sym)
         digits = info.digits if info else 2

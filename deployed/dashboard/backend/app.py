@@ -11,6 +11,7 @@ from ai_service import get_ai_decision
 from auth_service import get_authenticated_user, set_user_password, sign_in_user
 from deriv_service import stream_ticks
 from mt5_demo_status import mt5_demo
+from lab_view import serve as serve_lab
 from settings_service import create_default_settings, get_user_settings, update_user_settings
 
 app = Flask(__name__, template_folder="templates")
@@ -49,6 +50,11 @@ def serve_app():
         "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     )
     return response
+
+
+@app.get("/quantlab/risk")
+def quantlab_risk():
+    return serve_lab(request_user() if bearer_token() else None)
 
 
 @app.get("/simulacao")

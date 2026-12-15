@@ -558,38 +558,52 @@ class RiskManager:
 
     # ── Controle de Perda Diária ─────────────────────────────────────────────
 
-    def check_daily_loss_limit(self) -> bool:
-        """Bloqueia novas entradas quando o PnL líquido atinge o limite do dia local."""
+    def check_daily_loss_limit(self, *, symbol: Optional[str] = None, limit_pct: Optional[float] = None) -> bool:
+        """Bloqueia novas entradas ao atingir o limite diário da conta ou do ativo."""
         import MetaTrader5 as mt5
 
         now = datetime.now().astimezone()
         start = datetime.combine(now.date(), time.min).astimezone()
+        broker_symbol = self._settings.resolve_broker_symbol(symbol) if symbol else None
+        scope = symbol or "conta"
         try:
             deals = mt5.history_deals_get(start, now)
             account = mt5.account_info()
+            positions = mt5.positions_get(symbol=broker_symbol) if broker_symbol is not None else ()
         except (OSError, RuntimeError) as error:
-            logger.warning("Limite diário indisponível: %s. Bloqueando novas entradas.", error)
+            logger.warning("[%s] Limite diário indisponível: %s. Bloqueando novas entradas.", scope, error)
             return False
-        if deals is None or account is None:
-            logger.warning("Histórico ou saldo indisponível. Bloqueando novas entradas.")
+        if deals is None or account is None or positions is None:
+            logger.warning("[%s] Histórico, saldo ou posições indisponíveis. Bloqueando novas entradas.", scope)
             return False
 
         funding_types = {mt5.DEAL_TYPE_BALANCE, mt5.DEAL_TYPE_CREDIT,
                          mt5.DEAL_TYPE_CORRECTION, mt5.DEAL_TYPE_BONUS}
-        realized = sum(deal.profit + deal.swap + deal.commission + deal.fee
-                       for deal in deals if deal.type not in funding_types)
-        self._daily_pnl = realized + account.profit
+        trading_deals = [deal for deal in deals if deal.type not in funding_types]
+        realized = sum(deal.profit + deal.swap + deal.commission + deal.fee for deal in trading_deals)
         # Saldo antes do resultado das operações, ajustado por aportes e retiradas.
         reference_balance = account.balance - realized
-        if not isfinite(self._daily_pnl) or not isfinite(reference_balance) or reference_balance <= 0:
+        floating = account.profit
+        if broker_symbol is None:
+            self._daily_pnl = realized + floating
+        else:
+            magic = self._trading_cfg.magic_number
+            realized = sum(deal.profit + deal.swap + deal.commission + deal.fee for deal in trading_deals
+                           if deal.symbol == broker_symbol and deal.magic == magic)
+            floating = sum(position.profit + position.swap for position in positions if position.magic == magic)
+        pnl = realized + floating
+        if not isfinite(pnl) or not isfinite(reference_balance) or reference_balance <= 0:
             logger.warning("Resultado ou saldo de referência inválido. Bloqueando novas entradas.")
             return False
-        max_loss = reference_balance * self._cfg.max_daily_loss_pct / 100
+        max_loss = reference_balance * (self._cfg.max_daily_loss_pct if limit_pct is None else limit_pct) / 100
+        if not isfinite(max_loss) or max_loss <= 0:
+            logger.warning("[%s] Valor inválido para o limite diário. Bloqueando novas entradas.", scope)
+            return False
 
-        if self._daily_pnl <= -max_loss:
+        if pnl <= -max_loss:
             logger.warning(
-                "LIMITE DIÁRIO ATINGIDO — realizado: %.2f | flutuante: %.2f | limite: -%.2f",
-                realized, account.profit, max_loss,
+                "LIMITE DIÁRIO ATINGIDO [%s] — realizado: %.2f | flutuante: %.2f | limite: -%.2f",
+                scope, realized, floating, max_loss,
             )
             return False
         return True
@@ -777,7 +791,7 @@ class RiskManager:
 
     # ── Smart Position Monitor (SPM) — Gestão Ativa com IA ──────────────────
 
-    def smart_position_monitor(self) -> None:
+    def smart_position_monitor(self, *, gold_early_emergency: Optional[bool] = None) -> None:
         """
         Monitor inteligente que avalia posições abertas a cada ciclo usando
         indicadores técnicos em tempo real. Toma 4 tipos de decisão:
@@ -792,6 +806,11 @@ class RiskManager:
         positions = self._executor.get_open_positions()
         if not positions:
             return
+
+        gold = self._settings.automatic_gold
+        if gold_early_emergency is None:
+            gold_early_emergency = gold.enabled and gold.tradingMode == "automatic_gold" and gold.earlyEmergencyExit
+        early_symbol = self._settings.resolve_broker_symbol(gold.symbol) if gold_early_emergency else None
 
         # ── BB Profit Lock (metals/crypto) — executa ANTES do SPM ────
         bb_closed = self._bb_profit_lock(positions)
@@ -842,12 +861,12 @@ class RiskManager:
                     import time as _time
                     pos_age_sec = _time.time() - pos.time
 
-                    # Cooldown: 10 min (600s) — posição precisa de tempo para se desenvolver
-                    if pos_age_sec < 600:
+                    minimum_age = 180 if pos.symbol == early_symbol else 600
+                    if pos_age_sec < minimum_age:
                         logger.info(
-                            "🧠 SPM LOSS [%s #%d %s] $%.2f (%.0f%% ATR) — cooldown (%.0fs/600s)",
+                            "🧠 SPM LOSS [%s #%d %s] $%.2f (%.0f%% ATR) — cooldown (%.0fs/%ds)",
                             pos_dir, pos.ticket, pos.symbol,
-                            dollar_profit, loss_pct_atr, pos_age_sec,
+                            dollar_profit, loss_pct_atr, pos_age_sec, minimum_age,
                         )
                         continue
 
@@ -920,8 +939,12 @@ class RiskManager:
                     should_cut = False
                     cut_reason = ""
 
+                    if pos_age_sec < 600:
+                        if profit_dist < 0 and dollar_profit < 0 and loss_pct_atr >= 70 and loss_signals >= 2:
+                            should_cut = True
+                            cut_reason = f"EMERGÊNCIA ANTECIPADA: {loss_pct_atr:.0f}% ATR + {loss_signals}/3 sinais"
                     # Emergência: loss >= 70% ATR + 1 sinal = fechar
-                    if loss_pct_atr >= 70 and loss_signals >= 1:
+                    elif loss_pct_atr >= 70 and loss_signals >= 1:
                         should_cut = True
                         cut_reason = f"EMERGÊNCIA: {loss_pct_atr:.0f}% ATR + {loss_signals}/3 sinais"
 

@@ -11,6 +11,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from dotenv import load_dotenv
@@ -338,12 +339,17 @@ class TradingEngine:
                 if not decision.allowed:
                     logger.info("[%s] Auto Gold Bloqueado: %s", symbol, decision.blockReason)
                     return
+
+                if not self.risk.check_daily_loss_limit(
+                    symbol=symbol, limit_pct=self._settings.automatic_gold.dailyLossLimitPct,
+                ):
+                    return
                 
                 logger.info("[%s] Auto Gold ALLOWED! Estratégia: %s | Direção: %s", symbol, decision.selectedStrategy, decision.direction)
                 
                 # Executa diretamente pela decisão rígida do Auto Gold
                 try:
-                    self.executor.open_position(
+                    result = self.executor.open_position(
                         direction=decision.direction,
                         volume=decision.recommendedLot,
                         sl=decision.stopLoss,
@@ -351,6 +357,9 @@ class TradingEngine:
                         comment=f"AutoGold_{decision.selectedStrategy}_{decision.direction}",
                         symbol=symbol,
                     )
+                    if not result.success:
+                        return
+                    self.auto_gold_engine.record_open(decision)
                     self._last_trade_time[symbol] = time.time()
                 except Exception as e:
                     logger.error("[%s] Falha Crítica ao tentar executar via Auto Gold: %s", symbol, e)
@@ -465,13 +474,18 @@ class TradingEngine:
                     logger.info("[Synth:%s] Bloqueado: %s", symbol, decision.blockReason)
                 return
 
+            if (self._settings.automatic_synthetics.weekend_only
+                    and datetime.now(ZoneInfo("America/Manaus")).weekday() < 5):
+                logger.info("[Synth:%s] Entrada bloqueada: sintéticos operam aos sábados e domingos (Manaus).", symbol)
+                return
+
             logger.info(
                 "[Synth:%s] EXECUTANDO: %s | Strat=%s | Lote=%.2f | SL=%.5f TP=%.5f",
                 symbol, decision.direction, decision.selectedStrategy,
                 decision.recommendedLot, decision.stopLoss, decision.takeProfit,
             )
 
-            self.executor.open_position(
+            result = self.executor.open_position(
                 direction=decision.direction,
                 volume=decision.recommendedLot,
                 sl=decision.stopLoss,
@@ -479,6 +493,9 @@ class TradingEngine:
                 comment=f"Synth_{decision.selectedStrategy}_{decision.direction}",
                 symbol=symbol,
             )
+            if not result.success:
+                return
+            self.auto_synth_engine.record_open(decision)
             self._last_trade_time[symbol] = time.time()
 
             # V7.15: Armazenar ATR de entrada para trailing baseado em ATR

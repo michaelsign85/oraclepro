@@ -22,6 +22,12 @@ No PowerShell, o acesso SSH usado na implantação é `ssh root@72.61.36.31`. A 
 
 Os perfis do painel incluem Automatic Gold, Forex, Cripto e Sintéticos. O painel oferece treinamento e escolha de candidatos para Automatic Gold e Forex. A seleção de mercados determina as novas entradas; a gestão de risco pode continuar acompanhando posições do bot que já estavam abertas. O acesso ao controle da conta demo é restrito ao usuário autorizado na configuração do serviço.
 
+## Custos na conta demo
+
+O histórico em **Posições / Ordens** calcula o líquido de cada execução somando o lucro informado pelo MT5, o swap, a comissão e as taxas com os respectivos sinais. Some as execuções de entrada e saída para avaliar a posição completa. O spread já afeta os preços de execução usados pelo MT5 nesse cálculo. A Deriv publica comissão zero para a conta Standard e spreads variáveis. [Contas Deriv MT5](https://deriv.com/trading-platforms/deriv-mt5)
+
+O arquivo `demo-order-audit.jsonl` registra bid, ask, preço solicitado e preço executado para as novas ordens a mercado enviadas pela ponte. O campo `attempt` liga o envio ao resultado. Fechamentos automáticos do servidor da corretora, como SL e TP, entram no histórico do MT5. A auditoria de preço solicitado abrange apenas envios feitos pela ponte. Use o custo registrado na demo como referência para o cenário Standard e trate custos superiores de execução como estimativa em simulações.
+
 ## Diagnóstico por SSH
 
 Execute estes comandos após entrar na VPS. Eles consultam o estado e os logs.

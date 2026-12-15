@@ -1,0 +1,2 @@
+{"at":1700000000,"symbol":"BTCUSD","strategy":"DEMO","direction":"BUY","reward_risk":1.6,"spread_r":0.06,"risk_pct":0.2,"momentum_3":7.1,"momentum_12":12.4,"volatility":5.1}
+{"at":1700000300,"symbol":"BTCUSD","strategy":"DEMO","direction":"SELL","reward_risk":1.2,"spread_r":0.08,"risk_pct":0.7,"momentum_3":-3.0,"momentum_12":-8.0,"volatility":2.0}

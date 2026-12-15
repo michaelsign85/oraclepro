@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>Oracle Pro · Laboratório de risco</title>
+<style>
+:root{color-scheme:dark;--bg:#0a101d;--line:#263649;--mint:#68e0c0;--muted:#a4b5c8;--warn:#ffd28b}
+*{box-sizing:border-box}body{margin:0 auto;max-width:1340px;padding:clamp(14px,3vw,36px);background:var(--bg);color:#eaf1fc;font:15px/1.5 'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}
+header,section{border-bottom:1px solid var(--line);padding:0 0 22px;margin:0 0 24px}header small,article small{font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mint)}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,38px);margin:6px 0 10px;letter-spacing:-.04em}h2{font-size:21px}p,footer,summary{color:var(--muted)}nav{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}a{color:#b9d7ff;text-decoration:none;border:1px solid #37587a;border-radius:6px;padding:5px 13px}a:hover,a:focus{background:#193555}
+.title{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px}.title p,footer{font-size:13px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:10px;margin:14px 0}article{padding:14px;background:#111e30;border:1px solid var(--line);border-radius:10px}article b{display:block;margin-top:5px;font-size:21px}article small{font-size:11px;color:var(--muted)}
+.good{color:var(--mint)}.loss{color:#ffa2a9}.warn{color:var(--warn)}.flags{display:flex;gap:6px;flex-wrap:wrap;list-style:none;padding:0}li{border:1px solid #56442e;color:var(--warn);padding:4px 9px;border-radius:6px;font-size:12px;background:#28221e}
+.scroll{overflow-x:auto;border-radius:10px;border:1px solid var(--line)}table{border-collapse:collapse;width:100%;font-size:13px;text-align:right;white-space:nowrap}th,td{padding:10px 12px}th{background:#162436;color:#bbccdd}td{border-top:1px solid var(--line)}th:first-child,td:first-child{text-align:left}tr.pick{background:#142c34}tr.pick td:first-child{border-left:3px solid var(--mint)}tbody tr:hover{background:#22344a}details{padding:12px 0}summary{cursor:pointer}details p{margin-top:8px;max-width:90ch}section{scroll-margin-top:16px}footer{padding-bottom:12px}
+</style></head><body>
+{% macro num(n) -%}{{ ('%.2f'|format(n))|replace('.',',') }}{%- endmacro %}
+<header><small>Oracle Pro &nbsp; / &nbsp; QuantLab &nbsp; · &nbsp; Somente pesquisa</small>
+<h1>Risco e estabilidade por mercado</h1>
+<p>Comparação histórica com US$ 10.000 iniciais por cenário. Os limites da estratégia não são alterados por este relatório.</p>
+<nav aria-label="Mercados">{% for study in studies %}<a href="#s{{ loop.index }}">{{ study.symbol }}</a>{% endfor %}</nav></header>
+{% for s in studies %}
+<section id="s{{ loop.index }}"><div class="title"><h2>{{ s.symbol }}</h2><p>Seleção: {{ s.train }} &nbsp; · &nbsp; Avaliação: {{ s.date_range }} (UTC, fim exclusivo)</p></div>
+<div class="cards"><article><small>Regra congelada</small><b>{{ 'Só controles' if s.choice=='guard' else s.choice }}</b></article>
+{% for r in s.rows if r.arm==s.choice %}<article><small>{{ 'Base' if r.cost=='base' else 'Estresse' }} · líquido</small><b class="{{ 'good' if r.net>0 else 'loss' if r.net<0 else 'warn' }}">{{ 'US$ '+num(r.net) if r.trades else 'Sem entradas' }}</b></article>{% endfor %}
+<article><small>Período avaliado</small><b>{{ s.days }} dias</b></article></div>
+<ul class="flags">{% for flag in s.flags %}<li>{{ flag }}</li>{% else %}<li>Requer validação independente</li>{% endfor %}</ul>
+<div class="scroll" tabindex="0" role="region" aria-label="Detalhes de {{ s.symbol }}"><table><thead><tr><th>Regra</th><th>Custo</th><th>Trades</th><th>Líquido US$</th><th>Queda M1</th><th>Líquido P5 / P95¹</th><th>Perda¹</th><th>Queda P95¹</th><th>Queda ≥ US$ 500¹</th></tr></thead><tbody>
+{% for r in s.rows %}<tr class="{{ 'pick' if r.arm==s.choice else '' }}"><td>{{ r.arm }}</td><td>{{ 'Base' if r.cost=='base' else 'Estresse' }}</td><td>{{ r.trades }}</td><td class="{{ 'good' if r.net>0 else 'loss' if r.net<0 else '' }}">{{ num(r.net) }}</td><td>{{ num(r.drawdown) }}</td>
+{% if r.risk %}<td>{{ num(r.risk.p05) }} / {{ num(r.risk.p95) }}</td><td>{{ num(r.risk.loss_pct) }}%</td><td>{{ num(r.risk.dd95) }}</td><td>{{ num(r.risk.drop500_pct) }}%</td>{% else %}<td colspan="4">Sem amostra</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+<details><summary>Comparação pareada com o guard e interpretação</summary>
+{% for r in s.rows if r.arm==s.choice and r.risk %}<p>{{ 'Base' if r.cost=='base' else 'Estresse' }} · Diferença para o guard em 90% das simulações centrais: US$ {{ num(r.risk.delta05) }} a US$ {{ num(r.risk.delta95) }}.</p>{% endfor %}
+<p>Motor: referência sem o filtro de pesquisa. Guard: proteções locais. REG: limiar de tendência escolhido na janela anterior. ASTRA: hipótese escolhida pelo modelo em experimento anterior, não um novo voto por operação.</p></details></section>
+{% endfor %}
+<footer>¹ Monte Carlo · 10.000 trajetórias do mesmo horizonte, sorteando blocos circulares de dois dias com os mesmos índices para cada controle. A perda é a fração de trajetórias com líquido negativo. Queda M1 é a queda máxima histórica da equidade por minuto. As quedas simuladas usam apenas o líquido realizado por dia. Valores em US$. Amostras pequenas não permitem estimar a probabilidade real de ganho ou de ruína. Um resultado de 0% não elimina o risco. Sem promoção automática.</footer>
+</body></html>

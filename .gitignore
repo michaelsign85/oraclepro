@@ -24,6 +24,10 @@ logs/*.txt
 # Backups de config
 config/settings.json.bak.*
 
+# QuantLab: local observations, decisions and experiment outputs
+.quantlab/
+*.sqlite3*
+
 # Temp files
 tmp_*
 temp_*
