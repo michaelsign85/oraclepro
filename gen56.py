@@ -52,7 +52,7 @@ def portfolio_dd(trades, tape):
         for i in range(first, last+1):
             if not np.isfinite(tape.quotes[i, 0]):
                 continue
-            count = 3 if i == last and t['legs'][0]['reason'] in ('TIME','END') else 2
+            count = 3 if i == last and t['legs'] and t['legs'][0]['reason'] in ('TIME','END') else 2
             for phase in range(count):
                 value = next(values)
                 key = 3*int(i) + phase
@@ -67,13 +67,18 @@ def portfolio_dd(trades, tape):
     return round(float(max(peak-equity)), 2), round(float(max(100*(peak-equity)/peak)), 3)
 
 
-def replay(rows, tape, end, plan, *, policy=None, buy_exit=None):
+def replay(rows, tape, end, plan, *, policy=None, buy_exit=None, observations=None):
+    if observations is not None and (not len(tape.times) or tape.times[-1]+tape.seconds!=end
+                                    or not np.isfinite(tape.quotes[-1]).all()):
+        raise ValueError('Missing current mark')
     tape = replace(tape, risk_rate=plan.risk, exposure_limit=plan.limit)
     active, trades = [], []
     balance = sim.CAPITAL
     tied = rows.at_s.duplicated(keep=False)
     blocked = dict(conflicts=int(tied.sum()), busy=0, direction=0, rejected=0, no_room=0)
     for r in rows.loc[~tied].itertuples():
+        if observations is not None:
+            observations[r.at_s]='filtro'
         # Only earlier completed bars may release a slot or fund a new entry.
         closed = [t for t in active if t['close_at'] < r.at_s]
         balance += sum(t['net'] for t in closed)
@@ -89,6 +94,8 @@ def replay(rows, tape, end, plan, *, policy=None, buy_exit=None):
             if budget.risk > plan.risk or budget.limit > plan.limit:
                 raise ValueError('Policy exceeds original limits')
         if len(active) >= plan.slots:
+            if observations is not None:
+                observations[r.at_s]='sem vaga'
             blocked['busy'] += 1
             continue
         if plan.same_side and any(t['side'] != r.side for t in active):
@@ -107,8 +114,10 @@ def replay(rows, tape, end, plan, *, policy=None, buy_exit=None):
         view = replace(tape, reserved=used, risk_rate=budget.risk, exposure_limit=budget.limit)
         trade = run_trade(view, r.at_s, r.side, r.atr, balance, end,
                           'ORIGINAL' if r.side == 1 else 'TRAIL', sell_trail=TRAIL,
-                          buy_exit=buy_exit)
+                          buy_exit=buy_exit, observe=observations is not None)
         if trade is None:
+            if observations is not None:
+                observations[r.at_s]='limite de exposição, lote ou stop'
             if active and replace(view,reserved=0.).bracket(price,r.side,spread,r.atr,balance) is not None:
                 blocked['no_room'] += 1
             else:
@@ -124,8 +133,12 @@ def replay(rows, tape, end, plan, *, policy=None, buy_exit=None):
         trade.update(balance=balance, reserved=used, gross=gross, limited=bool(limited),
                      second=bool(active), opposite=any(t['side'] != r.side for t in active))
         trades.append(trade)
+        if observations is not None:
+            observations[r.at_s]='entrada virtual'
         active.append(trade)
     dd, dd_pct = portfolio_dd(trades, tape)
+    if observations is not None:
+        return dict(dd=dd,dd_pct=dd_pct),trades
     n = len(trades)
     legs = [t['legs'][0] for t in trades]
     frictions = {k:sum(l[k] for l in legs) for k in ('spread','commission','slippage','swap')}

@@ -1,0 +1,17 @@
+[Unit]
+Description=Oracle Pro BTCUSD paper comparison
+After=docker.service
+ConditionPathExists=/opt/oracle-btc-shadow/worker.py
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/oracle-btc-shadow
+ExecStart=/usr/bin/python3 -B /opt/oracle-btc-shadow/worker.py
+TimeoutStartSec=125
+Nice=12
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/oracle-btc-shadow
+UMask=0077

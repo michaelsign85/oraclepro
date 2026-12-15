@@ -34,7 +34,7 @@ def candidates(hourly, model, params):
 
 
 def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None, sell_trail=None,
-              buy_exit=None):
+              buy_exit=None, observe=False):
     if arm not in ARMS:
         raise ValueError(arm)
     i = int(np.searchsorted(m.times,at))
@@ -115,6 +115,16 @@ def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None, sell_trail
         worst = (low if side==1 else high)+add
         current = close+add
         marks.append(mark(first))
+        # The final observation supplies only an opening quote. No synthetic exit,
+        # slippage, high/low, or trailing update until this candle is complete.
+        if observe and j == len(m.times)-1:
+            if legs or arm == 'PARTIAL' or t+m.seconds != end:
+                raise ValueError('Observation requires a single full-size position')
+            marks.append(mark(first))
+            return dict(at=int(at),close_at=t,entry=entry,initial=initial,stop=stop,
+                        target=target,trigger=trigger,qty=qty,side=side,risk=risk,
+                        net=marks[-1],legs=[],updates=updates,gap=gap,marks=marks,
+                        touched=touched,pending=pending,carry=carry)
         if pending:
             # An existing protective order has priority on an opening gap.
             if first >= target:

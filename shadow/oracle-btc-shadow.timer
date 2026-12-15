@@ -1,0 +1,10 @@
+[Unit]
+Description=Observe BTCUSD M15 and retry delayed quotes
+
+[Timer]
+OnCalendar=*-*-* *:01,04,16,19,31,34,46,49:15 UTC
+AccuracySec=2s
+Unit=oracle-btc-shadow.service
+
+[Install]
+WantedBy=timers.target
