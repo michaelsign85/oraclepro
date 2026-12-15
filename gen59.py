@@ -73,12 +73,12 @@ class Policy:
                        limit=PLAN.limit*(1. if name=='RISK2' else scale))
 
 
-def audit(book, name, regime, tape, stats, start, end):
+def audit(book, name, regime, tape, stats, start, end, *, policy_factory=Policy):
     # Reconstruct each budget independently of candidate arrival times.
     settled = sorted((t['close_at']+900,t['at'],t['net']) for t in book)
     budgets, trace = {}, []
     k = 0
-    policy = Policy(name,regime)
+    policy = policy_factory(name,regime)
     for t in book:
         j = k
         while k<len(settled) and settled[k][0]<=t['at']:
