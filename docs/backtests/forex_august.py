@@ -132,7 +132,9 @@ def simulate(pair,rule,cost,channel=None,period=5):
             channel.close()
 
 
-def simulate_path(pair,rule,cost,channel,period=5):
+def simulate_path(pair,rule,cost,channel,period=5,*,gate=None,output_label=None):
+    if gate is not None and (rule!='combined' or not output_label):
+        raise ValueError('Entry experiments require a separate combined output label')
     from modules.ai_brain import LSTMPredictor
     LSTMPredictor._setup_gpu=lambda self:None
     settings,markets=fx.inputs()
@@ -163,6 +165,8 @@ def simulate_path(pair,rule,cost,channel,period=5):
             tape.count['veto']+=1
         elif spread>.20*distance+1e-10:
             tape.count['spread']+=1
+        elif gate is not None and (rejection:=gate(at,sign,spread)):
+            tape.count[rejection]+=1
         elif not tape.allow(at,sign):
             tape.count['exposure']+=1
         else:
@@ -184,7 +188,7 @@ def simulate_path(pair,rule,cost,channel,period=5):
     assert tape.fallbacks==tape.missing==0
     stats.update(ticks=tape.n,filters=dict(tape.count),
                  spread_cost=round(sum(p['spread_cost'] for p in rows),2))
-    label=rule if period==5 else f'{rule}-M{period}'
+    label=output_label or (rule if period==5 else f'{rule}-M{period}')
     key=f'{label}-{cost}-{pair}'
     np.save(ROOT/f'{key}.npy',np.asarray(tape.curve))
     (ROOT/f'{key}.json').write_text(json.dumps(dict(stats=stats,rows=rows),default=float))

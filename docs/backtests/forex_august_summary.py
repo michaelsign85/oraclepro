@@ -15,14 +15,14 @@ def drawdown(curve):
     return round(float(np.max(np.maximum.accumulate(v)-v)),2)
 
 
-def collect(key,root=ROOT):
+def collect(key,root=ROOT,*,allow_empty=False):
     summary={}
     curves=[]
     for pair in PAIRS:
         stem=f'{key}-{pair}'
         doc=json.loads((root/f'{stem}.json').read_text())
         trades,stats=doc['rows'],doc['stats']
-        assert len(trades)==stats['trades'] and len(trades)>0
+        assert len(trades)==stats['trades'] and (allow_empty or len(trades)>0)
         assert all(0<p['volume']<=.1 and p['entry_at']<=p['exit_at'] for p in trades)
         assert all(p['spread_cost']>0 for p in trades)
         if key.startswith('combined'):
@@ -49,8 +49,8 @@ def collect(key,root=ROOT):
         curves.append(curve)
         summary[pair]={k:stats[k] for k in ('trades','wins','losses','win_pct','net','profit_factor',
             'max_drawdown','commission','slippage','spread_cost','swap','ticks','m1_bars','filters','exit_reasons')}
-        summary[pair].update(estimated_cost=round(costs,2),average_net=round(net/len(trades),3),
-            average_lot=round(float(np.mean([p['volume'] for p in trades])),4),
+        summary[pair].update(estimated_cost=round(costs,2),average_net=round(net/len(trades),3) if trades else None,
+            average_lot=round(float(np.mean([p['volume'] for p in trades])),4) if trades else None,
             buys=sum(p['sign']==1 for p in trades))
     curve=pd.concat(curves,axis=1).sort_index().ffill().fillna(0).sum(axis=1)
     day=(curve.index-14400)//86400
