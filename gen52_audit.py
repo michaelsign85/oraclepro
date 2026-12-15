@@ -1,4 +1,4 @@
-"""Read-only reconciliation of Gen 5.2 ledgers and calendar-day realized P&L."""
+"""Reconcile Gen 5.2 and 5.3 ledgers and calendar-day realized P&L."""
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -20,7 +20,8 @@ def verify(path):
         start = datetime(2025 if period in ('validation','extra') else 2026,1,1,tzinfo=timezone.utc).timestamp()
         curves[period] = {}
         for key,trades in book.items():
-            arm,cost = key.split('/')
+            name,cost = key.split('/')
+            buy_exit, sell_exit = d.get('exits', {}).get(name, (name, name))
             step = 900 if period in ('test','extra') else 3600
             fee = 6 if cost=='stress' else 0
             slip = 2 if cost=='stress' else .002
@@ -36,6 +37,7 @@ def verify(path):
             drawdown = 0.
             for t in trades:
                 direction = t['side']
+                arm = buy_exit if direction == 1 else sell_exit
                 assert direction in (1,-1) and t['at']>=last+step
                 last = t['close_at']
                 assert t['at']<=last<t['at']+(24 if direction==1 else 12)*3600
@@ -48,6 +50,8 @@ def verify(path):
                     stop = new
                 assert t['stop']==stop
                 legs = t['legs']
+                if legs[-1]['reason'] in ('TRAIL', 'BE'):
+                    assert t['updates'] and legs[-1]['reason'] == arm
                 assert 1<=len(legs)<=2 and legs[-1]['time']==last
                 if len(legs)==2:
                     assert arm=='PARTIAL' and legs[0]['reason']=='1R'

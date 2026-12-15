@@ -20,6 +20,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 ## QuantLab
 
+- [Gen 5.3 - BTCUSD, saídas diferentes para compras e vendas](backtests/quantlab-gen53-saidas.md)
 - [Gen 5.2 - BTCUSD, carteira híbrida e saídas](backtests/quantlab-gen52-hibrida.md)
 - [Gen 5.1 - BTCUSD, BUY e SELL, prazos, XGBoost e Gradient Boosting](backtests/quantlab-gen51-deriv.md)
 - [Gen 5 - BTCUSD Deriv, compras, vendas e custos](backtests/quantlab-gen5-deriv.md)

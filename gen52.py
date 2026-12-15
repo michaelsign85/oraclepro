@@ -138,7 +138,7 @@ def run_trade(m, at, side, atr, balance, end, arm):
                 legs=legs, updates=updates, gap=gap, marks=marks, touched=touched)
 
 
-def replay(events, tape, end, arm):
+def replay(events, tape, end, arm, *, sell_arm=None):
     trades = []
     capital = sim.CAPITAL
     free = 0
@@ -149,7 +149,8 @@ def replay(events, tape, end, arm):
         if r.at_s<free:
             counts['occupied'] += 1
             continue
-        tr = run_trade(tape,r.at_s,r.side,r.atr,capital,end,arm)
+        exit_rule = sell_arm if r.side == -1 and sell_arm is not None else arm
+        tr = run_trade(tape,r.at_s,r.side,r.atr,capital,end,exit_rule)
         if not tr:
             counts['skipped'] += 1
             continue
