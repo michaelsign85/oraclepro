@@ -15,6 +15,11 @@ def verify(path):
     scenarios = 0
     curves = {}
     periods = ['validation','test','hourly'] + (['extra'] if 'extra' in d else [])
+    if 'windows' in d:
+        periods = list(d['windows'])
+        selection = (path/'selection.json').read_bytes()
+        assert sha256(selection).hexdigest() == d['selection_sha']
+        assert json.loads(selection) == {'choice':d['choice'], 'extra':d['extra']}
     for period in periods:
         book = json.loads((path/(period+'-trades.json')).read_text())
         names = d.get('exits', ('ORIGINAL','BE','TRAIL','PARTIAL'))
@@ -22,14 +27,21 @@ def verify(path):
         assert book.keys()==d[period].keys()
         scenarios += len(book)
         start = datetime(2025 if period in ('validation','extra') else 2026,1,1,tzinfo=timezone.utc).timestamp()
+        window = d.get('windows', {}).get(period)
+        if window:
+            start = window['start']
         curves[period] = {}
         for key,trades in book.items():
             name,cost = key.split('/')
             buy_exit, sell_exit = d.get('exits', {}).get(name, (name, name))
             step = 900 if period in ('test','extra') else 3600
+            if window:
+                step = window['step']
             fee = 6 if cost=='stress' else 0
             slip = 2 if cost=='stress' else .002
             daily = [0.]*(366 if period in ('validation','extra') else 349)
+            if window:
+                daily = [0.]*(1+(window['end']-start)//86400)
             summary = d[period][key]
             assert len(trades)==summary['n']
             assert sum(t['side']==1 for t in trades)==summary['buy']
@@ -38,7 +50,7 @@ def verify(path):
             if 'exits' in d:
                 for side, field in ((1,'buy_adjusted'),(-1,'sell_adjusted')):
                     assert sum(t['side']==side and bool(t['updates']) for t in trades)==summary[field]
-                if 'filters' in d:
+                if 'filters' in d or window:
                     assert summary['buy_adjusted']==0
             gross_costs = 0.
             last = start-step
@@ -53,8 +65,18 @@ def verify(path):
                 assert t['entry']*t['qty']<=.25*balance+1e-7
                 assert 0<t['risk']<=.003*balance+1e-7
                 stop = t['initial']
+                if window:
+                    assert last < window['end']
+                    if direction == -1 and arm == 'TRAIL':
+                        activation, offset = d['params'][name]
+                        dist = abs(t['initial']-t['entry'])
+                        assert abs(t['trigger']-(t['entry']-activation*dist)) <= .000501
+                        if t['updates']:
+                            assert t['updates'][0][1] <= t['trigger']+offset*dist+.000501
                 for at,new in t['updates']:
                     assert t['at']<=at<last and (new-stop)*direction>0
+                    if window:
+                        assert (at+step) % window['cadence'] == 0
                     assert arm in ('BE','TRAIL')
                     stop = new
                 assert t['stop']==stop

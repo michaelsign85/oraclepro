@@ -33,7 +33,7 @@ def candidates(hourly, model, params):
     return chosen[chosen.at_s>=VALID]
 
 
-def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None):
+def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None, sell_trail=None):
     if arm not in ARMS:
         raise ValueError(arm)
     i = int(np.searchsorted(m.times,at))
@@ -48,7 +48,13 @@ def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None):
     entry, initial, target, qty, risk = order
     stop = initial
     distance = abs(entry-initial)
-    trigger = round(entry+side*distance,3)
+    activation, offset, cadence = 1., .5, m.seconds
+    if side == -1 and arm == 'TRAIL' and sell_trail is not None:
+        activation, offset, cadence = sell_trail
+        if not (0 < activation < 1.5 and 0 < offset <= 1 and cadence > 0
+                and cadence % m.seconds == 0):
+            raise ValueError('Invalid SELL trailing parameters')
+    trigger = round(entry+side*distance*activation,3)
     minimum = m.spec['point']*max(m.spec['trade_stops_level'],m.spec['trade_freeze_level'])
     rate = m.spec['swap_long' if side==1 else 'swap_short']
     # Gen 5 Market.make enforces a 0.01 step/minimum.
@@ -117,6 +123,8 @@ def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None):
             fill(current,remaining,'END' if deadline<at+HOURS[side]*3600 else 'TIME')
             break
         # Changes start on the NEXT bar. Approved only at a completed close.
+        if (t + m.seconds) % cadence:
+            continue
         if arm not in ('BE','TRAIL') or (not updates and side*(current-trigger)<-1e-8):
             continue
         # Gate only the initial activation. Never loosen an existing stop.
@@ -128,7 +136,7 @@ def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None):
             required = m.fee+m.slip-carry/remaining
             proposed = round(entry+side*math.ceil(required*1000-1e-8)/1000,3)
         else:
-            proposed = round(current-side*distance*.5,3)
+            proposed = round(current-side*distance*offset,3)
         if side*(proposed-stop)>1e-8 and side*(current-proposed)>=minimum-1e-8:
             stop = proposed
             updates.append([t,stop])
@@ -142,7 +150,7 @@ def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None):
                 legs=legs, updates=updates, gap=gap, marks=marks, touched=touched)
 
 
-def replay(events, tape, end, arm, *, sell_arm=None, sell_gate=None):
+def replay(events, tape, end, arm, *, sell_arm=None, sell_gate=None, sell_trail=None):
     trades = []
     capital = sim.CAPITAL
     free = 0
@@ -154,7 +162,8 @@ def replay(events, tape, end, arm, *, sell_arm=None, sell_gate=None):
             counts['occupied'] += 1
             continue
         exit_rule = sell_arm if r.side == -1 and sell_arm is not None else arm
-        tr = run_trade(tape,r.at_s,r.side,r.atr,capital,end,exit_rule,sell_gate=sell_gate)
+        tr = run_trade(tape,r.at_s,r.side,r.atr,capital,end,exit_rule,
+                       sell_gate=sell_gate,sell_trail=sell_trail)
         if not tr:
             counts['skipped'] += 1
             continue

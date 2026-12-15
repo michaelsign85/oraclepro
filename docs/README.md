@@ -20,6 +20,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 ## QuantLab
 
+- [Gen 5.5 - BTCUSD, ativação, distância e frequência do trailing](backtests/quantlab-gen55-trailing.md)
 - [Gen 5.4 - BTCUSD, trailing nas vendas por tendência, volatilidade ou força](backtests/quantlab-gen54-filtros.md)
 - [Gen 5.3 - BTCUSD, saídas diferentes para compras e vendas](backtests/quantlab-gen53-saidas.md)
 - [Gen 5.2 - BTCUSD, carteira híbrida e saídas](backtests/quantlab-gen52-hibrida.md)
