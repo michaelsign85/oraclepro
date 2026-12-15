@@ -48,12 +48,16 @@ def net_summary(rows):
 def replay(settings, market, symbol, model_path, start, end, *, costs, variant, review=None, local_engine=False,
            exit_rule=None, gold_m5_recovery=False, gold_early_emergency=None, gold_m15_regime=False,
            neutral_network=False, gold_day_cap=False, gold_entries=None, gold_shadow=False,
-           gold_exit_model=None):
+           gold_exit_model=None, forex=None):
+    fx = forex is not None
+    if fx and (symbol not in ('EURUSD','GBPUSD','USDJPY') or not local_engine or variant
+               or gold_shadow or gold_exit_model or model_path or review):
+        raise ValueError('Forex replays require the isolated local FX configuration')
     if gold_exit_model is not None and not gold_shadow:
         raise ValueError('Gold exit model requires offline shadow observations')
     if (neutral_network or gold_day_cap or gold_shadow) and (not local_engine or symbol != 'XAUUSD'):
         raise ValueError('Offline gold study only')
-    technical_only = model_path is None and not neutral_network
+    technical_only = model_path is None and not neutral_network and not fx
     if gold_entries is not None and not (technical_only and local_engine and symbol == 'XAUUSD'):
         raise ValueError('Alternative gold entries are for offline technical studies only')
     if (technical_only or gold_m5_recovery) and (symbol != 'XAUUSD' or variant):
@@ -100,7 +104,9 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
     if not mask.any():
         raise ValueError(f'Missing closed M5 signals for {symbol}')
     signal_times = moments[mask] + 300
-    if technical_only or neutral_network:
+    if fx:
+        probabilities = {t:forex['scores'][t] if forex['scores'] is not None else .5 for t in signal_times}
+    elif technical_only or neutral_network:
         probabilities = dict.fromkeys(signal_times, 0.5)
     else:
         from tensorflow.keras.models import load_model
@@ -124,6 +130,8 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
     if not math.isfinite(median):
         raise ValueError(f'No historical spread for {symbol}')
     slip = max(2 * spec.point, 2.0 if costs == 'stress' and symbol == 'BTCUSD' else 0)
+    if fx and costs == 'measured':
+        slip = 0.0
     if costs == 'stress' and symbol == 'XAUUSD':
         slip = max(slip, 0.05)
     commission_per_lot = 6.0 if costs == 'stress' else 0.0
@@ -145,6 +153,8 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
 
     def spread_price(points):
         value = points * spec.point
+        if fx and costs == 'measured':
+            return value + 6 * spec.point
         if costs == 'stress':
             return max(value, 25.0) if symbol == 'BTCUSD' else 1.5 * value
         return value
@@ -153,6 +163,8 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
         nonlocal quote
         spec.spread = round(spread / spec.point)
         quote = SimpleNamespace(bid=bid, ask=bid + spread)
+        if symbol == 'USDJPY':
+            spec.trade_tick_value = spec.trade_contract_size * spec.trade_tick_size / bid
 
     def rates_as_of(_symbol, period, offset, count):
         seconds = period * 60
@@ -173,8 +185,9 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
     def mark(position):
         return quote.bid if position['sign'] == 1 else quote.ask
 
-    def size(position):
-        return position['volume'] * spec.trade_contract_size
+    def size(position, price=None):
+        conversion = (price or quote.bid) if symbol == 'USDJPY' else 1
+        return position['volume'] * spec.trade_contract_size / conversion
 
     def positions():
         return [SimpleNamespace(ticket=key, symbol=symbol, price_open=p['entry'],
@@ -187,14 +200,14 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
         nonlocal balance, last_result, consecutive_losses
         p = active.pop(key)
         fee = p['volume'] * commission_per_lot
-        net = p['sign'] * (price - p['entry']) * size(p) + p['swap'] - fee
+        net = p['sign'] * (price - p['entry']) * size(p, price) + p['swap'] - fee
         if exit_rule is not None:
             exit_study.settle(p, net)
         balance += net
         last_result = net
         consecutive_losses = consecutive_losses + 1 if net < 0 else 0
         rows.append(dict(p, exit_at=now, exit=price, reason=label, net=net, commission=fee,
-                         slippage=(slip + exit_slip) * size(p)))
+                         slippage=slip * size(p,p['entry']) + exit_slip * size(p,price)))
         return True
 
     def market_close(key, *args):
@@ -299,8 +312,9 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
             if TradingEngine._signal_quality_filter(overview, direction, frame, symbol) == 'BLOCK':
                 return
             adapted = dict(signal.metadata)
-            adapted['atr_sl_mult'] = max(adapted['atr_sl_mult'], 2.8)
-            adapted['atr_tp_mult'] = max(adapted['atr_tp_mult'], 3.5)
+            if not fx:
+                adapted['atr_sl_mult'] = max(adapted['atr_sl_mult'], 2.8)
+                adapted['atr_tp_mult'] = max(adapted['atr_tp_mult'], 3.5)
             reference = quote.ask if sign == 1 else quote.bid
             levels = risk.calculate_levels_atr(direction, reference, frame['atr'].iloc[-1], adapted,
                                                symbol, signal.strength)
@@ -319,6 +333,12 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
                 or sign * (tp - (quote.bid if sign == 1 else quote.ask)) < minimum_distance - 1e-8):
             return
         entry = (quote.ask if sign == 1 else quote.bid) + sign * slip
+        if fx:
+            spread = quote.ask - quote.bid
+            risk_usd = abs(entry-sl) * size({'volume':volume},entry)
+            if not forex['allow'](now, sign, abs(entry-sl), spread):
+                counters['FX_FILTERED'] += 1
+                return
         if review is not None:
             loss = (abs(entry - sl) + slip) * volume * spec.trade_contract_size + volume * commission_per_lot
             equity = balance + sum(p['sign'] * (mark(p) - p['entry']) * size(p) + p['swap']
@@ -336,6 +356,10 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
                                          initial_sl=sl, sl=sl, tp=tp, volume=volume, swap=0.0,
                                          spread_at_entry=(quote.ask - quote.bid) * volume * spec.trade_contract_size,
                                          strategy=strategy, stop_source='SL')
+        if fx:
+            active[counters['OPENED']].update(risk_usd=risk_usd,spread=spread,
+                spread_at_entry=spread * size({'volume':volume},entry),
+                vote=signal.metadata['network_vote'],technical=signal.metadata['technical_vote'])
         last_order = now
         last_direction = direction
 
@@ -344,6 +368,8 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
         for day_end in range(((previous.Index - 79200) // 86400 + 1) * 86400 + 79200,
                              current + 1, 86400):
             weekday = (datetime.fromtimestamp(day_end, timezone.utc).weekday() + 1) % 7
+            if fx and weekday in (0,6):
+                continue
             if symbol == 'XAUUSD' and weekday in (0, 6):
                 continue
             multiplier = 3 if weekday == spec.swap_rollover3days else 1
@@ -401,7 +427,7 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
                     TradingEngine._ai_position_reanalyze(overview)
                 reason = 'EARLY_EXIT'
                 TradingEngine._check_early_exit(overview)
-                if gold_shadow:
+                if gold_shadow or fx:
                     # One decision per position at the first losing minute from 3 to 9.
                     # Earlier protective exits keep priority. No change to orders.
                     for key, p in list(active.items()):
@@ -411,6 +437,9 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
                                        + p['swap'] - p['volume'] * commission_per_lot)
                             if net_now < 0:
                                 p['shadow'] = dict(at=now, net=net_now)
+                                if fx and forex['cut'](p,now,net_now):
+                                    reason = 'FX_MODEL_EXIT'
+                                    market_close(key)
                                 if gold_exit_model is not None and gold_exit_model(p, now, net_now):
                                     reason = 'GOLD_MODEL_EXIT'
                                     market_close(key)
