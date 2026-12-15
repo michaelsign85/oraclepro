@@ -134,14 +134,14 @@ def replay(rows, tape, end, plan):
                 gaps=sum(t['gap'] for t in trades), **{k:round(v,2) for k,v in frictions.items()}), trades
 
 
-def compare(events, quotes, specs, start, end, prior, out, year):
+def compare(events, quotes, specs, start, end, prior, out, year, *, plans=PLANS):
     rows = events[(events.at_s >= start) & (events.at_s < end)]
     draws = weights((end-start)//86400)
     markets = {c: sim.Market.make(quotes, specs, 900, c=='stress') for c in COSTS}
 
     def simulate(subset):
         return {k+'/'+c:replay(subset, market, end, plan)
-                for c,market in markets.items() for k,plan in PLANS.items()}
+                for c,market in markets.items() for k,plan in plans.items()}
 
     original = clean = simulate(rows)
     excluded = set()
@@ -173,7 +173,7 @@ def compare(events, quotes, specs, start, end, prior, out, year):
                 ledger_sha=sim.save(out/(year+'-trades.json'),ledger))
 
 
-def main(archive, model_file, old15, out):
+def main(archive, model_file, old15, out, *, plans=PLANS, version='5.6', after_year=None):
     import xgboost
     prev = json.loads(PRIOR.read_text(encoding='utf8'))
     if tuple(prev['params']['A50D25']) != TRAIL[:2]:
@@ -189,7 +189,7 @@ def main(archive, model_file, old15, out):
     data = load(archive)
     h = sim.read_frame(data['H1'],3600)
     out.mkdir(parents=True,exist_ok=False)
-    setup = dict(version='5.6', plans={k:asdict(p) for k,p in PLANS.items()}, trailing=TRAIL,
+    setup = dict(version=version, plans={k:asdict(p) for k,p in plans.items()}, trailing=TRAIL,
                  prior_sha=sha256(PRIOR.read_bytes()).hexdigest(), xgboost=xgboost.__version__,
                  inputs={p.name:prev['sha256'][p.name] for p in (archive,model_file,old15)})
     report = dict(**setup, config_sha=sim.save(out/'config.json',setup))
@@ -197,7 +197,9 @@ def main(archive, model_file, old15, out):
                                         ('2026', TEST, END, data['M15'], 'test')):
         hourly = h[h.index.as_unit('s').asi8 < end]
         report[year] = compare(candidates(hourly,model,params),sim.read_frame(bars,900),
-                               data['specs'],start,end,prev[old],out,year)
+                               data['specs'],start,end,prev[old],out,year,plans=plans)
+        if after_year is not None:
+            after_year(report, year, out)
     sim.save(out/'report.json',report)
 
 

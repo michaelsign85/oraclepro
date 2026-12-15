@@ -20,6 +20,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 ## QuantLab
 
+- [Gen 5.7 - BTCUSD, combinações de risco, exposição e posições](backtests/quantlab-gen57-combinacoes.md)
 - [Gen 5.6 - BTCUSD, risco, teto de exposição e posições simultâneas](backtests/quantlab-gen56-risco.md)
 - [Gen 5.5 - BTCUSD, ativação, distância e frequência do trailing](backtests/quantlab-gen55-trailing.md)
 - [Gen 5.4 - BTCUSD, trailing nas vendas por tendência, volatilidade ou força](backtests/quantlab-gen54-filtros.md)
