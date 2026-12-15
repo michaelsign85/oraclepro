@@ -25,8 +25,8 @@ REPORT = DIRECTORY / 'status.json'
 LOCK = DIRECTORY / 'training.lock'
 LOG_LEVELS = {'DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'}
 LOG_KINDS = {
-    'decision': re.compile(r'\bsinal:|\b(?:bloquead[oa]|vet[oa]|sem sinal|no_trade)\b|intervalo entre operações|limite diário', re.I),
-    'execution': re.compile(r'\|\s*oracle_pro\.execution\s*\||\bexecutando\b', re.I),
+    'decision': re.compile(r'autogold|auto gold|\bsinal:|\b(?:bloquead[oa]|vet[oa]|sem sinal|no_trade)\b|intervalo entre operações|limite diário', re.I),
+    'execution': re.compile(r'ordem (?:executada|rejeitada)|\|\s*oracle_pro\.execution\s*\||\bexecutando\b', re.I),
     'management': re.compile(r'\b(?:SPM|AIRA|breakeven|trailing|micro-trail|spike protection)\b', re.I),
 }
 child = None

@@ -1,0 +1,1020 @@
+{
+  "weights_sha256": {
+    "entry": "42d7322ea496c2b46a05a98c97a6d6a7ace5a97f72c6907a1d47246c65134a1d",
+    "exit": "36a55a39749bd98322f642689490ca400026be8b2c55df62b6e5051e375f34e9"
+  },
+  "results": {
+    "aug-neutral-base": {
+      "start": "2026-08-10",
+      "end": "2026-08-21T19:00",
+      "rule": "neutral",
+      "cost": "base",
+      "metrics": {
+        "trades": 103,
+        "wins": 42,
+        "losses": 61,
+        "win_pct": 40.78,
+        "average_loss": -22.43,
+        "profit_factor": 0.629,
+        "net": -507.09,
+        "commission": 0.0,
+        "swap": -4.5,
+        "slippage": 22.4,
+        "spread_at_entry": 90.52,
+        "exit_reasons": {
+          "BREAKEVEN": 9,
+          "TRAILING": 31,
+          "AIRA": 3,
+          "SPM": 46,
+          "EARLY_EXIT": 9,
+          "SL": 4,
+          "END_OF_SAMPLE": 1
+        },
+        "max_drawdown": 725.63,
+        "m1_bars": 13487,
+        "entry_signal_bars": 2699,
+        "median_spread": 0.15,
+        "spread_distinct": 74,
+        "spread_missing": 0,
+        "changes": {
+          "OPENED": 103,
+          "BREAKEVEN": 43,
+          "TRAILING": 63
+        }
+      }
+    },
+    "aug-neutral-stress": {
+      "start": "2026-08-10",
+      "end": "2026-08-21T19:00",
+      "rule": "neutral",
+      "cost": "stress",
+      "metrics": {
+        "trades": 102,
+        "wins": 41,
+        "losses": 61,
+        "win_pct": 40.2,
+        "average_loss": -23.51,
+        "profit_factor": 0.599,
+        "net": -575.04,
+        "commission": 33.3,
+        "swap": -4.5,
+        "slippage": 55.5,
+        "spread_at_entry": 133.85,
+        "exit_reasons": {
+          "BREAKEVEN": 7,
+          "TRAILING": 30,
+          "AIRA": 3,
+          "SPM": 46,
+          "EARLY_EXIT": 11,
+          "SL": 4,
+          "END_OF_SAMPLE": 1
+        },
+        "max_drawdown": 797.93,
+        "m1_bars": 13487,
+        "entry_signal_bars": 2699,
+        "median_spread": 0.15,
+        "spread_distinct": 74,
+        "spread_missing": 0,
+        "changes": {
+          "OPENED": 102,
+          "BREAKEVEN": 41,
+          "TRAILING": 66
+        }
+      }
+    },
+    "continuous-xgb-base": {
+      "start": "2026-10-01",
+      "end": "2026-12-15T05:40",
+      "rule": "xgb",
+      "cost": "base",
+      "metrics": {
+        "trades": 245,
+        "wins": 101,
+        "losses": 144,
+        "win_pct": 41.22,
+        "average_loss": -14.0,
+        "profit_factor": 1.144,
+        "net": 290.02,
+        "commission": 0.0,
+        "swap": 4.65,
+        "slippage": 52.74,
+        "spread_at_entry": 210.85,
+        "exit_reasons": {
+          "TRAILING": 82,
+          "BREAKEVEN": 23,
+          "GOLD_MODEL_EXIT": 68,
+          "AIRA": 1,
+          "SPM": 50,
+          "SL": 7,
+          "EARLY_EXIT": 13,
+          "TP": 1
+        },
+        "max_drawdown": 344.94,
+        "m1_bars": 72622,
+        "entry_signal_bars": 14534,
+        "median_spread": 0.15,
+        "spread_distinct": 34,
+        "spread_missing": 1,
+        "changes": {
+          "REVIEW_FILTERED": 727,
+          "OPENED": 245,
+          "BREAKEVEN": 114,
+          "TRAILING": 150
+        }
+      }
+    },
+    "continuous-xgb-stress": {
+      "start": "2026-10-01",
+      "end": "2026-12-15T05:40",
+      "rule": "xgb",
+      "cost": "stress",
+      "metrics": {
+        "trades": 233,
+        "wins": 93,
+        "losses": 140,
+        "win_pct": 39.91,
+        "average_loss": -14.49,
+        "profit_factor": 1.005,
+        "net": 11.03,
+        "commission": 72.9,
+        "swap": 4.65,
+        "slippage": 121.35,
+        "spread_at_entry": 289.49,
+        "exit_reasons": {
+          "TRAILING": 74,
+          "BREAKEVEN": 18,
+          "SPM": 45,
+          "GOLD_MODEL_EXIT": 71,
+          "AIRA": 1,
+          "SL": 7,
+          "EARLY_EXIT": 16,
+          "TP": 1
+        },
+        "max_drawdown": 434.07,
+        "m1_bars": 72622,
+        "entry_signal_bars": 14534,
+        "median_spread": 0.15,
+        "spread_distinct": 34,
+        "spread_missing": 1,
+        "changes": {
+          "REVIEW_FILTERED": 759,
+          "OPENED": 233,
+          "BREAKEVEN": 99,
+          "TRAILING": 137
+        }
+      }
+    },
+    "dec-cnn-base": {
+      "start": "2026-12-01",
+      "end": "2026-12-15T05:40",
+      "rule": "cnn",
+      "cost": "base",
+      "metrics": {
+        "trades": 128,
+        "wins": 55,
+        "losses": 73,
+        "win_pct": 42.97,
+        "average_loss": -19.54,
+        "profit_factor": 0.833,
+        "net": -237.65,
+        "commission": 0.0,
+        "swap": 0.0,
+        "slippage": 24.48,
+        "spread_at_entry": 99.55,
+        "exit_reasons": {
+          "TRAILING": 45,
+          "SPM": 47,
+          "AIRA": 3,
+          "BREAKEVEN": 20,
+          "SL": 5,
+          "EARLY_EXIT": 8
+        },
+        "max_drawdown": 459.97,
+        "m1_bars": 14042,
+        "entry_signal_bars": 2810,
+        "median_spread": 0.15,
+        "spread_distinct": 25,
+        "spread_missing": 1,
+        "changes": {
+          "OPENED": 128,
+          "BREAKEVEN": 71,
+          "TRAILING": 75
+        }
+      }
+    },
+    "dec-cnn-stress": {
+      "start": "2026-12-01",
+      "end": "2026-12-15T05:40",
+      "rule": "cnn",
+      "cost": "stress",
+      "metrics": {
+        "trades": 129,
+        "wins": 53,
+        "losses": 76,
+        "win_pct": 41.09,
+        "average_loss": -20.1,
+        "profit_factor": 0.723,
+        "net": -423.13,
+        "commission": 36.6,
+        "swap": 0.0,
+        "slippage": 61.0,
+        "spread_at_entry": 148.93,
+        "exit_reasons": {
+          "TRAILING": 43,
+          "SPM": 49,
+          "BREAKEVEN": 20,
+          "AIRA": 3,
+          "SL": 5,
+          "EARLY_EXIT": 9
+        },
+        "max_drawdown": 562.55,
+        "m1_bars": 14042,
+        "entry_signal_bars": 2810,
+        "median_spread": 0.15,
+        "spread_distinct": 25,
+        "spread_missing": 1,
+        "changes": {
+          "OPENED": 129,
+          "BREAKEVEN": 69,
+          "TRAILING": 74
+        }
+      }
+    },
+    "dec-cnn-xgb-base": {
+      "start": "2026-12-01",
+      "end": "2026-12-15T05:40",
+      "rule": "cnn-xgb",
+      "cost": "base",
+      "metrics": {
+        "trades": 41,
+        "wins": 20,
+        "losses": 21,
+        "win_pct": 48.78,
+        "average_loss": -12.98,
+        "profit_factor": 1.488,
+        "net": 133.13,
+        "commission": 0.0,
+        "swap": 0.0,
+        "slippage": 8.24,
+        "spread_at_entry": 34.32,
+        "exit_reasons": {
+          "TRAILING": 16,
+          "GOLD_MODEL_EXIT": 9,
+          "SPM": 7,
+          "BREAKEVEN": 5,
+          "EARLY_EXIT": 3,
+          "SL": 1
+        },
+        "max_drawdown": 127.02,
+        "m1_bars": 14042,
+        "entry_signal_bars": 2810,
+        "median_spread": 0.15,
+        "spread_distinct": 25,
+        "spread_missing": 1,
+        "changes": {
+          "REVIEW_FILTERED": 161,
+          "OPENED": 41,
+          "BREAKEVEN": 23,
+          "TRAILING": 22
+        }
+      }
+    },
+    "dec-cnn-xgb-stress": {
+      "start": "2026-12-01",
+      "end": "2026-12-15T05:40",
+      "rule": "cnn-xgb",
+      "cost": "stress",
+      "metrics": {
+        "trades": 40,
+        "wins": 18,
+        "losses": 22,
+        "win_pct": 45.0,
+        "average_loss": -13.33,
+        "profit_factor": 1.3,
+        "net": 87.92,
+        "commission": 11.76,
+        "swap": 0.0,
+        "slippage": 19.6,
+        "spread_at_entry": 49.23,
+        "exit_reasons": {
+          "BREAKEVEN": 5,
+          "TRAILING": 15,
+          "SPM": 6,
+          "GOLD_MODEL_EXIT": 9,
+          "EARLY_EXIT": 4,
+          "SL": 1
+        },
+        "max_drawdown": 129.95,
+        "m1_bars": 14042,
+        "entry_signal_bars": 2810,
+        "median_spread": 0.15,
+        "spread_distinct": 25,
+        "spread_missing": 1,
+        "changes": {
+          "REVIEW_FILTERED": 163,
+          "OPENED": 40,
+          "BREAKEVEN": 22,
+          "TRAILING": 24
+        }
+      }
+    },
+    "dec-neutral-base": {
+      "start": "2026-12-01",
+      "end": "2026-12-15T05:40",
+      "rule": "neutral",
+      "cost": "base",
+      "metrics": {
+        "trades": 129,
+        "wins": 54,
+        "losses": 75,
+        "win_pct": 41.86,
+        "average_loss": -19.67,
+        "profit_factor": 0.778,
+        "net": -327.63,
+        "commission": 0.0,
+        "swap": -13.5,
+        "slippage": 24.72,
+        "spread_at_entry": 101.75,
+        "exit_reasons": {
+          "TRAILING": 45,
+          "SPM": 49,
+          "AIRA": 3,
+          "BREAKEVEN": 20,
+          "SL": 5,
+          "EARLY_EXIT": 7
+        },
+        "max_drawdown": 546.77,
+        "m1_bars": 14042,
+        "entry_signal_bars": 2810,
+        "median_spread": 0.15,
+        "spread_distinct": 25,
+        "spread_missing": 1,
+        "changes": {
+          "OPENED": 129,
+          "BREAKEVEN": 70,
+          "TRAILING": 73
+        }
+      }
+    },
+    "dec-neutral-stress": {
+      "start": "2026-12-01",
+      "end": "2026-12-15T05:40",
+      "rule": "neutral",
+      "cost": "stress",
+      "metrics": {
+        "trades": 129,
+        "wins": 52,
+        "losses": 77,
+        "win_pct": 40.31,
+        "average_loss": -20.06,
+        "profit_factor": 0.688,
+        "net": -482.27,
+        "commission": 36.42,
+        "swap": 0.0,
+        "slippage": 60.7,
+        "spread_at_entry": 148.24,
+        "exit_reasons": {
+          "TRAILING": 43,
+          "SPM": 50,
+          "BREAKEVEN": 20,
+          "AIRA": 3,
+          "SL": 5,
+          "EARLY_EXIT": 8
+        },
+        "max_drawdown": 621.68,
+        "m1_bars": 14042,
+        "entry_signal_bars": 2810,
+        "median_spread": 0.15,
+        "spread_distinct": 25,
+        "spread_missing": 1,
+        "changes": {
+          "OPENED": 129,
+          "BREAKEVEN": 68,
+          "TRAILING": 72
+        }
+      }
+    },
+    "dec-xgb-base": {
+      "start": "2026-12-01",
+      "end": "2026-12-15T05:40",
+      "rule": "xgb",
+      "cost": "base",
+      "metrics": {
+        "trades": 41,
+        "wins": 20,
+        "losses": 21,
+        "win_pct": 48.78,
+        "average_loss": -12.98,
+        "profit_factor": 1.488,
+        "net": 133.13,
+        "commission": 0.0,
+        "swap": 0.0,
+        "slippage": 8.24,
+        "spread_at_entry": 34.32,
+        "exit_reasons": {
+          "TRAILING": 16,
+          "GOLD_MODEL_EXIT": 9,
+          "SPM": 7,
+          "BREAKEVEN": 5,
+          "EARLY_EXIT": 3,
+          "SL": 1
+        },
+        "max_drawdown": 127.02,
+        "m1_bars": 14042,
+        "entry_signal_bars": 2810,
+        "median_spread": 0.15,
+        "spread_distinct": 25,
+        "spread_missing": 1,
+        "changes": {
+          "REVIEW_FILTERED": 168,
+          "OPENED": 41,
+          "BREAKEVEN": 23,
+          "TRAILING": 22
+        }
+      }
+    },
+    "dec-xgb-stress": {
+      "start": "2026-12-01",
+      "end": "2026-12-15T05:40",
+      "rule": "xgb",
+      "cost": "stress",
+      "metrics": {
+        "trades": 40,
+        "wins": 18,
+        "losses": 22,
+        "win_pct": 45.0,
+        "average_loss": -13.33,
+        "profit_factor": 1.3,
+        "net": 87.92,
+        "commission": 11.76,
+        "swap": 0.0,
+        "slippage": 19.6,
+        "spread_at_entry": 49.23,
+        "exit_reasons": {
+          "BREAKEVEN": 5,
+          "TRAILING": 15,
+          "SPM": 6,
+          "GOLD_MODEL_EXIT": 9,
+          "EARLY_EXIT": 4,
+          "SL": 1
+        },
+        "max_drawdown": 129.95,
+        "m1_bars": 14042,
+        "entry_signal_bars": 2810,
+        "median_spread": 0.15,
+        "spread_distinct": 25,
+        "spread_missing": 1,
+        "changes": {
+          "REVIEW_FILTERED": 170,
+          "OPENED": 40,
+          "BREAKEVEN": 22,
+          "TRAILING": 24
+        }
+      }
+    },
+    "extra-neutral-base": {
+      "start": "2026-09-02T08:00",
+      "end": "2026-09-04T20:45",
+      "rule": "neutral",
+      "cost": "base",
+      "metrics": {
+        "trades": 36,
+        "wins": 18,
+        "losses": 18,
+        "win_pct": 50.0,
+        "average_loss": -24.7,
+        "profit_factor": 0.918,
+        "net": -36.44,
+        "commission": 0.0,
+        "swap": 0.0,
+        "slippage": 8.24,
+        "spread_at_entry": 30.9,
+        "exit_reasons": {
+          "SPM": 16,
+          "SL": 2,
+          "BREAKEVEN": 2,
+          "TRAILING": 12,
+          "EARLY_EXIT": 3,
+          "END_OF_SAMPLE": 1
+        },
+        "max_drawdown": 160.89,
+        "m1_bars": 3513,
+        "entry_signal_bars": 703,
+        "median_spread": 0.15,
+        "spread_distinct": 27,
+        "spread_missing": 0,
+        "changes": {
+          "OPENED": 36,
+          "BREAKEVEN": 18,
+          "TRAILING": 20
+        }
+      }
+    },
+    "extra-neutral-stress": {
+      "start": "2026-09-02T08:00",
+      "end": "2026-09-04T20:45",
+      "rule": "neutral",
+      "cost": "stress",
+      "metrics": {
+        "trades": 36,
+        "wins": 18,
+        "losses": 18,
+        "win_pct": 50.0,
+        "average_loss": -25.52,
+        "profit_factor": 0.846,
+        "net": -70.87,
+        "commission": 12.36,
+        "swap": 0.0,
+        "slippage": 20.6,
+        "spread_at_entry": 46.35,
+        "exit_reasons": {
+          "SPM": 16,
+          "SL": 2,
+          "BREAKEVEN": 2,
+          "TRAILING": 12,
+          "EARLY_EXIT": 3,
+          "END_OF_SAMPLE": 1
+        },
+        "max_drawdown": 165.59,
+        "m1_bars": 3513,
+        "entry_signal_bars": 703,
+        "median_spread": 0.15,
+        "spread_distinct": 27,
+        "spread_missing": 0,
+        "changes": {
+          "OPENED": 36,
+          "BREAKEVEN": 18,
+          "TRAILING": 19
+        }
+      }
+    },
+    "extra-xgb-base": {
+      "start": "2026-09-02T08:00",
+      "end": "2026-09-04T20:45",
+      "rule": "xgb",
+      "cost": "base",
+      "metrics": {
+        "trades": 7,
+        "wins": 3,
+        "losses": 4,
+        "win_pct": 42.86,
+        "average_loss": -9.1,
+        "profit_factor": 1.126,
+        "net": 4.57,
+        "commission": 0.0,
+        "swap": 0.0,
+        "slippage": 1.6,
+        "spread_at_entry": 6.0,
+        "exit_reasons": {
+          "SPM": 2,
+          "GOLD_MODEL_EXIT": 3,
+          "EARLY_EXIT": 1,
+          "TRAILING": 1
+        },
+        "max_drawdown": 37.2,
+        "m1_bars": 3513,
+        "entry_signal_bars": 703,
+        "median_spread": 0.15,
+        "spread_distinct": 27,
+        "spread_missing": 0,
+        "changes": {
+          "REVIEW_FILTERED": 64,
+          "OPENED": 7,
+          "BREAKEVEN": 2,
+          "TRAILING": 1
+        }
+      }
+    },
+    "extra-xgb-stress": {
+      "start": "2026-09-02T08:00",
+      "end": "2026-09-04T20:45",
+      "rule": "xgb",
+      "cost": "stress",
+      "metrics": {
+        "trades": 7,
+        "wins": 3,
+        "losses": 4,
+        "win_pct": 42.86,
+        "average_loss": -10.27,
+        "profit_factor": 0.922,
+        "net": -3.2,
+        "commission": 2.4,
+        "swap": 0.0,
+        "slippage": 4.0,
+        "spread_at_entry": 9.0,
+        "exit_reasons": {
+          "SPM": 2,
+          "GOLD_MODEL_EXIT": 3,
+          "EARLY_EXIT": 1,
+          "TRAILING": 1
+        },
+        "max_drawdown": 40.13,
+        "m1_bars": 3513,
+        "entry_signal_bars": 703,
+        "median_spread": 0.15,
+        "spread_distinct": 27,
+        "spread_missing": 0,
+        "changes": {
+          "REVIEW_FILTERED": 64,
+          "OPENED": 7,
+          "BREAKEVEN": 2,
+          "TRAILING": 1
+        }
+      }
+    },
+    "nov-neutral-base": {
+      "start": "2026-11-02",
+      "end": "2026-12-01",
+      "rule": "neutral",
+      "cost": "base",
+      "metrics": {
+        "trades": 252,
+        "wins": 124,
+        "losses": 128,
+        "win_pct": 49.21,
+        "average_loss": -23.05,
+        "profit_factor": 0.929,
+        "net": -209.89,
+        "commission": 0.0,
+        "swap": 9.65,
+        "slippage": 52.04,
+        "spread_at_entry": 216.53,
+        "exit_reasons": {
+          "TRAILING": 95,
+          "SPM": 90,
+          "EARLY_EXIT": 24,
+          "SL": 18,
+          "AIRA": 5,
+          "BREAKEVEN": 18,
+          "TP": 2
+        },
+        "max_drawdown": 602.2,
+        "m1_bars": 28510,
+        "entry_signal_bars": 5706,
+        "median_spread": 0.15,
+        "spread_distinct": 17,
+        "spread_missing": 0,
+        "changes": {
+          "OPENED": 252,
+          "BREAKEVEN": 125,
+          "TRAILING": 174
+        }
+      }
+    },
+    "nov-neutral-stress": {
+      "start": "2026-11-02",
+      "end": "2026-12-01",
+      "rule": "neutral",
+      "cost": "stress",
+      "metrics": {
+        "trades": 251,
+        "wins": 120,
+        "losses": 131,
+        "win_pct": 47.81,
+        "average_loss": -24.25,
+        "profit_factor": 0.828,
+        "net": -545.76,
+        "commission": 77.1,
+        "swap": 11.5,
+        "slippage": 127.55,
+        "spread_at_entry": 319.65,
+        "exit_reasons": {
+          "TRAILING": 95,
+          "SPM": 87,
+          "EARLY_EXIT": 22,
+          "BREAKEVEN": 18,
+          "SL": 21,
+          "AIRA": 5,
+          "TP": 3
+        },
+        "max_drawdown": 749.71,
+        "m1_bars": 28510,
+        "entry_signal_bars": 5706,
+        "median_spread": 0.15,
+        "spread_distinct": 17,
+        "spread_missing": 0,
+        "changes": {
+          "OPENED": 251,
+          "BREAKEVEN": 125,
+          "TRAILING": 179
+        }
+      }
+    },
+    "nov-xgb-base": {
+      "start": "2026-11-02",
+      "end": "2026-12-01",
+      "rule": "xgb",
+      "cost": "base",
+      "metrics": {
+        "trades": 107,
+        "wins": 49,
+        "losses": 58,
+        "win_pct": 45.79,
+        "average_loss": -14.36,
+        "profit_factor": 1.451,
+        "net": 375.58,
+        "commission": 0.0,
+        "swap": 5.25,
+        "slippage": 21.82,
+        "spread_at_entry": 91.27,
+        "exit_reasons": {
+          "SPM": 16,
+          "GOLD_MODEL_EXIT": 32,
+          "TRAILING": 40,
+          "EARLY_EXIT": 7,
+          "BREAKEVEN": 8,
+          "SL": 3,
+          "TP": 1
+        },
+        "max_drawdown": 201.42,
+        "m1_bars": 28510,
+        "entry_signal_bars": 5706,
+        "median_spread": 0.15,
+        "spread_distinct": 17,
+        "spread_missing": 0,
+        "changes": {
+          "REVIEW_FILTERED": 275,
+          "OPENED": 107,
+          "BREAKEVEN": 52,
+          "TRAILING": 71
+        }
+      }
+    },
+    "nov-xgb-stress": {
+      "start": "2026-11-02",
+      "end": "2026-12-01",
+      "rule": "xgb",
+      "cost": "stress",
+      "metrics": {
+        "trades": 99,
+        "wins": 45,
+        "losses": 54,
+        "win_pct": 45.45,
+        "average_loss": -14.95,
+        "profit_factor": 1.335,
+        "net": 270.6,
+        "commission": 29.4,
+        "swap": 5.25,
+        "slippage": 48.85,
+        "spread_at_entry": 121.17,
+        "exit_reasons": {
+          "SPM": 13,
+          "GOLD_MODEL_EXIT": 32,
+          "TRAILING": 36,
+          "EARLY_EXIT": 8,
+          "BREAKEVEN": 6,
+          "SL": 3,
+          "TP": 1
+        },
+        "max_drawdown": 219.89,
+        "m1_bars": 28510,
+        "entry_signal_bars": 5706,
+        "median_spread": 0.15,
+        "spread_distinct": 17,
+        "spread_missing": 0,
+        "changes": {
+          "REVIEW_FILTERED": 286,
+          "OPENED": 99,
+          "BREAKEVEN": 45,
+          "TRAILING": 63
+        }
+      }
+    },
+    "oct-neutral-base": {
+      "start": "2026-10-01",
+      "end": "2026-10-30T20:45",
+      "rule": "neutral",
+      "cost": "base",
+      "metrics": {
+        "trades": 256,
+        "wins": 125,
+        "losses": 131,
+        "win_pct": 48.83,
+        "average_loss": -22.41,
+        "profit_factor": 0.872,
+        "net": -376.77,
+        "commission": 0.0,
+        "swap": -4.5,
+        "slippage": 62.6,
+        "spread_at_entry": 240.73,
+        "exit_reasons": {
+          "TRAILING": 96,
+          "SPM": 104,
+          "AIRA": 4,
+          "EARLY_EXIT": 22,
+          "SL": 12,
+          "BREAKEVEN": 16,
+          "TP": 2
+        },
+        "max_drawdown": 863.17,
+        "m1_bars": 30020,
+        "entry_signal_bars": 6008,
+        "median_spread": 0.15,
+        "spread_distinct": 25,
+        "spread_missing": 0,
+        "changes": {
+          "OPENED": 256,
+          "BREAKEVEN": 125,
+          "TRAILING": 165
+        }
+      }
+    },
+    "oct-neutral-stress": {
+      "start": "2026-10-01",
+      "end": "2026-10-30T20:45",
+      "rule": "neutral",
+      "cost": "stress",
+      "metrics": {
+        "trades": 256,
+        "wins": 121,
+        "losses": 135,
+        "win_pct": 47.27,
+        "average_loss": -22.8,
+        "profit_factor": 0.746,
+        "net": -783.31,
+        "commission": 92.1,
+        "swap": -4.5,
+        "slippage": 152.7,
+        "spread_at_entry": 352.4,
+        "exit_reasons": {
+          "TRAILING": 90,
+          "SPM": 109,
+          "AIRA": 4,
+          "EARLY_EXIT": 23,
+          "SL": 12,
+          "BREAKEVEN": 16,
+          "TP": 2
+        },
+        "max_drawdown": 1074.7,
+        "m1_bars": 30020,
+        "entry_signal_bars": 6008,
+        "median_spread": 0.15,
+        "spread_distinct": 25,
+        "spread_missing": 0,
+        "changes": {
+          "OPENED": 256,
+          "BREAKEVEN": 120,
+          "TRAILING": 152
+        }
+      }
+    },
+    "oct-xgb-base": {
+      "start": "2026-10-01",
+      "end": "2026-10-30T20:45",
+      "rule": "xgb",
+      "cost": "base",
+      "metrics": {
+        "trades": 97,
+        "wins": 32,
+        "losses": 65,
+        "win_pct": 32.99,
+        "average_loss": -13.97,
+        "profit_factor": 0.795,
+        "net": -186.27,
+        "commission": 0.0,
+        "swap": 0.0,
+        "slippage": 22.88,
+        "spread_at_entry": 86.1,
+        "exit_reasons": {
+          "TRAILING": 26,
+          "BREAKEVEN": 10,
+          "GOLD_MODEL_EXIT": 27,
+          "AIRA": 1,
+          "SPM": 27,
+          "SL": 3,
+          "EARLY_EXIT": 3
+        },
+        "max_drawdown": 306.9,
+        "m1_bars": 30020,
+        "entry_signal_bars": 6008,
+        "median_spread": 0.15,
+        "spread_distinct": 25,
+        "spread_missing": 0,
+        "changes": {
+          "REVIEW_FILTERED": 286,
+          "OPENED": 97,
+          "BREAKEVEN": 39,
+          "TRAILING": 57
+        }
+      }
+    },
+    "oct-xgb-stress": {
+      "start": "2026-10-01",
+      "end": "2026-10-30T20:45",
+      "rule": "xgb",
+      "cost": "stress",
+      "metrics": {
+        "trades": 94,
+        "wins": 30,
+        "losses": 64,
+        "win_pct": 31.91,
+        "average_loss": -14.85,
+        "profit_factor": 0.669,
+        "net": -314.86,
+        "commission": 32.82,
+        "swap": 0.0,
+        "slippage": 54.7,
+        "spread_at_entry": 123.53,
+        "exit_reasons": {
+          "TRAILING": 23,
+          "BREAKEVEN": 7,
+          "SPM": 26,
+          "GOLD_MODEL_EXIT": 30,
+          "AIRA": 1,
+          "SL": 3,
+          "EARLY_EXIT": 4
+        },
+        "max_drawdown": 360.11,
+        "m1_bars": 30020,
+        "entry_signal_bars": 6008,
+        "median_spread": 0.15,
+        "spread_distinct": 25,
+        "spread_missing": 0,
+        "changes": {
+          "REVIEW_FILTERED": 304,
+          "OPENED": 94,
+          "BREAKEVEN": 32,
+          "TRAILING": 50
+        }
+      }
+    },
+    "sep-neutral-base": {
+      "start": "2026-09-07",
+      "end": "2026-10-01",
+      "rule": "neutral",
+      "cost": "base",
+      "metrics": {
+        "trades": 208,
+        "wins": 99,
+        "losses": 109,
+        "win_pct": 47.6,
+        "average_loss": -20.97,
+        "profit_factor": 0.927,
+        "net": -167.2,
+        "commission": 0.0,
+        "swap": 3.0,
+        "slippage": 46.38,
+        "spread_at_entry": 182.75,
+        "exit_reasons": {
+          "SPM": 85,
+          "AIRA": 3,
+          "TRAILING": 71,
+          "BREAKEVEN": 23,
+          "EARLY_EXIT": 16,
+          "SL": 8,
+          "TP": 2
+        },
+        "max_drawdown": 371.81,
+        "m1_bars": 24411,
+        "entry_signal_bars": 4885,
+        "median_spread": 0.15,
+        "spread_distinct": 36,
+        "spread_missing": 0,
+        "changes": {
+          "OPENED": 208,
+          "BREAKEVEN": 108,
+          "TRAILING": 111
+        }
+      }
+    },
+    "sep-neutral-stress": {
+      "start": "2026-09-07",
+      "end": "2026-10-01",
+      "rule": "neutral",
+      "cost": "stress",
+      "metrics": {
+        "trades": 205,
+        "wins": 90,
+        "losses": 115,
+        "win_pct": 43.9,
+        "average_loss": -20.0,
+        "profit_factor": 0.831,
+        "net": -388.19,
+        "commission": 68.28,
+        "swap": 3.0,
+        "slippage": 113.05,
+        "spread_at_entry": 267.38,
+        "exit_reasons": {
+          "SPM": 84,
+          "AIRA": 3,
+          "TRAILING": 65,
+          "BREAKEVEN": 29,
+          "EARLY_EXIT": 15,
+          "TP": 2,
+          "SL": 7
+        },
+        "max_drawdown": 524.12,
+        "m1_bars": 24411,
+        "entry_signal_bars": 4885,
+        "median_spread": 0.15,
+        "spread_distinct": 36,
+        "spread_missing": 0,
+        "changes": {
+          "OPENED": 205,
+          "BREAKEVEN": 104,
+          "TRAILING": 111
+        }
+      }
+    }
+  }
+}

@@ -47,8 +47,11 @@ def net_summary(rows):
 
 def replay(settings, market, symbol, model_path, start, end, *, costs, variant, review=None, local_engine=False,
            exit_rule=None, gold_m5_recovery=False, gold_early_emergency=None, gold_m15_regime=False,
-           neutral_network=False, gold_day_cap=False, gold_entries=None):
-    if (neutral_network or gold_day_cap) and (not local_engine or symbol != 'XAUUSD'):
+           neutral_network=False, gold_day_cap=False, gold_entries=None, gold_shadow=False,
+           gold_exit_model=None):
+    if gold_exit_model is not None and not gold_shadow:
+        raise ValueError('Gold exit model requires offline shadow observations')
+    if (neutral_network or gold_day_cap or gold_shadow) and (not local_engine or symbol != 'XAUUSD'):
         raise ValueError('Offline gold study only')
     technical_only = model_path is None and not neutral_network
     if gold_entries is not None and not (technical_only and local_engine and symbol == 'XAUUSD'):
@@ -80,7 +83,11 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
     bars = {int(key[1:]) * 60 if key.startswith('M') else 3600: read_bars(value)
             for key, value in market['bars'].items()}
     minutes = bars[60].loc[(bars[60].index >= start) & (bars[60].index < end)]
-    if len(minutes) < 10_000 or minutes.index[0] != start or minutes.index[-1] < end - 3600:
+    # Short shadow checks must still cover at least 95% of every requested minute.
+    min_bars = 10_000
+    if gold_shadow and end-start < 10_000*60:
+        min_bars = max(3000, math.ceil(.95*(end-start)/60))
+    if len(minutes) < min_bars or minutes.index[0] != start or minutes.index[-1] < end - 3600:
         raise ValueError(f'Insufficient M1 coverage for {symbol}: {len(minutes)} minutes')
     records = {seconds: frame.to_records() for seconds, frame in bars.items()}
     closes = {seconds: frame.index.to_numpy() + seconds for seconds, frame in bars.items()}
@@ -268,11 +275,11 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
             direction = decision.direction
             strategy = decision.selectedStrategy
             technical, _ = brain._technical_signal(frame, profile)
-            if variant and strategy == 'AI_CONFIRMED' and technical != direction:
+            if variant and strategy in ('AI_CONFIRMED', 'COMBINED') and technical != direction:
                 counters['GOLD_FILTERED'] += 1
                 automatic_gold._last_trade_time = old_trade_time
                 return
-            if gold_m5_recovery and strategy == 'AI_CONFIRMED':
+            if gold_m5_recovery and strategy in ('AI_CONFIRMED', 'COMBINED'):
                 indicators = automatic_gold._compute_indicators(fetch_ohlcv(symbol, 'M5', bars=200))
                 hist, previous = indicators['macd_hist'], indicators['macd_hist_prev']
                 against = (hist > 0 and hist > previous) if direction == 'SELL' else (hist < 0 and hist < previous)
@@ -394,6 +401,19 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
                     TradingEngine._ai_position_reanalyze(overview)
                 reason = 'EARLY_EXIT'
                 TradingEngine._check_early_exit(overview)
+                if gold_shadow:
+                    # One decision per position at the first losing minute from 3 to 9.
+                    # Earlier protective exits keep priority. No change to orders.
+                    for key, p in list(active.items()):
+                        age = now - p['entry_at']
+                        if 180 <= age < 600 and 'shadow' not in p:
+                            net_now = ((p['sign'] * (mark(p) - p['entry']) - slip) * size(p)
+                                       + p['swap'] - p['volume'] * commission_per_lot)
+                            if net_now < 0:
+                                p['shadow'] = dict(at=now, net=net_now)
+                                if gold_exit_model is not None and gold_exit_model(p, now, net_now):
+                                    reason = 'GOLD_MODEL_EXIT'
+                                    market_close(key)
                 # Existing exits take precedence. A new stop can only trigger next minute.
                 if exit_rule is not None and exit_rule != 'PULLBACK':
                     reason = exit_rule

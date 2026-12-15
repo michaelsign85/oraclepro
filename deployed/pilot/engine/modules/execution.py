@@ -35,6 +35,10 @@ class OrderResult:
     retcode: int
     timestamp: datetime
 
+    def __bool__(self) -> bool:
+        """A failed MT5 request must never be counted as a fill."""
+        return bool(self.success)
+
 
 # ═══════════════════════════ Order Executor ═══════════════════════════════════
 

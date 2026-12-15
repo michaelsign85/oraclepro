@@ -16,6 +16,9 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 ## Dezembro de 2026
 
+- [Ajustes do ouro e comparação de modelos de entrada e saída](backtests/2026-12-15-ouro-ajustes.md)
+- [Auditoria do papel da IA nas operações de ouro](backtests/2026-12-15-auditoria-ia-estrategias.md)
+
 - [Operações iniciais na Deriv Demo](backtests/2026-12-12-deriv-demo.md)
 - [Comparação histórica de confirmação técnica no ouro e breakeven com lucro no BTC](backtests/2026-12-12-ouro-btc-fora-da-amostra.md)
 - [Auditoria da concentração de vendas no Automatic Gold](backtests/2026-12-12-auditoria-vendas-ouro.md)

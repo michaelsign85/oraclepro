@@ -9,6 +9,8 @@ NÃO bloqueia oportunidades reais com filtros excessivos.
 from __future__ import annotations
 
 import logging
+import json
+from pathlib import Path
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Dict, Optional, Tuple
@@ -56,6 +58,8 @@ class AutomaticGoldEngine:
         self.dc = data_collector
         self.risk = risk_manager
         self._last_trade_time: Optional[datetime] = None
+        if self.ag_cfg.enabled and self.ag_cfg.useNewsFilter and not self.ag_cfg.highImpactCalendar:
+            logger.info("[AutoGold] Sem calendário econômico configurado. Filtro limitado ao rollover.")
 
     # ── 1. Detectores de Condição ──────────────────────────────────────────
 
@@ -105,7 +109,31 @@ class AutomaticGoldEngine:
 
         return "RANGE"
 
-    def _evaluate_news_risk(self) -> bool:
+    def _calendar_block(self, now):
+        """Only consume a dated list of high-impact USD events available at decision time."""
+        path = self.ag_cfg.highImpactCalendar
+        if not self.ag_cfg.useNewsFilter or not path:
+            return None
+        def parse(value):
+            return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        try:
+            calendar = json.loads(Path(path).read_text(encoding="utf-8"))
+            if not parse(calendar["as_of"]) <= now < parse(calendar["valid_until"]):
+                return "Calendário USD vencido ou ainda indisponível"
+            events = calendar["high_impact_usd"]
+            if not isinstance(events, list):
+                raise ValueError
+            before = timedelta(minutes=self.ag_cfg.pauseOnHighImpactNewsMinutesBefore)
+            after = timedelta(minutes=self.ag_cfg.pauseOnHighImpactNewsMinutesAfter)
+            for event in events:
+                stamp = parse(event)
+                if stamp - before <= now <= stamp + after:
+                    return f"Evento USD de alto impacto em {event}"
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            return "Calendário USD configurado, mas inválido ou inacessível"
+        return None
+
+    def _rollover_block(self) -> bool:
         """Verifica janela de risco de notícias (rollover)."""
         if not self.ag_cfg.useNewsFilter:
             return False
@@ -161,8 +189,9 @@ class AutomaticGoldEngine:
         delta = close.diff()
         gain = delta.where(delta > 0, 0.0).rolling(7).mean()
         loss = (-delta.where(delta < 0, 0.0)).rolling(7).mean()
-        rs = gain / loss.replace(0, np.nan)
-        rsi = 100 - (100 / (1 + rs))
+        # Stable at both extremes. Only a flat window has no direction.
+        total = gain + loss
+        rsi = (100 * gain / total.where(total > 0)).fillna(50.0)
 
         # ATR (14)
         tr = pd.concat([
@@ -194,7 +223,7 @@ class AutomaticGoldEngine:
             "ema55": ema55.iloc[-1],
             "ema8_prev": ema8.iloc[-2] if len(ema8) > 1 else ema8.iloc[-1],
             "ema21_prev": ema21.iloc[-2] if len(ema21) > 1 else ema21.iloc[-1],
-            "rsi": rsi.iloc[-1] if not rsi.iloc[-1] != rsi.iloc[-1] else 50.0,  # NaN check
+            "rsi": float(rsi.iloc[-1]),
             "atr": atr.iloc[-1],
             "macd_hist": macd_hist.iloc[-1],
             "macd_hist_prev": macd_hist.iloc[-2] if len(macd_hist) > 1 else 0,
@@ -213,7 +242,7 @@ class AutomaticGoldEngine:
         - TREND_FOLLOW: EMA alinhadas + MACD confirma + IA concorda
         - TREND_PULLBACK: Preço retraiu para EMA 21 em tendência forte
         - RANGE_BOUNCE: RSI extremo em mercado lateral
-        - AI_CONFIRMED: Indicadores inconclusivos mas IA tem sinal forte
+        - COMBINED: Sinal combinado, inclusive quando a rede está neutra
         - HIGH_VOL_TREND: Alta volatilidade mas tendência clara
         """
         price = ind["price"]
@@ -237,10 +266,10 @@ class AutomaticGoldEngine:
                 return ("TREND_PULLBACK", "BUY",
                         f"Pullback para EMA21 em tendência UP, RSI={rsi:.0f}")
 
-            # C) IA diz BUY e tendência é UP — confia
+            # C) Sinal combinado BUY e tendência é UP — confia
             if ai_direction == "BUY":
-                return ("AI_CONFIRMED", "BUY",
-                        f"IA confirma BUY em TREND_UP, RSI={rsi:.0f}")
+                return ("COMBINED", "BUY",
+                        f"Sinal combinado BUY em TREND_UP, RSI={rsi:.0f}")
 
         # ── TREND_DOWN scenarios ──────────────────────────────────────
         if regime == "TREND_DOWN":
@@ -255,8 +284,8 @@ class AutomaticGoldEngine:
                         f"Pullback para EMA21 em tendência DOWN, RSI={rsi:.0f}")
 
             if ai_direction == "SELL":
-                return ("AI_CONFIRMED", "SELL",
-                        f"IA confirma SELL em TREND_DOWN, RSI={rsi:.0f}")
+                return ("COMBINED", "SELL",
+                        f"Sinal combinado SELL em TREND_DOWN, RSI={rsi:.0f}")
 
         # ── RANGE scenarios ───────────────────────────────────────────
         if regime == "RANGE":
@@ -272,11 +301,11 @@ class AutomaticGoldEngine:
 
             # Em RANGE, se IA tem sinal forte e RSI não contradiz
             if ai_direction == "BUY" and rsi < 60 and bb_pos < 0.65:
-                return ("AI_CONFIRMED", "BUY",
-                        f"IA diz BUY em RANGE, RSI={rsi:.0f}, BB={bb_pos:.2f}")
+                return ("COMBINED", "BUY",
+                        f"Sinal combinado BUY em RANGE, RSI={rsi:.0f}, BB={bb_pos:.2f}")
             if ai_direction == "SELL" and rsi > 40 and bb_pos > 0.35:
-                return ("AI_CONFIRMED", "SELL",
-                        f"IA diz SELL em RANGE, RSI={rsi:.0f}, BB={bb_pos:.2f}")
+                return ("COMBINED", "SELL",
+                        f"Sinal combinado SELL em RANGE, RSI={rsi:.0f}, BB={bb_pos:.2f}")
 
             # RANGE sem IA: usar MACD + EMA crossover como fallback técnico
             if ai_direction is None:
@@ -291,20 +320,20 @@ class AutomaticGoldEngine:
         if regime == "HIGH_VOLATILITY":
             if ema8 > ema21 > ema55 and ai_direction == "BUY":
                 return ("HIGH_VOL_TREND", "BUY",
-                        f"Alta vol mas tendência UP clara + IA BUY, RSI={rsi:.0f}")
+                        f"Alta vol mas tendência UP clara + sinal combinado BUY, RSI={rsi:.0f}")
             if ema8 < ema21 < ema55 and ai_direction == "SELL":
                 return ("HIGH_VOL_TREND", "SELL",
-                        f"Alta vol mas tendência DOWN clara + IA SELL, RSI={rsi:.0f}")
+                        f"Alta vol mas tendência DOWN clara + sinal combinado SELL, RSI={rsi:.0f}")
 
-        # ── Fallback: IA com tendência de EMA simples ────────────────
+        # ── Fallback: sinal combinado com tendência de EMA simples ────────────────
         if ai_direction == "BUY" and ema8 > ema21 and rsi < 65:
-            return ("AI_CONFIRMED", "BUY",
-                    f"Fallback: IA BUY + EMA8>EMA21, RSI={rsi:.0f}")
+            return ("COMBINED", "BUY",
+                    f"Fallback: sinal combinado BUY + EMA8>EMA21, RSI={rsi:.0f}")
         if ai_direction == "SELL" and ema8 < ema21 and rsi > 35:
-            return ("AI_CONFIRMED", "SELL",
-                    f"Fallback: IA SELL + EMA8<EMA21, RSI={rsi:.0f}")
+            return ("COMBINED", "SELL",
+                    f"Fallback: sinal combinado SELL + EMA8<EMA21, RSI={rsi:.0f}")
 
-        return ("NO_TRADE", None, f"Sem confluência suficiente (regime={regime}, IA={ai_direction}, RSI={rsi:.0f})")
+        return ("NO_TRADE", None, f"Sem confluência suficiente (regime={regime}, combinado={ai_direction}, RSI={rsi:.0f})")
 
     # ── 3. Dimensionamento ─────────────────────────────────────────────────
 
@@ -339,7 +368,8 @@ class AutomaticGoldEngine:
 
     # ── 4. Motor Principal ─────────────────────────────────────────────────
 
-    def generate_decision(self, ai_confidence: float = 0.5, ai_direction: Optional[str] = None) -> AutomaticGoldDecision:
+    def generate_decision(self, ai_confidence: float = 0.5, ai_direction: Optional[str] = None,
+                          *, closed_m5: Optional[pd.DataFrame] = None) -> AutomaticGoldDecision:
         """
         Avalia o mercado e emite decisão combinando IA + Análise Técnica.
 
@@ -349,8 +379,12 @@ class AutomaticGoldEngine:
         symbol = self.ag_cfg.symbol
 
         # 1. Checagens de infraestrutura
-        if self._evaluate_news_risk():
-            return AutomaticGoldDecision(allowed=False, blockReason="Bloqueio por rollover (News Filter)")
+        if self._rollover_block():
+            return AutomaticGoldDecision(allowed=False, blockReason="Bloqueio de horário de rollover")
+
+        event_block = self._calendar_block(datetime.utcnow())
+        if event_block:
+            return AutomaticGoldDecision(allowed=False, blockReason=event_block)
 
         if self._check_spread_filter():
             return AutomaticGoldDecision(allowed=False, blockReason="Spread excedeu limites")
@@ -368,26 +402,37 @@ class AutomaticGoldEngine:
                 return AutomaticGoldDecision(
                     allowed=False,
                     confidenceScore=ai_confidence,
-                    blockReason=f"IA Confidence muito baixa ({ai_confidence:.2f} < {hard_block:.2f})"
+                    blockReason=f"Força combinada muito baixa ({ai_confidence:.2f} < {hard_block:.2f})"
                 )
             # Abaixo do threshold mas acima do hard_block: continua sem sinal IA
-            logger.info("[AutoGold] Confidence baixa (%.2f), prosseguindo sem peso IA", ai_confidence)
+            logger.info("[AutoGold] Sinal combinado fraco (%.2f), avaliando regras locais", ai_confidence)
             ai_direction = None  # Invalida sinal IA, depende só do técnico
 
         # 3. Buscar dados: M5 para sinais, H1 para regime
         broker_sym = self.settings.resolve_broker_symbol(symbol)
-        df_m5 = self.dc.fetch_ohlcv(symbol, "M5", bars=200)
-        df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=100)
+        df_m5 = (closed_m5.tail(200) if closed_m5 is not None else
+                 self.dc.fetch_ohlcv(symbol, "M5", bars=200, closed_only=True))
+        df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=100, closed_only=True)
 
         if df_m5.empty or len(df_m5) < 30:
             return AutomaticGoldDecision(allowed=False, blockReason="Dados M5 insuficientes")
+
+        if len(df_h1) < 55:
+            return AutomaticGoldDecision(allowed=False, blockReason="Histórico H1 insuficiente")
+        def epoch(index):
+            return int(index.value // 10**9) if isinstance(index, pd.Timestamp) else int(index)
+        cut = epoch(df_m5.index[-1]) + 300
+        if epoch(df_h1.index[-1]) + 3600 != cut // 3600 * 3600:
+            return AutomaticGoldDecision(allowed=False, blockReason="H1 e M5 sem fechamento sincronizado")
+        logger.info("[%s] AutoGold | Últimos fechamentos UTC | M5=%s | H1=%s", symbol,
+                    datetime.utcfromtimestamp(cut), datetime.utcfromtimestamp(cut // 3600 * 3600))
 
         # 4. Regime e Indicadores
         regime = self._detect_market_regime(df_h1, df_m5)
         ind = self._compute_indicators(df_m5)
 
         logger.info(
-            "[AutoGold] Regime=%s | Price=%.2f | EMA8=%.2f EMA21=%.2f EMA55=%.2f | RSI=%.1f | MACD_H=%.2f | BB=%.2f | IA=%s(%.2f)",
+            "[AutoGold] Regime=%s | Price=%.2f | EMA8=%.2f EMA21=%.2f EMA55=%.2f | RSI=%.1f | MACD_H=%.2f | BB=%.2f | combinado=%s(%.2f)",
             regime, ind["price"], ind["ema8"], ind["ema21"], ind["ema55"],
             ind["rsi"], ind["macd_hist"], ind["bb_position"],
             ai_direction or "NONE", ai_confidence

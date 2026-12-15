@@ -40,6 +40,40 @@ logger = logging.getLogger("oracle_pro.main")
 
 # ═══════════════════════════ Trading Engine ═══════════════════════════════════
 
+def automatic_gold(settings, symbol):
+    cfg = settings.automatic_gold
+    return (cfg.enabled and cfg.tradingMode == "automatic_gold" and
+            symbol in (cfg.symbol, settings.resolve_broker_symbol(cfg.symbol)))
+
+
+def latest_gold_bar(last):
+    stamp = int(last.value // 10**9) if isinstance(last, pd.Timestamp) else int(last)
+    return stamp + 300 == int(time.time()) // 300 * 300
+
+
+def signal_frame(engine, symbol):
+    """Keep legacy markets unchanged. Automatic Gold always uses closed M5."""
+    if not automatic_gold(engine._settings, symbol):
+        return engine.collector.fetch_ohlcv(symbol=symbol, bars=500)
+    frame = engine.collector.fetch_ohlcv(symbol=symbol, timeframe="M5", bars=500, closed_only=True)
+    if frame.empty:
+        return frame
+    last = frame.index[-1]
+    if not latest_gold_bar(last):
+        logger.warning("[%s] Sinal bloqueado | Aguardando última M5 fechada, recebida %s", symbol, last)
+        return frame.iloc[:0]
+    return frame
+
+
+def prediction_input(engine, symbol, normalized):
+    config = engine._settings.ai.lstm
+    if automatic_gold(engine._settings, symbol):
+        return engine.pipeline.latest_closed_sequence(normalized, config.features, config.sequence_length)
+    features = [f for f in config.features if f in normalized.columns]
+    sequences, _ = engine.pipeline.create_sequences(normalized, features, seq_length=config.sequence_length)
+    return sequences[-1:].copy()
+
+
 class TradingEngine:
     """Orquestra todos os módulos do Oracle Pro."""
 
@@ -272,7 +306,7 @@ class TradingEngine:
                 return
 
             # Coletar dados
-            df = self.collector.fetch_ohlcv(symbol=symbol, bars=500)
+            df = signal_frame(self, symbol)
             if df.empty:
                 logger.warning("[%s] Sem dados. Pulando.", symbol)
                 return
@@ -295,18 +329,14 @@ class TradingEngine:
             df_enriched = self.pipeline.add_indicators(df_clean)
             df_normalized = self.pipeline.normalize(df_enriched, fit=True)
 
-            features = [f for f in self._settings.ai.lstm.features
-                        if f in df_normalized.columns]
-            X, _ = self.pipeline.create_sequences(
-                df_normalized, features,
-                seq_length=self._settings.ai.lstm.sequence_length,
-            )
-
-            if len(X) == 0:
+            if automatic_gold(self._settings, symbol) and (
+                    df_normalized.empty or df_normalized.index[-1] != df.index[-1]):
+                logger.warning("[%s] Sinal bloqueado | Última M5 ausente após normalização", symbol)
+                return
+            X_latest = prediction_input(self, symbol, df_normalized)
+            if len(X_latest) == 0:
                 logger.warning("[%s] Sequência insuficiente para predição.", symbol)
                 return
-
-            X_latest = X[-1:].copy()
 
             # Gerar sinal IA
             signal = self.brain.generate_signal(
@@ -329,12 +359,13 @@ class TradingEngine:
             # ════════════════════════════════════════════════════════════════════
             # ── BIFURCAÇÃO DE MODO: AUTOMATIC GOLD VS MANUAL/HYBRID ─────────────
             # ════════════════════════════════════════════════════════════════════
-            if self._settings.automatic_gold.enabled and self._settings.automatic_gold.tradingMode == "automatic_gold" and symbol == self._settings.automatic_gold.symbol:
-                logger.info("[%s] Delegando decisão para AUTOMATIC GOLD Engine (Confidence: %.2f, Dir: %s)", symbol, signal.confidence, signal.direction)
+            if automatic_gold(self._settings, symbol):
+                logger.info("[%s] Automatic Gold | Força combinada=%.2f | Direção=%s", symbol, signal.confidence, signal.direction)
                 
                 decision = self.auto_gold_engine.generate_decision(
                     ai_confidence=signal.confidence,
-                    ai_direction=signal.direction if signal.direction in ("BUY", "SELL") else None
+                    ai_direction=signal.direction if signal.direction in ("BUY", "SELL") else None,
+                    closed_m5=df,
                 )
                 if not decision.allowed:
                     logger.info("[%s] Auto Gold Bloqueado: %s", symbol, decision.blockReason)
@@ -345,7 +376,12 @@ class TradingEngine:
                 ):
                     return
                 
-                logger.info("[%s] Auto Gold ALLOWED! Estratégia: %s | Direção: %s", symbol, decision.selectedStrategy, decision.direction)
+                if not latest_gold_bar(df.index[-1]):
+                    logger.warning("[%s] Sinal bloqueado | M5 expirou durante a análise", symbol)
+                    return
+                logger.info("[%s] Sinal: %s | Regra=%s | Rede=%s | Técnica=%s | Combinado=%s | Aguardando MT5",
+                            symbol, decision.direction, decision.selectedStrategy, signal.metadata["network_vote"],
+                            signal.metadata["technical_vote"], signal.direction)
                 
                 # Executa diretamente pela decisão rígida do Auto Gold
                 try:
@@ -358,7 +394,10 @@ class TradingEngine:
                         symbol=symbol,
                     )
                     if not result.success:
+                        logger.warning("[%s] Ordem rejeitada | MT5=%s | Sem iniciar intervalo", symbol, result.retcode)
                         return
+                    logger.info("[%s] Ordem executada | %s #%s | Preço=%s | Lote=%s", symbol,
+                                decision.direction, result.ticket, result.price, result.volume)
                     self.auto_gold_engine.record_open(decision)
                     self._last_trade_time[symbol] = time.time()
                 except Exception as e:
@@ -1050,16 +1089,23 @@ class TradingEngine:
             if (now - self._last_aira_check.get(sym, 0)) < recheck_interval:
                 continue
 
-            if (now - pos.time) < min_open_time:
+            gold = automatic_gold(self._settings, sym)
+            observe_only = gold and now - pos.time < 600
+            if observe_only:
+                if now - pos.time < 180 or pos.profit >= 0:
+                    continue
+            elif not gold and now - pos.time < min_open_time:
                 continue
 
             if any(s in sym for s in ("Boom", "Crash", "Volatility")):
                 continue
 
-            self._last_aira_check[sym] = now
+            # A shadow reading must never suppress a later actionable check.
+            if not observe_only:
+                self._last_aira_check[sym] = now
 
             try:
-                df = self.collector.fetch_ohlcv(symbol=sym, bars=500)
+                df = signal_frame(self, sym)
                 if df.empty or len(df) < 60:
                     continue
 
@@ -1067,16 +1113,12 @@ class TradingEngine:
                 df_enriched = self.pipeline.add_indicators(df_clean)
                 df_normalized = self.pipeline.normalize(df_enriched, fit=True)
 
-                features = [f for f in self._settings.ai.lstm.features
-                            if f in df_normalized.columns]
-                X, _ = self.pipeline.create_sequences(
-                    df_normalized, features,
-                    seq_length=self._settings.ai.lstm.sequence_length,
-                )
-                if len(X) == 0:
+                if gold and (df_normalized.empty or df_normalized.index[-1] != df.index[-1]):
+                    logger.warning("[AIRA] [%s] Última M5 ausente após normalização", sym)
                     continue
-
-                X_latest = X[-1:].copy()
+                X_latest = prediction_input(self, sym, df_normalized)
+                if len(X_latest) == 0:
+                    continue
 
                 signal = self.brain.generate_signal(
                     df=df_enriched,
@@ -1093,9 +1135,16 @@ class TradingEngine:
                     or (not is_buy and signal.direction == "BUY")
                 )
 
+                if observe_only:
+                    logger.info("[AIRA] [%s] Observação antecipada #%d | Rede=%s | Técnica=%s | "
+                                "Combinado=%s | Resultado=%.2f | Sem enviar ordem",
+                                sym, pos.ticket, signal.metadata["network_vote"],
+                                signal.metadata["technical_vote"], signal.direction, pos.profit)
+                    continue
+
                 if not ai_contradicts:
                     logger.debug(
-                        "[AIRA] [%s] IA=%s (conf=%.2f) concorda com %s #%d (P&L: $%.2f) — mantendo",
+                        "[AIRA] [%s] combinado=%s (conf=%.2f) sem oposição a %s #%d (P&L: $%.2f) — mantendo",
                         sym, signal.direction, signal.confidence, pos_dir, pos.ticket, pos.profit,
                     )
                     continue
@@ -1107,7 +1156,7 @@ class TradingEngine:
                     if signal.confidence >= 0.20:
                         should_close = True
                         reason = (
-                            f"AIRA Profit Protect: IA={signal.direction} "
+                            f"AIRA Profit Protect: combinado={signal.direction} "
                             f"(conf={signal.confidence:.2f}), P&L=${pos.profit:.2f}"
                         )
 
@@ -1115,7 +1164,7 @@ class TradingEngine:
                     if signal.confidence >= 0.30:
                         should_close = True
                         reason = (
-                            f"AIRA Smart Cut: IA={signal.direction} "
+                            f"AIRA Smart Cut: combinado={signal.direction} "
                             f"(conf={signal.confidence:.2f}), P&L=${pos.profit:.2f} "
                             f"— cortando antes do SL"
                         )
@@ -1134,7 +1183,7 @@ class TradingEngine:
                         )
                 else:
                     logger.info(
-                        "[AIRA] [%s] IA=%s (conf=%.2f) contradiz %s, mas P&L=$%.2f "
+                        "[AIRA] [%s] combinado=%s (conf=%.2f) contradiz %s, mas P&L=$%.2f "
                         "abaixo do threshold — mantendo #%d",
                         sym, signal.direction, signal.confidence, pos_dir,
                         pos.profit, pos.ticket,

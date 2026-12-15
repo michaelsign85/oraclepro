@@ -774,7 +774,8 @@ class RiskManager:
                         dollar_profit, bb_reason, profit_dist,
                         (profit_dist / atr * 100),
                     )
-                    self._executor.close_position(pos.ticket, pos.symbol)
+                    if not self._executor.close_position(pos.ticket, pos.symbol):
+                        continue
                     closed_tickets.add(pos.ticket)
                     # Limpar estado
                     self._bb_state.pop(pos.ticket, None)
@@ -1060,7 +1061,7 @@ class RiskManager:
                     continue
                 elif momentum_against:
                     logger.info(
-                        "\U0001f9e0 SPM [%s #%d %s] Momentum CONTRA mas lucro baixo ($%.2f, %.0f%% ATR < 30%%) — monitorando",
+                        "\U0001f9e0 SPM [%s #%d %s] Momentum CONTRA mas lucro baixo ($%.2f, %.0f%% ATR < 70%%) — monitorando",
                         "BUY" if is_buy else "SELL", pos.ticket, pos.symbol,
                         dollar_profit, (profit_dist / atr * 100),
                     )
@@ -1082,13 +1083,14 @@ class RiskManager:
                         max_allowed = round(current - min_dist, digits)
                         micro_sl = min(micro_sl, max_allowed)
                         if micro_sl > pos.sl and round(micro_sl, digits) != round(pos.sl, digits):
-                            self._executor.modify_position(pos.ticket, sl=micro_sl, tp=pos.tp)
+                            if not self._executor.modify_position(pos.ticket, sl=micro_sl, tp=pos.tp):
+                                continue
                             locked = micro_sl - pos.price_open
                             logger.info(
                                 "🧠 SPM MICRO-TRAIL BUY #%d %s — SL: %.{0}f → %.{0}f | "
                                 "Protegendo $%.2f (%.0f%% do lucro)".format(digits),
                                 pos.ticket, pos.symbol, pos.sl, micro_sl,
-                                locked * info.trade_tick_value / info.trade_tick_size
+                                locked * pos.volume * info.trade_tick_value / info.trade_tick_size
                                 if info.trade_tick_size > 0 else 0,
                                 lock_pct * 100,
                             )
@@ -1097,13 +1099,14 @@ class RiskManager:
                         min_allowed = round(current + min_dist, digits)
                         micro_sl = max(micro_sl, min_allowed)
                         if (micro_sl < pos.sl or pos.sl == 0) and round(micro_sl, digits) != round(pos.sl, digits):
-                            self._executor.modify_position(pos.ticket, sl=micro_sl, tp=pos.tp)
+                            if not self._executor.modify_position(pos.ticket, sl=micro_sl, tp=pos.tp):
+                                continue
                             locked = pos.price_open - micro_sl
                             logger.info(
                                 "🧠 SPM MICRO-TRAIL SELL #%d %s — SL: %.{0}f → %.{0}f | "
                                 "Protegendo $%.2f (%.0f%% do lucro)".format(digits),
                                 pos.ticket, pos.symbol, pos.sl, micro_sl,
-                                locked * info.trade_tick_value / info.trade_tick_size
+                                locked * pos.volume * info.trade_tick_value / info.trade_tick_size
                                 if info.trade_tick_size > 0 else 0,
                                 lock_pct * 100,
                             )

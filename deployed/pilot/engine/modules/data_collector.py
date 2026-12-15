@@ -158,6 +158,8 @@ class DataCollector:
         timeframe: Optional[str] = None,
         bars: int = 1000,
         date_from: Optional[datetime] = None,
+        *,
+        closed_only: bool = False,
     ) -> pd.DataFrame:
         """
         Retorna DataFrame com colunas: time, open, high, low, close, volume.
@@ -180,8 +182,11 @@ class DataCollector:
             "H1": 120, "H4": 480, "D1": 1560, "W1": 10800,
         }
 
+        if closed_only and date_from is not None:
+            raise ValueError("closed_only requer consulta por posição")
+        start = 1 if closed_only else 0
         if date_from is None:
-            rates = mt5.copy_rates_from_pos(broker_symbol, tf, 0, bars)
+            rates = mt5.copy_rates_from_pos(broker_symbol, tf, start, bars)
         else:
             rates = mt5.copy_rates_from(broker_symbol, tf, date_from, bars)
 
@@ -214,7 +219,7 @@ class DataCollector:
             mt5.symbol_select(broker_symbol, False)
             mt5.symbol_select(broker_symbol, True)
             # Retry única
-            rates2 = mt5.copy_rates_from_pos(broker_symbol, tf, 0, bars)
+            rates2 = mt5.copy_rates_from_pos(broker_symbol, tf, start, bars)
             if rates2 is not None and len(rates2) > 0:
                 df2 = pd.DataFrame(rates2)
                 df2["time"] = pd.to_datetime(df2["time"], unit="s")
@@ -400,6 +405,16 @@ class DataPipeline:
         return df
 
     # ── Criação de Sequências para LSTM ──────────────────────────────────────
+
+    @staticmethod
+    def latest_closed_sequence(frame, features, length):
+        """Inference uses the last closed row. Training pairs it with a future label."""
+        if length <= 0 or len(frame) < length or not features:
+            raise ValueError("Janela insuficiente para inferência")
+        window = frame.loc[:, features].tail(length).to_numpy(dtype=np.float32)
+        if not np.isfinite(window).all():
+            raise ValueError("Valores inválidos na sequência de inferência")
+        return window[None, :, :]
 
     @staticmethod
     def create_sequences(

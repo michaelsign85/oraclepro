@@ -74,20 +74,32 @@ def make_entries(bars, rule):
     return {int(t)+300: (rule.upper(),'BUY' if buy.at[t] else 'SELL') for t in c.index[buy|sell]}
 
 
-def run(month, rule, cost):
+def run(month, rule, cost, *, shadow_dir=None):
     from config.config import load_settings
     logging.disable(logging.CRITICAL)
-    path, start, end = WINDOWS[month]
+    if month == 'extra' and shadow_dir is not None:
+        path, start, end = shadow_dir/'extra.json.gz','2026-09-02T08:00','2026-09-04T20:45'
+    elif month == 'continuous' and shadow_dir is not None:
+        path, start, end = WINDOWS['oct'][0], WINDOWS['oct'][1], WINDOWS['dec'][2]
+    else:
+        path, start, end = WINDOWS[month]
     market = read_bundle(path)['markets']['XAUUSD']
     doc = json.loads((ENGINE/'settings-demo.json').read_text(encoding='utf8'))
     current = read_bundle(DEC/'ouro-fechado.json.gz')
+    if month == 'continuous':
+        cut = utc(WINDOWS['dec'][1])
+        for period, series in market['bars'].items():
+            later = current['markets']['XAUUSD']['bars'][period]
+            assert series['columns'] == later['columns']
+            series['rows'] = ([row for row in series['rows'] if row[0] < cut]
+                              + [row for row in later['rows'] if row[0] >= cut])
     doc.update(current['vps_sections'])
     market.setdefault('specs',current['markets']['XAUUSD']['specs'])
     with tempfile.TemporaryDirectory() as temp:
         cfg = Path(temp)/'cfg.json'
         cfg.write_text(json.dumps(doc),encoding='utf8')
         settings = load_settings(cfg)
-    neural = rule == 'cnn'
+    neural = rule in ('cnn','cnn-xgb')
     assert not neural or month == 'dec'
     model = DEC/'candidate-153b208aff36.keras' if neural else None
     bars = read_bars(market['bars']['M5'])
@@ -96,7 +108,13 @@ def run(month, rule, cost):
     atr = tr.rolling(14).mean().to_dict()
     entries = make_entries(bars,rule)
     predict = train() if rule == 'ev' else None
+    exit_model = None
+    if rule in ('xgb','cnn-xgb'):
+        from gold_shadow_models import policy
+        entry_model, exit_model = policy(bars, read_bars(market['bars']['M1']))
     def review(now, symbol, strategy, side, entry, sl, tp, spread, loss, equity, closes):
+        if exit_model is not None:
+            return entry_model(now, side, abs(entry-sl), spread)
         if rule == 'ev':
             return predict(inputs(now, strategy, side, closes)) > 0
         if rule == 'hours':
@@ -109,10 +127,11 @@ def run(month, rule, cost):
     metrics, trades = replay(settings, market, 'XAUUSD', model, utc(start), utc(end),
                              costs=cost, variant=False, review=review, local_engine=True,
                              gold_early_emergency=True, neutral_network=not neural and entries is None,
-                             gold_day_cap=True, gold_entries=entries)
+                             gold_day_cap=True, gold_entries=entries, gold_shadow=shadow_dir is not None,
+                             gold_exit_model=exit_model)
     assert abs(sum(t['net'] for t in trades)-metrics['net']) < .006
     key = f'{month}-{rule}-{cost}'
-    (OUT/f'{key}.json').write_text(json.dumps(dict(start=start,end=end,rule=rule,cost=cost,
+    ((shadow_dir or OUT)/f'{key}.json').write_text(json.dumps(dict(start=start,end=end,rule=rule,cost=cost,
                                      metrics=metrics,trades=trades), allow_nan=False),encoding='utf8')
     return key, metrics['trades'], metrics['net'], metrics['max_drawdown'], metrics['profit_factor']
 

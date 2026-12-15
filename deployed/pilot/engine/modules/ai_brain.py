@@ -781,6 +781,9 @@ class AIBrain:
         lstm_model_path = symbol_strategy.lstm_model if symbol_strategy else None
         prob, lstm_confidence = self.lstm.predict(X_latest, model_path=lstm_model_path)
 
+        if not 0 <= prob <= 1:
+            raise ValueError("Escore neural inválido")
+
         # 2. Análise técnica adaptada ao perfil
         tech_direction, tech_strength = self._technical_signal(df, symbol_strategy)
 
@@ -841,7 +844,7 @@ class AIBrain:
             if lstm_opposes and tech_strength < 0.50:
                 direction = "NEUTRAL"
                 confidence = 0.0
-                logger.info("LSTM oposto (prob=%.2f) bloqueia %s técnico (força=%.2f < 0.50)",
+                logger.info("Voto oposto após sentimento (escore=%.2f) bloqueia %s técnico (força=%.2f < 0.50)",
                             adjusted_prob, tech_direction, tech_strength)
             else:
                 direction = tech_direction
@@ -868,6 +871,7 @@ class AIBrain:
         if direction != "NEUTRAL" and confidence < min_conf:
             direction = "NEUTRAL"
 
+        network_vote = "BUY" if prob > buy_threshold else "SELL" if prob < sell_threshold else "NEUTRAL"
         combined_strength = abs(adjusted_prob - 0.5) * 2 * 0.4 + tech_strength * 0.6
 
         signal = Signal(
@@ -876,14 +880,16 @@ class AIBrain:
             regime=regime,
             sentiment_score=sentiment_score,
             confidence=confidence,
-            metadata=self.adaptive.adapt_parameters(regime, symbol_strategy),
+            metadata=dict(self.adaptive.adapt_parameters(regime, symbol_strategy),
+                          network_vote=network_vote, network_score=float(prob),
+                          technical_vote=tech_direction, technical_strength=float(tech_strength)),
         )
 
         logger.info(
-            "[%s|%s] Sinal: %s | LSTM: %.2f (%.2f) | Técnica: %s (%.2f) | Regime: %s | Conf: %.2f",
+            "[%s|%s] Sinal: %s | Rede: %s (escore %.4f) | Técnica: %s (%.2f) | Regime: %s | Força combinada: %.2f",
             symbol or "?",
             symbol_strategy.category if symbol_strategy else "default",
-            signal.direction, prob, lstm_confidence,
+            signal.direction, network_vote, prob,
             tech_direction, tech_strength,
             signal.regime.name, signal.confidence,
         )
