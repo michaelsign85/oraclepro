@@ -67,7 +67,7 @@ def portfolio_dd(trades, tape):
     return round(float(max(peak-equity)), 2), round(float(max(100*(peak-equity)/peak)), 3)
 
 
-def replay(rows, tape, end, plan):
+def replay(rows, tape, end, plan, *, policy=None):
     tape = replace(tape, risk_rate=plan.risk, exposure_limit=plan.limit)
     active, trades = [], []
     balance = sim.CAPITAL
@@ -75,8 +75,19 @@ def replay(rows, tape, end, plan):
     blocked = dict(conflicts=int(tied.sum()), busy=0, direction=0, rejected=0, no_room=0)
     for r in rows.loc[~tied].itertuples():
         # Only earlier completed bars may release a slot or fund a new entry.
-        balance += sum(t['net'] for t in active if t['close_at'] < r.at_s)
+        closed = [t for t in active if t['close_at'] < r.at_s]
+        balance += sum(t['net'] for t in closed)
         active = [t for t in active if t['close_at'] >= r.at_s]
+        budget = plan
+        if policy is not None:
+            # Pass only completed results. A policy cannot inspect future active exits.
+            settled = sorted((t['close_at']+tape.seconds,t['at'],t['net']) for t in closed)
+            budget = policy(r.at_s, settled)
+            if budget is None:
+                blocked['filtered'] = blocked.get('filtered',0)+1
+                continue
+            if budget.risk > plan.risk or budget.limit > plan.limit:
+                raise ValueError('Policy exceeds original limits')
         if len(active) >= plan.slots:
             blocked['busy'] += 1
             continue
@@ -93,20 +104,22 @@ def replay(rows, tape, end, plan):
             continue
         # Revalue both sides gross at the current quote. Do not net opposite tickets.
         used = sum(t['qty'] * (price if t['side'] == 1 else price+spread) for t in active)
-        view = replace(tape, reserved=used)
+        view = replace(tape, reserved=used, risk_rate=budget.risk, exposure_limit=budget.limit)
         trade = run_trade(view, r.at_s, r.side, r.atr, balance, end,
                           'ORIGINAL' if r.side == 1 else 'TRAIL', sell_trail=TRAIL)
         if trade is None:
-            if active and tape.bracket(price,r.side,spread,r.atr,balance) is not None:
+            if active and replace(view,reserved=0.).bracket(price,r.side,spread,r.atr,balance) is not None:
                 blocked['no_room'] += 1
             else:
                 blocked['rejected'] += 1
             continue
         gross = used + trade['qty']*trade['entry']
         unit = trade['risk']/trade['qty']
-        limited = (balance*plan.limit-used)/trade['entry'] < balance*plan.risk/unit
-        if trade['risk'] > balance*plan.risk+1e-7 or gross > balance*plan.limit+1e-7:
+        limited = (balance*budget.limit-used)/trade['entry'] < balance*budget.risk/unit
+        if trade['risk'] > balance*budget.risk+1e-7 or gross > balance*budget.limit+1e-7:
             raise ValueError('Entry budget exceeded')
+        if policy is not None:
+            trade.update(risk_cap=budget.risk, exposure_cap=budget.limit)
         trade.update(balance=balance, reserved=used, gross=gross, limited=bool(limited),
                      second=bool(active), opposite=any(t['side'] != r.side for t in active))
         trades.append(trade)

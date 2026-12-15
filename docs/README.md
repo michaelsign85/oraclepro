@@ -20,6 +20,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 ## QuantLab
 
+- [Gen 5.9 - BTCUSD, risco adaptativo, tendência e recuperação da carteira moderada](backtests/quantlab-gen59-moderada.md)
 - [Gen 5.8 - BTCUSD, resultados mensais, perdas, recuperação e Monte Carlo](backtests/quantlab-gen58-monte-carlo.md)
 - [Gen 5.7 - BTCUSD, combinações de risco, exposição e posições](backtests/quantlab-gen57-combinacoes.md)
 - [Gen 5.6 - BTCUSD, risco, teto de exposição e posições simultâneas](backtests/quantlab-gen56-risco.md)

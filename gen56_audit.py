@@ -10,7 +10,7 @@ import gen5 as sim
 from gen55 import load
 
 
-def check(book, tape, plan, metrics, *, trace=None):
+def check(book, tape, plan, metrics, *, trace=None, budgets=None):
     equity = [sim.CAPITAL]
     realized = sim.CAPITAL
     active = []
@@ -38,16 +38,20 @@ def check(book, tape, plan, metrics, *, trace=None):
         previous = (t,close)
         if t in entries:
             tr = entries[t]
+            risk,limit = plan['risk'],plan['limit']
+            if budgets is not None:
+                risk,limit = budgets[t]
+                assert 0 < risk <= plan['risk'] and 0 < limit <= plan['limit']
             assert len(active)<plan['slots'] and abs(realized-tr['balance']) < 1e-6
             assert not plan['same_side'] or all(v['side']==tr['side'] for v,_ in active)
             assert bool(active)==tr['second']
             gross = sum((bid if p['side']==1 else bid+spread)*p['qty'] for p,_ in active)
             entry = bid + (spread if tr['side']==1 else 0.) + tr['side']*tape.slip
             assert abs(gross-tr['reserved'])<1e-6 and abs(tr['entry']-entry)<1e-6
-            assert gross + entry*tr['qty'] <= realized*plan['limit'] + 1e-6
+            assert gross + entry*tr['qty'] <= realized*limit + 1e-6
             unit = abs(entry-tr['initial'])+tape.slip+tape.fee
-            assert abs(unit*tr['qty']-tr['risk'])<1e-6 and tr['risk']<=realized*plan['risk']+1e-6
-            assert min((realized*plan['limit']-gross)/entry, realized*plan['risk']/unit,
+            assert abs(unit*tr['qty']-tr['risk'])<1e-6 and tr['risk']<=realized*risk+1e-6
+            assert min((realized*limit-gross)/entry, realized*risk/unit,
                        tape.spec['volume_max']) <= tr['qty']+.01000001
             active.append([tr,0.])
 
