@@ -42,6 +42,18 @@
 #ql-log p{text-align:center;padding:24px 8px;color:#abbbcd}
 .ql-guide{margin:14px 0}
 .ql-guide p{margin:9px 0;max-width:100ch}
+#ql-phase{color:#93c2ff;margin:12px 0;font-size:14px}
+#ql-export:disabled{opacity:.5;cursor:default}
+#ql-quality{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;font-size:14px}
+#ql-quality div{background:#19293b;border-radius:8px;padding:10px 12px}
+#ql-quality small{display:block}
+#ql-alerts{color:#ffcb87;font-size:13px;margin-top:10px;line-height:1.7}
+.ql-scroll{overflow:auto;margin:10px 0;max-height:365px}
+.ql-scroll table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+.ql-scroll th,.ql-scroll td{padding:10px 8px;border-bottom:1px solid #273850;text-align:right}
+.ql-scroll th:first-child,.ql-scroll td:first-child{position:sticky;left:0;text-align:left;background:#111c2c}
+.ql-scroll th{color:#afc0d4;font-weight:500}
+.ql-section{margin-top:22px;font-size:14px}
 @media(max-width:1190px){.ql-tape{grid-template-columns:repeat(3,1fr)}.ql-model{padding:13px}.ql-model h3{font-size:13px}}
 @media(max-width:1040px){ #ql-cards{grid-template-columns:1fr}.ql-model dl{grid-template-columns:1fr auto 1fr auto;column-gap:16px}.ql-model h3{margin-bottom:8px}}
 @media(max-width:640px){ #page-btc-lab{padding:14px}.ql-tape{grid-template-columns:1fr 1fr}.ql-tape div:first-child{grid-column:1/-1}.ql-tape div{padding:0 10px}.ql-model dl{grid-template-columns:1fr auto}.ql-journal{padding:10px}.ql-journal button{padding:8px;font-size:12px}.ql-tape b{font-size:13px}.main:has(#page-btc-lab.active) .header{padding:10px 14px;gap:10px}.main:has(#page-btc-lab.active) .header-title{font-size:15px}}

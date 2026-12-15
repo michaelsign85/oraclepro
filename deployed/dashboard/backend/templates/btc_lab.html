@@ -34,6 +34,33 @@
                 <button type="button" id="ql-more" hidden>Mostrar mais</button>
             </div>
         </section>
+        <section class="ql-journal" aria-labelledby="ql-review-title">
+            <div class="ql-line">
+                <div><div class="ql-kicker">VALIDAÇÃO · 30 DIAS</div>
+                    <h3 id="ql-review-title">O que muda em relação ao SELL?</h3></div>
+                <button type="button" disabled id="ql-export">Baixar relatório CSV</button>
+            </div>
+            <p id="ql-phase" role="status"></p>
+            <div id="ql-report" hidden>
+                <div id="ql-quality"></div>
+                <div id="ql-alerts"></div>
+                <div id="ql-pairs" class="ql-scroll"></div>
+                <p class="ql-sub">O diferencial realizado soma compras, diferença nas vendas com a mesma hora de entrada e saldo das vendas sem par encerrado. Inclui mudanças de tamanho e vagas. Não isola o efeito da IA.</p>
+                <div class="ql-line ql-section">
+                    <h4>Dependência dos maiores ganhos</h4>
+                    <label>Retirar até <select id="ql-top">
+                        <option value="1">1 ganho</option><option value="5">5 ganhos</option><option value="10">10 ganhos</option>
+                    </select></label>
+                </div>
+                <div id="ql-stress" class="ql-scroll"></div>
+                <p class="ql-sub">Retirada aritmética de ganhos líquidos. Custos já descontados. O drawdown é o original da carteira, sem recalcular lotes ou trajetória.</p>
+                <details class="ql-guide">
+                    <summary>Resultado diário por carteira</summary>
+                    <p>Somente dias com encerramentos, pela abertura da vela de saída em Manaus. As carteiras podem repetir operações e não devem ser somadas.</p>
+                    <div id="ql-daily" class="ql-scroll"></div>
+                </details>
+            </div>
+        </section>
         <details class="ql-guide">
             <summary>Como interpretar os dados</summary>
             <p>O painel consulta a VPS a cada 15 segundos. O valor ao vivo estima o resultado das posições do último M15 pelo bid nas compras e pelo ask nas vendas, incluindo o swap já registrado. Um stop ou alvo tocado durante a vela só é confirmado no próximo cálculo de 15 minutos.</p>

@@ -38,6 +38,17 @@ O publicador `shadow/panel_feed.py` lê o estudo e usa somente `symbol_info_tick
 
 Na VPS, verifique `systemctl list-timers oracle-quantlab-panel.timer oracle-btc-shadow.timer` e `journalctl -u oracle-quantlab-panel.service -n 15 --no-pager`. Para suspender apenas a publicação das cotações, use `systemctl disable --now oracle-quantlab-panel.timer`. Para reativar, use `systemctl enable --now oracle-quantlab-panel.timer`. Essas ações preservam a coleta principal. A imagem web em 15/12/2026 é `oraclepro:quantlab-btc-518`. A anterior é `oraclepro:20261213-expanded-logs`. Use o rollback do serviço web somente após confirmar que nenhuma mudança posterior seria perdida.
 
+### Validação das três carteiras no painel
+
+Abra [QuantLab · BTC](https://oraclepro.aeyt54.easypanel.host/#quantlab) e role até **Validação · 30 dias**. A comparação usa o histórico completo do estudo, independentemente dos filtros do diário. É parcial durante a coleta. Ao final das 720 horas, aguarda o encerramento das posições. O relatório não seleciona uma vencedora nem muda a execução. Se faltarem compras encerradas em F ou E, a contribuição das compras nessa carteira ainda não pode ser avaliada.
+
+- **Qualidade da coleta** mostra quantas horas registradas têm leitura válida. Uma hora perdida entra no total, mas fica fora dos sinais, da média de spreads e do atraso máximo entre a abertura H1 e a observação. Os spreads são em dólares por BTC nas horas observadas, inclusive sem entrada. Não representam custos adicionais a deduzir.
+- **Diferença para SELL** considera apenas operações encerradas. Para F e E, some o líquido de compras, a diferença de líquido das vendas encerradas nas duas carteiras com a mesma hora de entrada e a diferença das demais vendas encerradas. Essa soma reproduz o diferencial da carteira contra SELL, salvo arredondamento. Uma venda ainda aberta em uma das carteiras só forma um par quando ambas terminarem. O efeito inclui diferenças de lote e ocupação das vagas.
+- **Concentração** retira até 1, 5 ou 10 ganhos positivos já líquidos de cada carteira separadamente. Um aviso aparece se o lucro desaparecer. Se houver menos ganhos, a tela mostra quantos foram retirados. É um teste de sensibilidade contábil. O drawdown permanece o original e não se recalculam saldos intermediários, lotes e novas entradas.
+- **Resultado diário** agrupa pelo dia da abertura da vela M15 de saída em Manaus. Considera apenas dias com saídas em pelo menos uma carteira. O CSV inclui o período, a qualidade da coleta, os resultados por carteira, a quantidade selecionada de ganhos, as diferenças, os dias e os alertas. A exportação exige pelo menos uma hora registrada e coleta em estado normal ou finalizado.
+
+O cálculo roda no navegador sobre a projeção autenticada existente. O relatório é suspenso se houver inconsistência de horários, contagem de entradas, decisões ou líquido. As demais telas continuam independentes. Os testes estão em `node --test tests/btc-review.cjs` e `node tests/dashboard-btc.cjs`. Imagem web desta etapa `oraclepro:btc-review-1`, anterior `oraclepro:ai-eval-1`.
+
 ### Consulta local
 
 A partir da raiz do projeto, com a chave SSH autorizada, execute no PowerShell

@@ -129,12 +129,103 @@ globalThis.createBtcLab = function (signOut) {
         }
     }
 
+    let report, phase;
+    const dayFormat=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeZone:'America/Manaus'});
+    const dayName=d=>dayFormat.format(d.day*1000);
+    const candidates=['F','E'];
+    const clearReport=()=>{
+        report=null;
+        el('export').disabled=true;
+        el('report').hidden=true;
+        for (const id of ['quality','alerts','pairs','stress','daily','phase']) el(id).replaceChildren();
+    };
+    function reviewTable(id, headings, rows) {
+        const table=node('table');
+        const head=table.createTHead().insertRow();
+        for(const title of headings) head.append(node('th',title));
+        const body=table.createTBody();
+        for (const cells of rows) {
+            const row=body.insertRow();
+            for(const v of cells) row.append(typeof v==='number'?node('td',usd(v),sign(v)):node('td',v));
+        }
+        el(id).replaceChildren(rows.length?table:node('small','Nenhuma operação encerrada.'));
+    }
+    function review() {
+        clearReport();
+        if(!state) return;
+        try {
+            report=btcReview(state,Number(el('top').value));
+        } catch {
+            el('phase').textContent='Não foi possível conciliar as decisões com as operações. Relatório indisponível.';
+            return;
+        }
+        const r=report;
+        const quality=(key,value)=>{
+            const box=node('div');
+            box.append(node('small',key),node('b',value));
+            el('quality').append(box);
+        };
+        quality('Horas válidas / registradas',r.valid+' / '+r.count);
+        quality('Sinais técnicos de compra',String(r.buys));
+        quality('Maior atraso de leitura H1',r.valid?r.maxDelay+' s':'—');
+        quality('Spread médio observado / simulado',r.valid?num(r.spread,3)+' / '+num(r.model,3):'—');
+        for (const alert of r.alerts) el('alerts').append(node('p',alert));
+        reviewTable('pairs',['Contra SELL','Compras','Vendas pareadas','Dif. nos pares','Sem par (dif.)','Dif. líquida'],
+            candidates.map(arm=>{
+                const a=r.rows[arm];
+                return [arm,a.buyNet,String(a.pairs),a.paired,a.unpaired,a.delta];
+            }));
+        reviewTable('stress',['Carteira','Encerradas','Custos','Drawdown','Líquido','Ganhos retirados','Restante'],
+            arms.map(arm=>{
+                const a=r.rows[arm];
+                return [arm,String(a.closed),usd(a.cost),num(a.dd)+'%',a.net,String(a.removed),a.closed?a.residual:'—'];
+            }));
+        reviewTable('daily',['Dia',...arms],[...r.daily].reverse().map(d=>[dayName(d),...arms.map(a=>d[a])]));
+        el('report').hidden=false;
+    }
+    function reviewStatus() {
+        if(!report) return;
+        const fresh=phase==='ok'||phase==='done';
+        el('phase').textContent=(fresh?'':'Última leitura confirmada · ')+report.phase+' · '+stamp(state.seen)+' · Sem seleção automática';
+        el('export').disabled=!fresh || !report.count;
+    }
+    el('top').addEventListener('change',()=>{review();reviewStatus();});
+    el('export').addEventListener('click',()=>{
+        if(!report || el('export').disabled) return;
+        const r=report;
+        const lines=[
+            ['QuantLab BTCUSD',r.phase,'Manaus',stamp(state.seen),'Início',stamp(state.start),'Fim das entradas',stamp(state.until)],
+            ['Horas válidas','Perdidas','Sinais BUY','Maior atraso (s)','Spread médio','Spread simulado médio','Retirar até'],
+            [r.valid,r.missed,r.buys,r.maxDelay,r.spread,r.model,el('top').value],[],
+            ['Carteira','Fechadas','Compras','BUY líquido','SELL líquido','Custos incluídos','Drawdown original (%)','Líquido','Retiradas','Restante','Pares com SELL','Dif. pareada','Dif. sem par','Dif. total'],
+            ...arms.map(arm=>{
+                const a=r.rows[arm];
+                return [arm,a.closed,a.buys,a.buyNet,a.sellNet,a.cost,a.dd,a.net,a.removed,a.closed?a.residual:null,a.pairs,a.paired,a.unpaired,a.delta];
+            }),[],['Dia de saída',...arms],...r.daily.map(d=>[dayName(d),...arms.map(a=>d[a])]),
+            [],...r.alerts.map(msg=>[msg])
+        ];
+        const encode=v=>typeof v==='number'?String(Number(v.toFixed(6))).replace('.',','):'"'+String(v??'').replaceAll('"','""')+'"';
+        const content=lines.map(line=>line.map(encode).join(';')).join('\r\n');
+        const url=URL.createObjectURL(new Blob(['\ufeff',content],{type:'text/csv;charset=utf-8'}));
+        const a=node('a');
+        a.href=url;
+        a.download='QuantLab-BTC-'+state.stamp+'.csv';
+        a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1500);
+    });
+
     function render(data) {
+        phase=data.phase;
         if (data.study) {
             state=data.study;
             revision=data.revision;
+            review();
         }
-        if (!data.revision) state=revision=null;
+        if (!data.revision) {
+            state=revision=lastTable=null;
+            clearReport();
+        }
+        reviewStatus();
         tick=data.phase==='ok'?data.tick:null;
         const healthy=Boolean(tick);
         el('status').dataset.ok=String(healthy);
@@ -158,6 +249,8 @@ globalThis.createBtcLab = function (signOut) {
     }
 
     function close() {
+        clearReport();
+        el('top').value='1';
         request?.abort();
         request=token=state=tick=revision=lastTable=null;
         el('content').hidden=true;
@@ -192,6 +285,8 @@ globalThis.createBtcLab = function (signOut) {
             if(current===request) render(data);
         } catch {
             if(current===request) {
+                phase='error';
+                reviewStatus();
                 el('error').hidden=false;
                 el('error').textContent='Não foi possível atualizar. Nova tentativa em 15 segundos.';
                 el('status').textContent='Dados indisponíveis';
