@@ -1,0 +1,15 @@
+[Unit]
+Description=Oracle Pro independent evaluation of model decisions
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/oracle-model-audit/ai_publish.py
+TimeoutStartSec=155
+ProtectSystem=strict
+ReadWritePaths=/opt/oracle-model-audit/feed
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+Nice=14
+UMask=0077

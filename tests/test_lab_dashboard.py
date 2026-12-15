@@ -34,6 +34,7 @@ class DashboardTest(unittest.TestCase):
             spec.loader.exec_module(mod)
             cls.monitor = sys.modules['lab_monitor']
             cls.capital = sys.modules['capital']
+            cls.evaluator = sys.modules['ai_monitor']
         mod.app.testing = True
         cls.client = mod.app.test_client()
 
@@ -59,6 +60,18 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(self.client.post('/quantlab/risk').status_code,405)
         os.environ.pop('ORACLE_MT5_DEMO_OWNER_ID')
         self.assertEqual(self.fetch('owner').status_code,403)
+
+    def test_ai_dashboard_owner_only(self):
+        with patch.object(self.evaluator,'report',return_value={'gold':None}) as read:
+            for token,code in [('',401),('expired',401),('other',403),('owner',200)]:
+                res=self.client.get('/ai/monitor?days=7',headers={'Authorization':'Bearer '+token})
+                self.assertEqual(res.status_code,code)
+                self.assertIn('no-store',res.headers['Cache-Control'])
+                self.assertEqual('gold' in res.json,code==200)
+            self.assertEqual(read.call_count,1)
+        self.assertEqual(self.client.post('/ai/monitor').status_code,405)
+        self.assertEqual(self.client.get('/ai/monitor?days=-1',headers={'Authorization':'Bearer owner'}).status_code,400)
+        self.assertIn('id="page-ai-monitor"',self.client.get('/').text)
 
     def test_capital_get_only_and_private(self):
         with patch.object(self.capital,'read_snapshot',return_value={'budget':100}) as read, patch.object(self.capital,'paper',return_value=None):

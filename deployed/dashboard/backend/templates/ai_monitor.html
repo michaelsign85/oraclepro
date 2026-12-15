@@ -1,0 +1,22 @@
+<section class="content page" id="page-ai-monitor" aria-label="Monitoramento da IA">
+    <div class="ql-line">
+        <div><div class="ql-kicker">ORACLE PRO · AVALIAÇÃO CONTÍNUA</div>
+            <h2>O efeito das decisões</h2></div>
+        <span id="ai-status" role="status"></span>
+    </div>
+    <div class="ql-line ai-menu">
+        <div class="ql-tabs" role="group" aria-label="Fonte da avaliação">
+            <button type="button" data-ai="gold" aria-pressed="true">Ouro · XGBoost</button>
+            <button type="button" data-ai="btc" aria-pressed="false">BTC · QuantLab</button>
+            <button type="button" data-ai="networks" aria-pressed="false">Redes · Forex e cripto</button>
+        </div>
+        <select id="ai-days" aria-label="Período da avaliação">
+            <option value="1">Últimas 24 horas</option>
+            <option value="7">Últimos 7 dias</option>
+            <option value="30" selected>Últimos 30 dias</option>
+        </select>
+    </div>
+    <p id="ai-warning" role="alert" hidden></p>
+    <div id="ai-body"></div>
+    <p id="ai-note">Horário de Manaus · Avaliações a cada 5 minutos · Somente leitura</p>
+</section>

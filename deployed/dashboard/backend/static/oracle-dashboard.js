@@ -13,6 +13,7 @@
     let accessToken = null;
     const paper = globalThis.createBtcLab?.(signOut);
     const capital = globalThis.createCapital?.(signOut);
+    const performanceView = globalThis.createAiMonitor?.(signOut);
     let mt5Poll = null;
     let controlState = null;
     let controlPending = false;
@@ -32,11 +33,13 @@
         page.classList.add('active');
         nav.classList.add('active');
         document.getElementById('pageTitle').textContent = nav.textContent.trim();
-        get('mt5-demo-notice').hidden = pageId === 'btc-lab' || pageId === 'capital';
+        get('mt5-demo-notice').hidden = ['btc-lab','capital','ai-monitor'].includes(pageId);
+        if (pageId !== 'ai-monitor') performanceView?.close();
         if (pageId !== 'capital') capital?.close();
         if (pageId === 'btc-lab') return paper?.open(accessToken);
         paper?.close();
         if (pageId === 'capital') return capital?.open(accessToken);
+        if (pageId === 'ai-monitor') return performanceView?.open(accessToken);
         if (pageId === 'quantlab') return refreshLab();
         if (pageId !== 'logs' && pageId !== 'positions') refreshControl();
         if (pageId === 'logs' || pageId === 'dashboard') refreshLogs();
@@ -92,6 +95,7 @@
 
     function signOut(message = '') {
         accessToken = null;
+        performanceView?.close();
         capital?.close();
         paper?.close();
         clearLab();
@@ -466,10 +470,11 @@
             accessToken = result.access_token;
             form.reset();
             const hash=globalThis.location?.hash;
-            showPage(hash==='#capital' ? 'capital' : hash==='#quantlab' ? 'btc-lab' : 'dashboard');
+            showPage(({'#ia':'ai-monitor','#capital':'capital','#quantlab':'btc-lab'})[hash]||'dashboard');
             login.hidden = true;
             dashboard.hidden = false;
             mt5Poll = setInterval(() => {
+                if (get('page-ai-monitor').classList.contains('active')) return performanceView?.poll();
                 if (get('page-capital').classList.contains('active')) return capital?.poll();
                 if (get('page-btc-lab').classList.contains('active')) return paper?.poll();
                 return Promise.all([refreshMt5(), refreshVisibleControl()]);
@@ -526,6 +531,7 @@
     for (const id of ['logFilter', 'logKind', 'logLimit']) get(id).addEventListener('change', refreshLogs);
     get('logsLive').addEventListener('change', (event) => { if (event.target.checked) refreshLogs(); });
     get('oracle-refresh').addEventListener('click', () => {
+        if (get('page-ai-monitor').classList.contains('active')) return performanceView?.poll(true);
         if (get('page-capital').classList.contains('active')) return capital?.poll();
         if (get('page-btc-lab').classList.contains('active')) return paper?.poll();
         if (get('page-quantlab').classList.contains('active')) return refreshLab();

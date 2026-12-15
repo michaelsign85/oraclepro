@@ -15,6 +15,7 @@ from mt5_demo_status import mt5_demo
 from lab_view import serve as serve_lab
 from lab_monitor import serve as serve_monitor
 from capital import serve as serve_capital
+from ai_monitor import serve as serve_ai_monitor
 from settings_service import create_default_settings, get_user_settings, update_user_settings
 
 app = Flask(__name__, template_folder="templates")
@@ -55,6 +56,11 @@ def serve_app():
         "base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     )
     return response
+
+
+@app.get("/ai/monitor")
+def model_performance():
+    return serve_ai_monitor(request_user() if bearer_token() else None)
 
 
 @app.get("/risk/capital")

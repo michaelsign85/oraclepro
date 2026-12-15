@@ -1,0 +1,10 @@
+[Unit]
+Description=Update the AI evaluation after the closed-bar workers
+
+[Timer]
+OnCalendar=*-*-* *:02/5:40 UTC
+AccuracySec=2s
+Unit=oracle-model-audit.service
+
+[Install]
+WantedBy=timers.target

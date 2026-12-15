@@ -782,6 +782,7 @@
         }
         {% include 'btc_lab.css' %}
         {% include 'capital.css' %}
+        {% include 'ai_monitor.css' %}
     </style>
 </head>
 
@@ -823,6 +824,12 @@
                         <rect x="14" y="14" width="7" height="7" rx="1" />
                     </svg>
                     Dashboard
+                </button>
+                <button class="nav-item" data-page="ai-monitor" data-oracle-page="ai-monitor">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M3 3v18h18M7 17v-5m5 5V7m5 10V9M5 8l7-5 5 2 4-3"/>
+                    </svg>
+                    Desempenho da IA
                 </button>
                 <button class="nav-item" data-page="capital" data-oracle-page="capital">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -934,6 +941,7 @@
 
             {% include 'btc_lab.html' %}
             {% include 'capital.html' %}
+            {% include 'ai_monitor.html' %}
             <div class="content page" id="page-quantlab">
                 <p id="lab-status" role="status" style="color:var(--text-secondary)"></p>
                 <iframe id="lab-report" title="Estudo de risco do QuantLab" sandbox="" hidden
@@ -1332,7 +1340,8 @@
 
     <script src="/static/btc-lab.js?v=518-1" defer></script>
     <script src="/static/capital.js?v=1" defer></script>
-    <script src="/static/oracle-dashboard.js?v=capital-1" defer></script>
+    <script src="/static/ai-monitor.js?v=1" defer></script>
+    <script src="/static/oracle-dashboard.js?v=ai-monitor-1" defer></script>
 </body>
 
 </html>

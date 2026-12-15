@@ -1,0 +1,27 @@
+#page-ai-monitor{max-width:1500px;margin:auto;line-height:1.55;font-variant-numeric:tabular-nums}
+#page-ai-monitor h2{font-size:26px;letter-spacing:-.6px}
+#page-ai-monitor h3{font-size:17px}
+#page-ai-monitor h4{font-size:14px;margin:14px 0 5px}
+#page-ai-monitor p,#page-ai-monitor small,#ai-status{font-size:13px;color:#aabed3}
+#page-ai-monitor p{margin:7px 0}
+#page-ai-monitor #ai-warning,#page-ai-monitor .ai-warn{color:#ffce8b}
+#page-ai-monitor .ai-menu{margin:18px 0 12px}
+#page-ai-monitor button,#ai-days{background:#101c2d;border-radius:8px;padding:9px 14px;font-size:13px;cursor:pointer;color:#bdd0ea;border:1px solid #2b405e}
+#page-ai-monitor button[aria-pressed=true]{background:#1c3f70;border-color:#558cea;color:#eff6ff}
+#page-ai-monitor .ai-box{border:1px solid #28384e;border-radius:12px;background:#101b2b;padding:18px;margin:14px 0}
+.ai-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+.ai-grid article{background:linear-gradient(135deg,#1a293e,#142236);padding:16px;border:1px solid #2a3b53;border-radius:10px}
+.ai-grid strong{display:block;font-size:23px;margin:4px 0;letter-spacing:-.5px}
+.ai-grid small{display:block}
+.ai-grid article:last-child{border-color:#475d7a}
+.ai-table{overflow:auto;max-height:490px;margin:12px 0 4px}
+.ai-table table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:13px}
+.ai-table th,.ai-table td{text-align:right;padding:10px 12px;border-bottom:1px solid #263851}
+.ai-table td:first-child,.ai-table th:first-child{text-align:left}
+.ai-table th{background:#17263b;color:#afc1d6;font-weight:500;position:sticky;top:0}
+.ai-table tr:hover td{background:#1a2a41}
+#page-ai-monitor summary{color:#92c2fc;cursor:pointer;font-size:13px}
+#page-ai-monitor details{margin-top:14px}
+#page-ai-monitor [hidden]{display:none}
+@media(max-width:1050px){ .ai-grid{grid-template-columns:1fr}.ai-grid article{padding:13px}.ai-grid strong{font-size:20px}}
+@media(max-width:760px){ #page-ai-monitor{padding:12px} #page-ai-monitor .ai-box{padding:12px} #page-ai-monitor button{padding:7px 10px}.layout:has(#page-ai-monitor.active) .sidebar-nav{flex-direction:row;padding:6px}.layout:has(#page-ai-monitor.active) .sidebar-footer{display:none}.main:has(#page-ai-monitor.active) .header{padding:10px 14px;gap:10px} }
