@@ -73,7 +73,7 @@ class Policy:
                        limit=PLAN.limit*(1. if name=='RISK2' else scale))
 
 
-def audit(book, name, regime, tape, stats, start, end, *, policy_factory=Policy):
+def audit(book, name, regime, tape, stats, start, end, *, policy_factory=Policy, buy_stops=False):
     # Reconstruct each budget independently of candidate arrival times.
     settled = sorted((t['close_at']+900,t['at'],t['net']) for t in book)
     budgets, trace = {}, []
@@ -86,7 +86,7 @@ def audit(book, name, regime, tape, stats, start, end, *, policy_factory=Policy)
         plan = policy(t['at'],settled[j:k])
         assert plan and (plan.risk,plan.limit)==(t['risk_cap'],t['exposure_cap'])
         budgets[t['at']] = plan.risk,plan.limit
-    check(book,tape,asdict(PLAN),stats,trace=trace,budgets=budgets)
+    check(book,tape,asdict(PLAN),stats,trace=trace,budgets=budgets,buy_stops=buy_stops)
     h,_ = history(book,trace,start,end,stats)
     return h
 

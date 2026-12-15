@@ -10,7 +10,7 @@ import gen5 as sim
 from gen55 import load
 
 
-def check(book, tape, plan, metrics, *, trace=None, budgets=None):
+def check(book, tape, plan, metrics, *, trace=None, budgets=None, buy_stops=False):
     equity = [sim.CAPITAL]
     realized = sim.CAPITAL
     active = []
@@ -19,7 +19,7 @@ def check(book, tape, plan, metrics, *, trace=None, budgets=None):
         assert last < t['at'] <= t['close_at'] < t['at'] + (24 if t['side']==1 else 12)*3600
         last = t['at']
         assert len(t['legs']) == 1
-        assert t['side']==-1 or not t['updates']
+        assert t['side']==-1 or buy_stops or not t['updates']
         assert t['qty'] >= .01 and abs(t['qty']*100-round(t['qty']*100)) < 1e-8
     entries = {t['at']:t for t in book}
     previous = None

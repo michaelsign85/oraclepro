@@ -33,7 +33,8 @@ def candidates(hourly, model, params):
     return chosen[chosen.at_s>=VALID]
 
 
-def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None, sell_trail=None):
+def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None, sell_trail=None,
+              buy_exit=None):
     if arm not in ARMS:
         raise ValueError(arm)
     i = int(np.searchsorted(m.times,at))
@@ -49,6 +50,19 @@ def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None, sell_trail
     stop = initial
     distance = abs(entry-initial)
     activation, offset, cadence = 1., .5, m.seconds
+    early = False
+    if side == 1 and buy_exit is not None:
+        if arm != CONTROL or m.seconds != 900:
+            raise ValueError('BUY overrides require ORIGINAL M15')
+        if buy_exit in ('BE50','BE75','BE100'):
+            arm, activation = 'BE', int(buy_exit[2:])/100
+        elif buy_exit == 'TRAIL':
+            arm = 'TRAIL'
+        elif buy_exit == 'EARLY':
+            early = True
+        else:
+            raise ValueError(buy_exit)
+    pending = False
     if side == -1 and arm == 'TRAIL' and sell_trail is not None:
         activation, offset, cadence = sell_trail
         if not (0 < activation < 1.5 and 0 < offset <= 1 and cadence > 0
@@ -99,6 +113,13 @@ def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None, sell_trail
         worst = (low if side==1 else high)+add
         current = close+add
         marks.append(mark(first))
+        if pending:
+            # An existing protective order has priority on an opening gap.
+            if first >= target:
+                fill(target,remaining,'TP')
+            else:
+                fill(first,remaining,'SL' if first <= stop else 'EARLY')
+            break
         # An open beyond a limit is observed before either extreme. Otherwise
         # stop has priority when both levels are touched inside the same bar.
         hit = side*(best-trigger)>=-1e-8
@@ -123,6 +144,9 @@ def run_trade(m, at, side, atr, balance, end, arm, *, sell_gate=None, sell_trail
             fill(current,remaining,'END' if deadline<at+HOURS[side]*3600 else 'TIME')
             break
         # Changes start on the NEXT bar. Approved only at a completed close.
+        if early and j >= i+2:
+            pending = (current <= entry-.5*distance and
+                       current < m.quotes[j-1,3] < m.quotes[j-2,3])
         if (t + m.seconds) % cadence:
             continue
         if arm not in ('BE','TRAIL') or (not updates and side*(current-trigger)<-1e-8):

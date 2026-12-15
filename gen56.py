@@ -67,7 +67,7 @@ def portfolio_dd(trades, tape):
     return round(float(max(peak-equity)), 2), round(float(max(100*(peak-equity)/peak)), 3)
 
 
-def replay(rows, tape, end, plan, *, policy=None):
+def replay(rows, tape, end, plan, *, policy=None, buy_exit=None):
     tape = replace(tape, risk_rate=plan.risk, exposure_limit=plan.limit)
     active, trades = [], []
     balance = sim.CAPITAL
@@ -106,7 +106,8 @@ def replay(rows, tape, end, plan, *, policy=None):
         used = sum(t['qty'] * (price if t['side'] == 1 else price+spread) for t in active)
         view = replace(tape, reserved=used, risk_rate=budget.risk, exposure_limit=budget.limit)
         trade = run_trade(view, r.at_s, r.side, r.atr, balance, end,
-                          'ORIGINAL' if r.side == 1 else 'TRAIL', sell_trail=TRAIL)
+                          'ORIGINAL' if r.side == 1 else 'TRAIL', sell_trail=TRAIL,
+                          buy_exit=buy_exit)
         if trade is None:
             if active and replace(view,reserved=0.).bracket(price,r.side,spread,r.atr,balance) is not None:
                 blocked['no_room'] += 1
