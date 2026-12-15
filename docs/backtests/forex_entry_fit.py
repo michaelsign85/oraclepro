@@ -99,16 +99,16 @@ def fit():
     (OUT/'training.json').write_text(json.dumps(records,indent=2))
 
 
-def predict():
+def predict(month='oct'):
     from xgboost import XGBRegressor
     for pair in PERIODS:
-        x,spec,(start,end)=market('oct',pair)
+        x,spec,(start,end)=market(month,pair)
         x=x.loc[(x.index>=start)&(x.index<end)]
         model=XGBRegressor(n_jobs=1)
         model.load_model(OUT/f'entry-{pair}.json')
         forecast=model.predict(x.drop(columns='atr'))*x.atr.to_numpy()
         assert np.isfinite(forecast).all()
-        np.savez(OUT/f'forecast-{pair}.npz',at=x.index.to_numpy(),delta=forecast)
+        np.savez(MONTHS[month][0]/f'forecast-{pair}.npz',at=x.index.to_numpy(),delta=forecast)
 
 
 def threshold(spread,point,contract,bid,jpy,stress):
@@ -116,10 +116,10 @@ def threshold(spread,point,contract,bid,jpy,stress):
     return spread+(4*point+6*(bid if jpy else 1)/contract if stress else 0)
 
 
-def build_gate(pair,arm,cost):
+def build_gate(pair,arm,cost,month='oct'):
     cfg=json.loads((OUT/'training.json').read_text())[pair]
     assert cfg['last_target']<fx.utc(MONTHS['oct'][1][0])
-    with np.load(OUT/f'forecast-{pair}.npz') as f:
+    with np.load(MONTHS[month][0]/f'forecast-{pair}.npz') as f:
         forecasts=dict(zip(f['at'],f['delta']))
     market=fx.inputs()[1][pair]
     spec=market['specs']

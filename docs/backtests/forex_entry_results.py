@@ -5,7 +5,7 @@ import pandas as pd
 
 from forex_august_summary import collect,drawdown
 from forex_entry_fit import build_gate,slot,SLOTS,HORIZON,first_mid,market,sample
-from forex_entry_test import OUT,PERIODS,ARMS,configure,fx
+from forex_entry_test import OUT,PERIODS,ARMS,MONTHS,configure,fx
 
 
 def forecast_quality(pair):
@@ -31,26 +31,31 @@ def summarize(rows):
     return dict(n=len(rows),net=round(sum(t['net'] for t in rows),2))
 
 
-def evaluate(arm,cost):
+def evaluate(arm,cost,month='oct'):
+    root,window=MONTHS[month]
     key=('current' if arm=='current' else 'combined-'+arm)+'-'+cost
-    result=collect(key,OUT,allow_empty=True)
+    result=collect(key,root,allow_empty=True)
     paths={}
     all_rows=[]
     for pair in PERIODS:
-        rows=json.loads((OUT/f'{key}-{pair}.json').read_text())['rows']
+        rows=json.loads((root/f'{key}-{pair}.json').read_text())['rows']
         minutes=5 if arm in ('m5','current') else PERIODS[pair]
         assert all(r['entry_at']%(minutes*60)==0 and r['volume']==.1 for r in rows)
-        if arm in ('hours','model','both'):
-            gate=build_gate(pair,arm,cost)
+        if arm in ('hours','model','both','net','prob'):
+            if arm in ('net','prob'):
+                from forex_net import build_net_gate
+                gate=build_net_gate(pair,arm,cost)
+            else:
+                gate=build_gate(pair,arm,cost,month)
             assert not any(gate(t['entry_at'],t['sign'],t['spread']) for t in rows)
-        if arm=='mixed':
+        if arm=='mixed' and month=='oct':
             result[pair]['windows']={s:summarize([t for t in rows if slot(t['entry_at'])==s]) for s in SLOTS}
             for subset in ('hours','model','both'):
                 gate=build_gate(pair,subset,cost)
                 rejected=[t for t in rows if gate(t['entry_at'],t['sign'],t['spread'])]
                 result[pair][subset+'_rejected']=summarize(rejected)
         all_rows.extend(dict(t,pair=pair) for t in rows)
-        a=np.load(OUT/f'{key}-{pair}.npy')
+        a=np.load(root/f'{key}-{pair}.npy')
         path=pd.Series(a[:,1],index=a[:,0].astype('int64'))
         path.at[int(a[-1,0])+1]=sum(t['net'] for t in rows)
         paths[pair]=path
@@ -65,7 +70,11 @@ def evaluate(arm,cost):
     assert round(sum(r['net'] for r in all_rows),2)==result['total']['net']
     path.index=pd.to_datetime(path.index-2,unit='s',utc=True)
     daily=path.resample('D').last().ffill()
-    assert len(daily)==30
+    assert len(daily)==(fx.utc(window[1])-fx.utc(window[0])+86399)//86400
+    if month=='nov':
+        # Nov 1 was Sunday and outside the sample. Align the calendar chart.
+        daily.loc[pd.Timestamp('2026-11-01',tz='UTC')]=0.
+        daily=daily.sort_index()
     for pair in path:
         rows=[t for t in all_rows if pair=='total' or t['pair']==pair]
         r=result[pair]

@@ -4,6 +4,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 - [Avanços e situação atual do Oracle Pro](avancos-oraclepro.md)
 - [Acesso, diagnóstico e manutenção na Hostinger](operacao-hostinger.md)
+- [Forex em novembro de 2026 com previsão de lucro líquido e probabilidade de ganho](backtests/2026-12-15-forex-liquido-novembro.md)
 - [Forex em outubro de 2026 com XGBoost na entrada e filtros de horário](backtests/2026-12-15-forex-entradas-outubro.md)
 - [Forex em agosto e setembro de 2026 com entradas M5, M15 e M30](backtests/2026-12-15-forex-temporalidades.md)
 - [Validação dos ajustes combinados do Forex em agosto de 2026](backtests/2026-12-15-forex-validacao-agosto.md)
