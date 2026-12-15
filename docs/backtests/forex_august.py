@@ -132,8 +132,8 @@ def simulate(pair,rule,cost,channel=None,period=5):
             channel.close()
 
 
-def simulate_path(pair,rule,cost,channel,period=5,*,gate=None,output_label=None):
-    if gate is not None and (rule!='combined' or not output_label):
+def simulate_path(pair,rule,cost,channel,period=5,*,gate=None,output_label=None,proposals=None):
+    if (gate is not None or proposals is not None) and (rule!='combined' or not output_label):
         raise ValueError('Entry experiments require a separate combined output label')
     from modules.ai_brain import LSTMPredictor
     LSTMPredictor._setup_gpu=lambda self:None
@@ -161,7 +161,7 @@ def simulate_path(pair,rule,cost,channel,period=5,*,gate=None,output_label=None)
     def allow(at,sign,distance,spread):
         if rule!='combined':
             return True
-        if sign*(float(entry_scores[at])-.5)<-settings.ai.signal_thresholds.prob_offset-1e-9:
+        if proposals is None and sign*(float(entry_scores[at])-.5)<-settings.ai.signal_thresholds.prob_offset-1e-9:
             tape.count['veto']+=1
         elif spread>.20*distance+1e-10:
             tape.count['spread']+=1
@@ -183,7 +183,7 @@ def simulate_path(pair,rule,cost,channel,period=5,*,gate=None,output_label=None)
 
     stats,rows=fx.replay(settings,market,pair,None,*map(fx.utc,TEST),costs=cost,
             local_engine=True,variant=False,forex=dict(scores=scores,allow=allow,cut=cut,
-                                                     tape=tape,opening=opening,
+                                                     tape=tape,opening=opening,proposals=proposals,
                                                      entry_seconds=60*period,entry_scores=entry_scores))
     assert tape.fallbacks==tape.missing==0
     stats.update(ticks=tape.n,filters=dict(tape.count),

@@ -45,6 +45,23 @@ def net_summary(rows):
                 exit_reasons=dict(Counter(row['reason'] for row in rows)))
 
 
+def reuse_identical_window(transform):
+    """Cache the latest immutable bar window of each size within one replay."""
+    recent = {}
+
+    def cached(frame):
+        key = len(frame)
+        hit = recent.get(key)
+        if hit is not None and frame.equals(hit[0]):
+            return hit[1].copy()
+        result = transform(frame)
+        if len(recent) >= 4 and key not in recent:
+            recent.clear()
+        recent[key] = frame.copy(), result.copy()
+        return result
+    return cached
+
+
 def replay(settings, market, symbol, model_path, start, end, *, costs, variant, review=None, local_engine=False,
            exit_rule=None, gold_m5_recovery=False, gold_early_emergency=None, gold_m15_regime=False,
            neutral_network=False, gold_day_cap=False, gold_entries=None, gold_shadow=False,
@@ -52,6 +69,9 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
     fx = forex is not None
     tape = forex.get('tape') if fx else None
     opening = forex.get('opening') if fx else None
+    proposals = forex.get('proposals') if fx else None
+    if proposals is not None and opening is not None:
+        raise ValueError('Alternative FX entries need closed candles')
     entry_seconds = forex.get('entry_seconds',300) if fx else 300
     if entry_seconds not in (300,900,1800) or (opening is not None and entry_seconds!=300):
         raise ValueError('Unsupported entry timeframe')
@@ -124,6 +144,11 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
     if entry_seconds!=300:
         entry_frame = pipe.add_indicators(pipe.clean(bars[entry_seconds]))
         entry_probabilities = forex['entry_scores']
+
+    if proposals is not None:
+        # Minute reviews often ask for exactly the same 60 closed M5 candles.
+        pipe.clean = reuse_identical_window(pipe.clean)
+        pipe.add_indicators = reuse_identical_window(pipe.add_indicators)
 
     balance = peak = INITIAL_BALANCE
     worst = 0.0
@@ -280,6 +305,8 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
 
     def try_open():
         nonlocal last_order, last_direction, probability
+        if proposals is not None and now not in proposals:
+            return
         if gold_entries is not None and now not in gold_entries:
             return
         if gold_day_cap:
@@ -301,13 +328,21 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
                 return
             frame = pd.concat([frame.iloc[1:],opening.loc[[now],frame.columns]])
             probability = float(opening.at[now,'prob'])
-        if technical_only:
+        if proposals is not None:
+            strategy,side=proposals[now]
+            if side not in (-1,1):
+                raise ValueError('Invalid alternative entry side')
+            direction='BUY' if side==1 else 'SELL'
+            signal=SimpleNamespace(metadata={'network_vote':'NEUTRAL','technical_vote':direction},
+                                   strength=.5)
+        elif technical_only:
             direction = 'NEUTRAL'
             confidence = settings.automatic_gold.minConfidenceScore
         else:
             signal = brain.generate_signal(frame, None, symbol=symbol)
             direction, confidence = signal.direction, signal.confidence
-        strategy = 'ORACLE'
+        if proposals is None:
+            strategy = 'ORACLE'
         if symbol == 'XAUUSD':
             old_trade_time = automatic_gold._last_trade_time
             decision = automatic_gold.generate_decision(confidence, direction if direction != 'NEUTRAL' else None)
@@ -335,10 +370,11 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
             sign = 1 if direction == 'BUY' else -1
             if any(p['sign'] != sign or sign * (mark(p) - p['entry']) < 0 for p in active.values()):
                 return
-            if sign * frame['macd_hist'].iloc[-1] < 0 or (last_direction and last_direction != direction and signal.confidence < 0.18):
-                return
-            if TradingEngine._signal_quality_filter(overview, direction, frame, symbol) == 'BLOCK':
-                return
+            if proposals is None:
+                if sign * frame['macd_hist'].iloc[-1] < 0 or (last_direction and last_direction != direction and signal.confidence < 0.18):
+                    return
+                if TradingEngine._signal_quality_filter(overview, direction, frame, symbol) == 'BLOCK':
+                    return
             adapted = dict(signal.metadata)
             if not fx:
                 adapted['atr_sl_mult'] = max(adapted['atr_sl_mult'], 2.8)

@@ -8,6 +8,7 @@ from forex_august import fx
 
 REFERENCE = engine.ROOT
 MONTHS = {'aug':(REFERENCE,engine.TEST),
+          'dec':(fx.DATA/'forex-regime-dezembro',('2026-12-01','2026-12-15')),
           'nov':(fx.DATA/'forex-liquido-novembro',('2026-11-02','2026-12-01')),
           'oct':(fx.DATA/'forex-entrada-outubro',('2026-10-01','2026-10-30T20:45')),
           'sep':(fx.DATA/'forex-validacao-setembro',('2026-09-01','2026-10-01'))}
