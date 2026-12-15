@@ -1,0 +1,2925 @@
+{
+ "info": {
+  "training": {
+   "oct": {
+    "EURUSD": 624,
+    "GBPUSD": 410,
+    "USDJPY": 1278
+   },
+   "nov-dec": {
+    "EURUSD": 957,
+    "GBPUSD": 629,
+    "USDJPY": 1976
+   }
+  },
+  "robust": {
+   "EURUSD": "skip",
+   "GBPUSD": "skip",
+   "USDJPY": "skip"
+  },
+  "exploratory": {
+   "EURUSD": "pullback",
+   "GBPUSD": "reversal",
+   "USDJPY": "skip"
+  },
+  "paired_pullbacks": {
+   "trades": {
+    "quotes": 136,
+    "stress": 6
+   },
+   "matched": 4,
+   "net_quotes": 16.08,
+   "net_stress": 13.3
+  }
+ },
+ "results": {
+  "quotes": {
+   "router": {
+    "nov": {
+     "EURUSD": {
+      "trades": 12,
+      "wins": 6,
+      "cost": 10.8,
+      "net": -24.5,
+      "dd": 34.9,
+      "average_win": 2.9,
+      "average_loss": -6.98,
+      "profit_factor": 0.415,
+      "without_best_day": -29.7
+     },
+     "GBPUSD": {
+      "trades": 8,
+      "wins": 6,
+      "cost": 8.15,
+      "net": 4.9,
+      "dd": 18.8,
+      "average_win": 4.38,
+      "average_loss": -10.7,
+      "profit_factor": 1.229,
+      "without_best_day": -3.7
+     },
+     "USDJPY": {
+      "trades": 53,
+      "wins": 31,
+      "cost": 30.28,
+      "net": -7.94,
+      "dd": 44.14,
+      "average_win": 2.87,
+      "average_loss": -4.4,
+      "profit_factor": 0.918,
+      "without_best_day": -20.91
+     },
+     "total": {
+      "trades": 73,
+      "wins": 43,
+      "cost": 49.23,
+      "net": -27.54,
+      "dd": 48.76,
+      "average_win": 3.08,
+      "average_loss": -5.34,
+      "profit_factor": 0.828,
+      "without_best_day": -42.01
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 6,
+      "wins": 2,
+      "cost": 4.9,
+      "net": -0.6,
+      "dd": 16.8,
+      "average_win": 11.05,
+      "average_loss": -5.67,
+      "profit_factor": 0.974,
+      "without_best_day": -5.1
+     },
+     "GBPUSD": {
+      "trades": 5,
+      "wins": 3,
+      "cost": 6.05,
+      "net": -12.7,
+      "dd": 16.8,
+      "average_win": 1.47,
+      "average_loss": -8.55,
+      "profit_factor": 0.257,
+      "without_best_day": -14.2
+     },
+     "USDJPY": {
+      "trades": 29,
+      "wins": 14,
+      "cost": 16.25,
+      "net": -15.85,
+      "dd": 34.12,
+      "average_win": 2.65,
+      "average_loss": -3.53,
+      "profit_factor": 0.701,
+      "without_best_day": -27.2
+     },
+     "total": {
+      "trades": 40,
+      "wins": 19,
+      "cost": 27.2,
+      "net": -29.15,
+      "dd": 43.53,
+      "average_win": 3.35,
+      "average_loss": -4.42,
+      "profit_factor": 0.686,
+      "without_best_day": -40.5
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 18,
+      "wins": 8,
+      "cost": 15.7,
+      "net": -25.1,
+      "dd": 34.9,
+      "average_win": 4.94,
+      "average_loss": -6.46,
+      "profit_factor": 0.611,
+      "without_best_day": -30.3
+     },
+     "GBPUSD": {
+      "trades": 13,
+      "wins": 9,
+      "cost": 14.2,
+      "net": -7.8,
+      "dd": 31.5,
+      "average_win": 3.41,
+      "average_loss": -9.62,
+      "profit_factor": 0.797,
+      "without_best_day": -16.4
+     },
+     "USDJPY": {
+      "trades": 82,
+      "wins": 45,
+      "cost": 46.54,
+      "net": -23.78,
+      "dd": 44.14,
+      "average_win": 2.8,
+      "average_loss": -4.05,
+      "profit_factor": 0.841,
+      "without_best_day": -36.76
+     },
+     "total": {
+      "trades": 113,
+      "wins": 62,
+      "cost": 76.44,
+      "net": -56.68,
+      "dd": 72.53,
+      "average_win": 3.17,
+      "average_loss": -4.96,
+      "profit_factor": 0.776,
+      "without_best_day": -71.16
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 19,
+      "wins": 9,
+      "cost": 13.9,
+      "net": -41.6,
+      "dd": 47.5,
+      "average_win": 4.23,
+      "average_loss": -7.97,
+      "profit_factor": 0.478,
+      "without_best_day": -61.6
+     },
+     "GBPUSD": {
+      "trades": 15,
+      "wins": 9,
+      "cost": 12.25,
+      "net": 3.8,
+      "dd": 23.3,
+      "average_win": 4.77,
+      "average_loss": -6.52,
+      "profit_factor": 1.097,
+      "without_best_day": -6.0
+     },
+     "USDJPY": {
+      "trades": 57,
+      "wins": 30,
+      "cost": 36.75,
+      "net": -43.09,
+      "dd": 71.21,
+      "average_win": 3.29,
+      "average_loss": -5.26,
+      "profit_factor": 0.696,
+      "without_best_day": -49.04
+     },
+     "total": {
+      "trades": 91,
+      "wins": 48,
+      "cost": 62.9,
+      "net": -80.89,
+      "dd": 121.75,
+      "average_win": 3.75,
+      "average_loss": -6.06,
+      "profit_factor": 0.69,
+      "without_best_day": -101.57
+     }
+    }
+   },
+   "reserve": {
+    "nov": {
+     "EURUSD": {
+      "trades": 2,
+      "wins": 0,
+      "cost": 1.95,
+      "net": -14.7,
+      "dd": 16.6,
+      "average_win": null,
+      "average_loss": -7.35,
+      "profit_factor": -0.0,
+      "without_best_day": -14.7
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 32,
+      "wins": 21,
+      "cost": 18.37,
+      "net": 14.66,
+      "dd": 18.86,
+      "average_win": 2.82,
+      "average_loss": -4.05,
+      "profit_factor": 1.329,
+      "without_best_day": 4.57
+     },
+     "total": {
+      "trades": 34,
+      "wins": 21,
+      "cost": 20.32,
+      "net": -0.04,
+      "dd": 22.09,
+      "average_win": 2.82,
+      "average_loss": -4.56,
+      "profit_factor": 0.999,
+      "without_best_day": -10.13
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 5,
+      "wins": 2,
+      "cost": 4.0,
+      "net": 1.6,
+      "dd": 16.8,
+      "average_win": 11.05,
+      "average_loss": -6.83,
+      "profit_factor": 1.078,
+      "without_best_day": -2.9
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 15,
+      "wins": 6,
+      "cost": 8.43,
+      "net": -19.61,
+      "dd": 31.37,
+      "average_win": 2.71,
+      "average_loss": -3.99,
+      "profit_factor": 0.453,
+      "without_best_day": -30.6
+     },
+     "total": {
+      "trades": 20,
+      "wins": 8,
+      "cost": 12.43,
+      "net": -18.01,
+      "dd": 33.76,
+      "average_win": 4.8,
+      "average_loss": -4.7,
+      "profit_factor": 0.681,
+      "without_best_day": -29.0
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 7,
+      "wins": 2,
+      "cost": 5.95,
+      "net": -13.1,
+      "dd": 21.7,
+      "average_win": 11.05,
+      "average_loss": -7.04,
+      "profit_factor": 0.628,
+      "without_best_day": -17.6
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 47,
+      "wins": 27,
+      "cost": 26.8,
+      "net": -4.95,
+      "dd": 31.37,
+      "average_win": 2.8,
+      "average_loss": -4.02,
+      "profit_factor": 0.938,
+      "without_best_day": -15.94
+     },
+     "total": {
+      "trades": 54,
+      "wins": 29,
+      "cost": 32.75,
+      "net": -18.05,
+      "dd": 33.76,
+      "average_win": 3.36,
+      "average_loss": -4.63,
+      "profit_factor": 0.844,
+      "without_best_day": -29.04
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 8,
+      "wins": 6,
+      "cost": 5.7,
+      "net": 9.0,
+      "dd": 17.4,
+      "average_win": 5.1,
+      "average_loss": -10.8,
+      "profit_factor": 1.417,
+      "without_best_day": -11.0
+     },
+     "GBPUSD": {
+      "trades": 9,
+      "wins": 7,
+      "cost": 7.3,
+      "net": 20.4,
+      "dd": 15.5,
+      "average_win": 4.47,
+      "average_loss": -5.45,
+      "profit_factor": 2.872,
+      "without_best_day": 8.1
+     },
+     "USDJPY": {
+      "trades": 32,
+      "wins": 18,
+      "cost": 20.48,
+      "net": -21.91,
+      "dd": 50.47,
+      "average_win": 3.66,
+      "average_loss": -6.27,
+      "profit_factor": 0.75,
+      "without_best_day": -32.36
+     },
+     "total": {
+      "trades": 49,
+      "wins": 31,
+      "cost": 33.48,
+      "net": 7.49,
+      "dd": 44.23,
+      "average_win": 4.12,
+      "average_loss": -6.68,
+      "profit_factor": 1.062,
+      "without_best_day": -21.32
+     }
+    }
+   },
+   "individual": {
+    "nov": {
+     "EURUSD": {
+      "trades": 30,
+      "wins": 18,
+      "cost": 25.75,
+      "net": -24.0,
+      "dd": 59.4,
+      "average_win": 3.22,
+      "average_loss": -6.82,
+      "profit_factor": 0.707,
+      "without_best_day": -36.2
+     },
+     "GBPUSD": {
+      "trades": 54,
+      "wins": 29,
+      "cost": 59.1,
+      "net": -48.9,
+      "dd": 77.4,
+      "average_win": 3.01,
+      "average_loss": -5.45,
+      "profit_factor": 0.641,
+      "without_best_day": -59.4
+     },
+     "USDJPY": {
+      "trades": 115,
+      "wins": 54,
+      "cost": 70.11,
+      "net": -80.13,
+      "dd": 89.85,
+      "average_win": 2.41,
+      "average_loss": -3.45,
+      "profit_factor": 0.619,
+      "without_best_day": -88.35
+     },
+     "total": {
+      "trades": 199,
+      "wins": 101,
+      "cost": 154.96,
+      "net": -153.03,
+      "dd": 164.35,
+      "average_win": 2.73,
+      "average_loss": -4.37,
+      "profit_factor": 0.643,
+      "without_best_day": -162.15
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 9,
+      "wins": 4,
+      "cost": 7.3,
+      "net": -15.0,
+      "dd": 24.1,
+      "average_win": 4.38,
+      "average_loss": -6.5,
+      "profit_factor": 0.538,
+      "without_best_day": -21.3
+     },
+     "GBPUSD": {
+      "trades": 18,
+      "wins": 7,
+      "cost": 18.45,
+      "net": -53.9,
+      "dd": 64.6,
+      "average_win": 4.2,
+      "average_loss": -7.57,
+      "profit_factor": 0.353,
+      "without_best_day": -65.8
+     },
+     "USDJPY": {
+      "trades": 64,
+      "wins": 28,
+      "cost": 35.99,
+      "net": -40.47,
+      "dd": 66.79,
+      "average_win": 2.23,
+      "average_loss": -2.86,
+      "profit_factor": 0.607,
+      "without_best_day": -44.8
+     },
+     "total": {
+      "trades": 91,
+      "wins": 39,
+      "cost": 61.74,
+      "net": -109.37,
+      "dd": 119.49,
+      "average_win": 2.81,
+      "average_loss": -4.21,
+      "profit_factor": 0.5,
+      "without_best_day": -114.18
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 39,
+      "wins": 22,
+      "cost": 33.05,
+      "net": -39.0,
+      "dd": 66.5,
+      "average_win": 3.43,
+      "average_loss": -6.73,
+      "profit_factor": 0.659,
+      "without_best_day": -51.2
+     },
+     "GBPUSD": {
+      "trades": 72,
+      "wins": 36,
+      "cost": 77.55,
+      "net": -102.8,
+      "dd": 115.0,
+      "average_win": 3.24,
+      "average_loss": -6.1,
+      "profit_factor": 0.532,
+      "without_best_day": -114.7
+     },
+     "USDJPY": {
+      "trades": 179,
+      "wins": 82,
+      "cost": 106.1,
+      "net": -120.6,
+      "dd": 147.86,
+      "average_win": 2.35,
+      "average_loss": -3.23,
+      "profit_factor": 0.615,
+      "without_best_day": -128.82
+     },
+     "total": {
+      "trades": 290,
+      "wins": 140,
+      "cost": 216.7,
+      "net": -262.4,
+      "dd": 274.17,
+      "average_win": 2.75,
+      "average_loss": -4.32,
+      "profit_factor": 0.595,
+      "without_best_day": -271.52
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 34,
+      "wins": 13,
+      "cost": 24.75,
+      "net": -88.0,
+      "dd": 100.7,
+      "average_win": 3.16,
+      "average_loss": -6.45,
+      "profit_factor": 0.318,
+      "without_best_day": -94.4
+     },
+     "GBPUSD": {
+      "trades": 49,
+      "wins": 25,
+      "cost": 39.45,
+      "net": 13.7,
+      "dd": 72.3,
+      "average_win": 5.1,
+      "average_loss": -4.74,
+      "profit_factor": 1.12,
+      "without_best_day": -9.9
+     },
+     "USDJPY": {
+      "trades": 110,
+      "wins": 63,
+      "cost": 70.86,
+      "net": -41.9,
+      "dd": 59.18,
+      "average_win": 3.19,
+      "average_loss": -5.17,
+      "profit_factor": 0.828,
+      "without_best_day": -57.71
+     },
+     "total": {
+      "trades": 193,
+      "wins": 101,
+      "cost": 135.06,
+      "net": -116.2,
+      "dd": 140.6,
+      "average_win": 3.66,
+      "average_loss": -5.34,
+      "profit_factor": 0.761,
+      "without_best_day": -141.51
+     }
+    }
+   },
+   "margin": {
+    "nov": {
+     "EURUSD": {
+      "trades": 5,
+      "wins": 3,
+      "cost": 4.1,
+      "net": 4.9,
+      "dd": 17.0,
+      "average_win": 6.33,
+      "average_loss": -7.05,
+      "profit_factor": 1.348,
+      "without_best_day": -5.5
+     },
+     "GBPUSD": {
+      "trades": 10,
+      "wins": 5,
+      "cost": 11.7,
+      "net": -3.9,
+      "dd": 31.3,
+      "average_win": 5.64,
+      "average_loss": -6.42,
+      "profit_factor": 0.879,
+      "without_best_day": -15.7
+     },
+     "USDJPY": {
+      "trades": 60,
+      "wins": 30,
+      "cost": 34.21,
+      "net": -21.85,
+      "dd": 43.81,
+      "average_win": 2.54,
+      "average_loss": -3.27,
+      "profit_factor": 0.777,
+      "without_best_day": -35.5
+     },
+     "total": {
+      "trades": 75,
+      "wins": 38,
+      "cost": 50.01,
+      "net": -20.85,
+      "dd": 74.14,
+      "average_win": 3.25,
+      "average_loss": -3.9,
+      "profit_factor": 0.855,
+      "without_best_day": -37.6
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 3,
+      "wins": 2,
+      "cost": 2.45,
+      "net": -5.9,
+      "dd": 14.1,
+      "average_win": 1.8,
+      "average_loss": -9.5,
+      "profit_factor": 0.379,
+      "without_best_day": -8.1
+     },
+     "GBPUSD": {
+      "trades": 2,
+      "wins": 1,
+      "cost": 2.25,
+      "net": -0.8,
+      "dd": 7.8,
+      "average_win": 3.8,
+      "average_loss": -4.6,
+      "profit_factor": 0.826,
+      "without_best_day": -4.6
+     },
+     "USDJPY": {
+      "trades": 41,
+      "wins": 17,
+      "cost": 23.1,
+      "net": -25.25,
+      "dd": 41.68,
+      "average_win": 2.34,
+      "average_loss": -2.71,
+      "profit_factor": 0.611,
+      "without_best_day": -35.36
+     },
+     "total": {
+      "trades": 46,
+      "wins": 20,
+      "cost": 27.8,
+      "net": -31.95,
+      "dd": 57.79,
+      "average_win": 2.36,
+      "average_loss": -3.04,
+      "profit_factor": 0.596,
+      "without_best_day": -43.46
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 8,
+      "wins": 5,
+      "cost": 6.55,
+      "net": -1.0,
+      "dd": 17.0,
+      "average_win": 4.52,
+      "average_loss": -7.87,
+      "profit_factor": 0.958,
+      "without_best_day": -11.4
+     },
+     "GBPUSD": {
+      "trades": 12,
+      "wins": 6,
+      "cost": 13.95,
+      "net": -4.7,
+      "dd": 31.3,
+      "average_win": 5.33,
+      "average_loss": -6.12,
+      "profit_factor": 0.872,
+      "without_best_day": -16.5
+     },
+     "USDJPY": {
+      "trades": 101,
+      "wins": 47,
+      "cost": 57.31,
+      "net": -47.1,
+      "dd": 74.07,
+      "average_win": 2.46,
+      "average_loss": -3.02,
+      "profit_factor": 0.711,
+      "without_best_day": -60.75
+     },
+     "total": {
+      "trades": 121,
+      "wins": 58,
+      "cost": 77.81,
+      "net": -52.8,
+      "dd": 97.7,
+      "average_win": 2.94,
+      "average_loss": -3.54,
+      "profit_factor": 0.763,
+      "without_best_day": -69.55
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 7,
+      "wins": 4,
+      "cost": 5.1,
+      "net": -5.2,
+      "dd": 20.8,
+      "average_win": 2.68,
+      "average_loss": -5.3,
+      "profit_factor": 0.673,
+      "without_best_day": -10.4
+     },
+     "GBPUSD": {
+      "trades": 7,
+      "wins": 3,
+      "cost": 5.35,
+      "net": -5.5,
+      "dd": 22.4,
+      "average_win": 4.0,
+      "average_loss": -4.37,
+      "profit_factor": 0.686,
+      "without_best_day": -11.0
+     },
+     "USDJPY": {
+      "trades": 62,
+      "wins": 43,
+      "cost": 40.33,
+      "net": -0.48,
+      "dd": 38.82,
+      "average_win": 2.74,
+      "average_loss": -6.22,
+      "profit_factor": 0.996,
+      "without_best_day": -13.95
+     },
+     "total": {
+      "trades": 76,
+      "wins": 50,
+      "cost": 50.78,
+      "net": -11.18,
+      "dd": 46.98,
+      "average_win": 2.81,
+      "average_loss": -5.83,
+      "profit_factor": 0.926,
+      "without_best_day": -26.95
+     }
+    }
+   },
+   "breakout": {
+    "nov": {
+     "EURUSD": {
+      "trades": 24,
+      "wins": 16,
+      "cost": 20.75,
+      "net": 9.6,
+      "dd": 22.9,
+      "average_win": 3.2,
+      "average_loss": -5.2,
+      "profit_factor": 1.231,
+      "without_best_day": 3.0
+     },
+     "GBPUSD": {
+      "trades": 6,
+      "wins": 4,
+      "cost": 6.35,
+      "net": -3.5,
+      "dd": 12.9,
+      "average_win": 3.05,
+      "average_loss": -7.85,
+      "profit_factor": 0.777,
+      "without_best_day": -10.0
+     },
+     "USDJPY": {
+      "trades": 77,
+      "wins": 39,
+      "cost": 43.99,
+      "net": -29.26,
+      "dd": 49.77,
+      "average_win": 2.41,
+      "average_loss": -3.25,
+      "profit_factor": 0.763,
+      "without_best_day": -41.2
+     },
+     "total": {
+      "trades": 107,
+      "wins": 59,
+      "cost": 71.09,
+      "net": -23.16,
+      "dd": 65.71,
+      "average_win": 2.67,
+      "average_loss": -3.76,
+      "profit_factor": 0.872,
+      "without_best_day": -36.5
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 9,
+      "wins": 4,
+      "cost": 7.3,
+      "net": -15.0,
+      "dd": 24.1,
+      "average_win": 4.38,
+      "average_loss": -6.5,
+      "profit_factor": 0.538,
+      "without_best_day": -21.3
+     },
+     "GBPUSD": {
+      "trades": 2,
+      "wins": 1,
+      "cost": 1.95,
+      "net": -2.1,
+      "dd": 8.7,
+      "average_win": 1.5,
+      "average_loss": -3.6,
+      "profit_factor": 0.417,
+      "without_best_day": -3.6
+     },
+     "USDJPY": {
+      "trades": 38,
+      "wins": 15,
+      "cost": 21.29,
+      "net": -33.38,
+      "dd": 42.93,
+      "average_win": 2.37,
+      "average_loss": -3.0,
+      "profit_factor": 0.516,
+      "without_best_day": -38.5
+     },
+     "total": {
+      "trades": 49,
+      "wins": 20,
+      "cost": 30.54,
+      "net": -50.48,
+      "dd": 59.81,
+      "average_win": 2.73,
+      "average_loss": -3.62,
+      "profit_factor": 0.519,
+      "without_best_day": -55.6
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 33,
+      "wins": 20,
+      "cost": 28.05,
+      "net": -5.4,
+      "dd": 28.7,
+      "average_win": 3.44,
+      "average_loss": -5.7,
+      "profit_factor": 0.927,
+      "without_best_day": -12.0
+     },
+     "GBPUSD": {
+      "trades": 8,
+      "wins": 5,
+      "cost": 8.3,
+      "net": -5.6,
+      "dd": 12.9,
+      "average_win": 2.74,
+      "average_loss": -6.43,
+      "profit_factor": 0.71,
+      "without_best_day": -12.1
+     },
+     "USDJPY": {
+      "trades": 115,
+      "wins": 54,
+      "cost": 65.27,
+      "net": -62.65,
+      "dd": 88.28,
+      "average_win": 2.4,
+      "average_loss": -3.15,
+      "profit_factor": 0.674,
+      "without_best_day": -74.59
+     },
+     "total": {
+      "trades": 156,
+      "wins": 79,
+      "cost": 101.62,
+      "net": -73.65,
+      "dd": 112.1,
+      "average_win": 2.68,
+      "average_loss": -3.71,
+      "profit_factor": 0.742,
+      "without_best_day": -86.99
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 18,
+      "wins": 7,
+      "cost": 13.25,
+      "net": -42.0,
+      "dd": 57.3,
+      "average_win": 3.69,
+      "average_loss": -6.78,
+      "profit_factor": 0.381,
+      "without_best_day": -51.0
+     },
+     "GBPUSD": {
+      "trades": 9,
+      "wins": 6,
+      "cost": 7.25,
+      "net": -3.4,
+      "dd": 21.3,
+      "average_win": 1.98,
+      "average_loss": -5.1,
+      "profit_factor": 0.778,
+      "without_best_day": -8.7
+     },
+     "USDJPY": {
+      "trades": 77,
+      "wins": 48,
+      "cost": 50.11,
+      "net": -10.89,
+      "dd": 46.62,
+      "average_win": 2.88,
+      "average_loss": -5.14,
+      "profit_factor": 0.927,
+      "without_best_day": -24.86
+     },
+     "total": {
+      "trades": 104,
+      "wins": 61,
+      "cost": 70.61,
+      "net": -56.29,
+      "dd": 82.16,
+      "average_win": 2.88,
+      "average_loss": -5.52,
+      "profit_factor": 0.757,
+      "without_best_day": -70.7
+     }
+    }
+   },
+   "reversal": {
+    "nov": {
+     "EURUSD": {
+      "trades": 2,
+      "wins": 0,
+      "cost": 1.65,
+      "net": -10.5,
+      "dd": 11.7,
+      "average_win": null,
+      "average_loss": -5.25,
+      "profit_factor": -0.0,
+      "without_best_day": -10.5
+     },
+     "GBPUSD": {
+      "trades": 7,
+      "wins": 0,
+      "cost": 7.4,
+      "net": -40.7,
+      "dd": 41.3,
+      "average_win": null,
+      "average_loss": -5.81,
+      "profit_factor": -0.0,
+      "without_best_day": -40.7
+     },
+     "USDJPY": {
+      "trades": 13,
+      "wins": 5,
+      "cost": 7.62,
+      "net": -16.55,
+      "dd": 17.61,
+      "average_win": 2.69,
+      "average_loss": -3.75,
+      "profit_factor": 0.448,
+      "without_best_day": -20.9
+     },
+     "total": {
+      "trades": 22,
+      "wins": 5,
+      "cost": 16.67,
+      "net": -67.75,
+      "dd": 68.35,
+      "average_win": 2.69,
+      "average_loss": -4.77,
+      "profit_factor": 0.165,
+      "without_best_day": -72.1
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 3,
+      "wins": 1,
+      "cost": 2.75,
+      "net": -7.2,
+      "dd": 17.4,
+      "average_win": 6.2,
+      "average_loss": -6.7,
+      "profit_factor": 0.463,
+      "without_best_day": -13.4
+     },
+     "USDJPY": {
+      "trades": 10,
+      "wins": 5,
+      "cost": 5.65,
+      "net": 1.8,
+      "dd": 5.47,
+      "average_win": 1.95,
+      "average_loss": -1.59,
+      "profit_factor": 1.226,
+      "without_best_day": -0.87
+     },
+     "total": {
+      "trades": 13,
+      "wins": 6,
+      "cost": 8.4,
+      "net": -5.4,
+      "dd": 14.47,
+      "average_win": 2.66,
+      "average_loss": -3.05,
+      "profit_factor": 0.747,
+      "without_best_day": -14.03
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 2,
+      "wins": 0,
+      "cost": 1.65,
+      "net": -10.5,
+      "dd": 11.7,
+      "average_win": null,
+      "average_loss": -5.25,
+      "profit_factor": -0.0,
+      "without_best_day": -10.5
+     },
+     "GBPUSD": {
+      "trades": 10,
+      "wins": 1,
+      "cost": 10.15,
+      "net": -47.9,
+      "dd": 50.5,
+      "average_win": 6.2,
+      "average_loss": -6.01,
+      "profit_factor": 0.115,
+      "without_best_day": -54.1
+     },
+     "USDJPY": {
+      "trades": 23,
+      "wins": 10,
+      "cost": 13.27,
+      "net": -14.75,
+      "dd": 22.01,
+      "average_win": 2.32,
+      "average_loss": -2.92,
+      "profit_factor": 0.611,
+      "without_best_day": -19.1
+     },
+     "total": {
+      "trades": 35,
+      "wins": 11,
+      "cost": 25.07,
+      "net": -73.15,
+      "dd": 76.74,
+      "average_win": 2.67,
+      "average_loss": -4.27,
+      "profit_factor": 0.286,
+      "without_best_day": -81.78
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 16,
+      "wins": 4,
+      "cost": 11.5,
+      "net": -53.1,
+      "dd": 54.4,
+      "average_win": 1.73,
+      "average_loss": -5.0,
+      "profit_factor": 0.115,
+      "without_best_day": -57.0
+     },
+     "GBPUSD": {
+      "trades": 13,
+      "wins": 5,
+      "cost": 10.6,
+      "net": 11.2,
+      "dd": 30.6,
+      "average_win": 10.02,
+      "average_loss": -4.86,
+      "profit_factor": 1.288,
+      "without_best_day": -6.5
+     },
+     "USDJPY": {
+      "trades": 14,
+      "wins": 5,
+      "cost": 8.89,
+      "net": -46.98,
+      "dd": 52.62,
+      "average_win": 2.43,
+      "average_loss": -6.57,
+      "profit_factor": 0.206,
+      "without_best_day": -51.59
+     },
+     "total": {
+      "trades": 43,
+      "wins": 14,
+      "cost": 30.99,
+      "net": -88.88,
+      "dd": 119.4,
+      "average_win": 4.94,
+      "average_loss": -5.45,
+      "profit_factor": 0.438,
+      "without_best_day": -103.98
+     }
+    }
+   },
+   "pullback": {
+    "nov": {
+     "EURUSD": {
+      "trades": 9,
+      "wins": 6,
+      "cost": 7.5,
+      "net": -13.9,
+      "dd": 34.7,
+      "average_win": 3.02,
+      "average_loss": -10.67,
+      "profit_factor": 0.566,
+      "without_best_day": -20.0
+     },
+     "GBPUSD": {
+      "trades": 42,
+      "wins": 25,
+      "cost": 46.1,
+      "net": -19.6,
+      "dd": 54.1,
+      "average_win": 2.75,
+      "average_loss": -5.2,
+      "profit_factor": 0.778,
+      "without_best_day": -30.1
+     },
+     "USDJPY": {
+      "trades": 41,
+      "wins": 19,
+      "cost": 27.73,
+      "net": -27.7,
+      "dd": 38.75,
+      "average_win": 2.85,
+      "average_loss": -3.72,
+      "profit_factor": 0.662,
+      "without_best_day": -37.1
+     },
+     "total": {
+      "trades": 92,
+      "wins": 50,
+      "cost": 81.33,
+      "net": -61.2,
+      "dd": 97.94,
+      "average_win": 2.82,
+      "average_loss": -4.82,
+      "profit_factor": 0.697,
+      "without_best_day": -71.38
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 1,
+      "wins": 1,
+      "cost": 0.8,
+      "net": 6.3,
+      "dd": 8.0,
+      "average_win": 6.3,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 14,
+      "wins": 5,
+      "cost": 14.9,
+      "net": -50.4,
+      "dd": 59.9,
+      "average_win": 3.92,
+      "average_loss": -7.78,
+      "profit_factor": 0.28,
+      "without_best_day": -56.1
+     },
+     "USDJPY": {
+      "trades": 29,
+      "wins": 14,
+      "cost": 16.36,
+      "net": -33.44,
+      "dd": 40.52,
+      "average_win": 2.1,
+      "average_loss": -4.19,
+      "profit_factor": 0.468,
+      "without_best_day": -37.16
+     },
+     "total": {
+      "trades": 44,
+      "wins": 20,
+      "cost": 32.06,
+      "net": -77.54,
+      "dd": 87.82,
+      "average_win": 2.77,
+      "average_loss": -5.54,
+      "profit_factor": 0.416,
+      "without_best_day": -83.47
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 10,
+      "wins": 7,
+      "cost": 8.3,
+      "net": -7.6,
+      "dd": 34.7,
+      "average_win": 3.49,
+      "average_loss": -10.67,
+      "profit_factor": 0.763,
+      "without_best_day": -13.9
+     },
+     "GBPUSD": {
+      "trades": 56,
+      "wins": 30,
+      "cost": 61.0,
+      "net": -70.0,
+      "dd": 85.2,
+      "average_win": 2.95,
+      "average_loss": -6.09,
+      "profit_factor": 0.558,
+      "without_best_day": -80.5
+     },
+     "USDJPY": {
+      "trades": 70,
+      "wins": 33,
+      "cost": 44.08,
+      "net": -61.14,
+      "dd": 73.61,
+      "average_win": 2.54,
+      "average_loss": -3.91,
+      "profit_factor": 0.578,
+      "without_best_day": -70.54
+     },
+     "total": {
+      "trades": 136,
+      "wins": 70,
+      "cost": 113.38,
+      "net": -138.74,
+      "dd": 158.08,
+      "average_win": 2.81,
+      "average_loss": -5.08,
+      "profit_factor": 0.586,
+      "without_best_day": -148.92
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 9,
+      "wins": 7,
+      "cost": 6.4,
+      "net": 16.7,
+      "dd": 13.2,
+      "average_win": 3.87,
+      "average_loss": -5.2,
+      "profit_factor": 2.606,
+      "without_best_day": 7.3
+     },
+     "GBPUSD": {
+      "trades": 30,
+      "wins": 15,
+      "cost": 24.05,
+      "net": -15.6,
+      "dd": 52.3,
+      "average_win": 4.27,
+      "average_loss": -5.31,
+      "profit_factor": 0.804,
+      "without_best_day": -29.9
+     },
+     "USDJPY": {
+      "trades": 54,
+      "wins": 31,
+      "cost": 34.79,
+      "net": -17.27,
+      "dd": 38.32,
+      "average_win": 3.39,
+      "average_loss": -5.32,
+      "profit_factor": 0.859,
+      "without_best_day": -33.66
+     },
+     "total": {
+      "trades": 93,
+      "wins": 53,
+      "cost": 65.24,
+      "net": -16.17,
+      "dd": 52.69,
+      "average_win": 3.7,
+      "average_loss": -5.31,
+      "profit_factor": 0.924,
+      "without_best_day": -39.66
+     }
+    }
+   },
+   "frozen": {
+    "nov": {
+     "EURUSD": {
+      "trades": 9,
+      "wins": 6,
+      "cost": 7.5,
+      "net": -13.9,
+      "dd": 34.7,
+      "average_win": 3.02,
+      "average_loss": -10.67,
+      "profit_factor": 0.566,
+      "without_best_day": -20.0
+     },
+     "GBPUSD": {
+      "trades": 7,
+      "wins": 0,
+      "cost": 7.4,
+      "net": -40.7,
+      "dd": 41.3,
+      "average_win": null,
+      "average_loss": -5.81,
+      "profit_factor": -0.0,
+      "without_best_day": -40.7
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 16,
+      "wins": 6,
+      "cost": 14.9,
+      "net": -54.6,
+      "dd": 61.2,
+      "average_win": 3.02,
+      "average_loss": -7.27,
+      "profit_factor": 0.249,
+      "without_best_day": -60.2
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 1,
+      "wins": 1,
+      "cost": 0.8,
+      "net": 6.3,
+      "dd": 8.0,
+      "average_win": 6.3,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 3,
+      "wins": 1,
+      "cost": 2.75,
+      "net": -7.2,
+      "dd": 17.4,
+      "average_win": 6.2,
+      "average_loss": -6.7,
+      "profit_factor": 0.463,
+      "without_best_day": -13.4
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 4,
+      "wins": 2,
+      "cost": 3.55,
+      "net": -0.9,
+      "dd": 17.4,
+      "average_win": 6.25,
+      "average_loss": -6.7,
+      "profit_factor": 0.933,
+      "without_best_day": -7.2
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 10,
+      "wins": 7,
+      "cost": 8.3,
+      "net": -7.6,
+      "dd": 34.7,
+      "average_win": 3.49,
+      "average_loss": -10.67,
+      "profit_factor": 0.763,
+      "without_best_day": -13.9
+     },
+     "GBPUSD": {
+      "trades": 10,
+      "wins": 1,
+      "cost": 10.15,
+      "net": -47.9,
+      "dd": 50.5,
+      "average_win": 6.2,
+      "average_loss": -6.01,
+      "profit_factor": 0.115,
+      "without_best_day": -54.1
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 20,
+      "wins": 8,
+      "cost": 18.45,
+      "net": -55.5,
+      "dd": 66.6,
+      "average_win": 3.83,
+      "average_loss": -7.17,
+      "profit_factor": 0.355,
+      "without_best_day": -61.8
+     }
+    }
+   }
+  },
+  "stress": {
+   "router": {
+    "nov": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 4,
+      "wins": 2,
+      "cost": 7.19,
+      "net": -3.13,
+      "dd": 11.86,
+      "average_win": 3.83,
+      "average_loss": -5.4,
+      "profit_factor": 0.71,
+      "without_best_day": -7.1
+     },
+     "total": {
+      "trades": 4,
+      "wins": 2,
+      "cost": 7.19,
+      "net": -3.13,
+      "dd": 11.86,
+      "average_win": 3.83,
+      "average_loss": -5.4,
+      "profit_factor": 0.71,
+      "without_best_day": -7.1
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 1,
+      "wins": 0,
+      "cost": 2.2,
+      "net": -14.9,
+      "dd": 16.3,
+      "average_win": null,
+      "average_loss": -14.9,
+      "profit_factor": -0.0,
+      "without_best_day": -14.9
+     },
+     "GBPUSD": {
+      "trades": 1,
+      "wins": 1,
+      "cost": 2.6,
+      "net": 2.6,
+      "dd": 6.6,
+      "average_win": 2.6,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 4,
+      "wins": 2,
+      "cost": 7.12,
+      "net": -1.8,
+      "dd": 9.51,
+      "average_win": 1.51,
+      "average_loss": -2.41,
+      "profit_factor": 0.626,
+      "without_best_day": -4.36
+     },
+     "total": {
+      "trades": 6,
+      "wins": 3,
+      "cost": 11.92,
+      "net": -14.1,
+      "dd": 22.8,
+      "average_win": 1.87,
+      "average_loss": -6.57,
+      "profit_factor": 0.285,
+      "without_best_day": -16.66
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 1,
+      "wins": 0,
+      "cost": 2.2,
+      "net": -14.9,
+      "dd": 16.3,
+      "average_win": null,
+      "average_loss": -14.9,
+      "profit_factor": -0.0,
+      "without_best_day": -14.9
+     },
+     "GBPUSD": {
+      "trades": 1,
+      "wins": 1,
+      "cost": 2.6,
+      "net": 2.6,
+      "dd": 6.6,
+      "average_win": 2.6,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 8,
+      "wins": 4,
+      "cost": 14.31,
+      "net": -4.93,
+      "dd": 21.37,
+      "average_win": 2.67,
+      "average_loss": -3.9,
+      "profit_factor": 0.684,
+      "without_best_day": -8.9
+     },
+     "total": {
+      "trades": 10,
+      "wins": 5,
+      "cost": 19.11,
+      "net": -17.23,
+      "dd": 27.36,
+      "average_win": 2.65,
+      "average_loss": -6.1,
+      "profit_factor": 0.435,
+      "without_best_day": -21.2
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 3,
+      "wins": 1,
+      "cost": 6.35,
+      "net": -6.3,
+      "dd": 27.9,
+      "average_win": 17.8,
+      "average_loss": -12.05,
+      "profit_factor": 0.739,
+      "without_best_day": -24.1
+     },
+     "GBPUSD": {
+      "trades": 1,
+      "wins": 1,
+      "cost": 2.5,
+      "net": 0.3,
+      "dd": 2.4,
+      "average_win": 0.3,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": -0.0
+     },
+     "USDJPY": {
+      "trades": 8,
+      "wins": 4,
+      "cost": 14.77,
+      "net": -12.03,
+      "dd": 38.29,
+      "average_win": 6.87,
+      "average_loss": -9.88,
+      "profit_factor": 0.696,
+      "without_best_day": -15.96
+     },
+     "total": {
+      "trades": 12,
+      "wins": 6,
+      "cost": 23.62,
+      "net": -18.03,
+      "dd": 44.71,
+      "average_win": 7.6,
+      "average_loss": -10.6,
+      "profit_factor": 0.717,
+      "without_best_day": -39.76
+     }
+    }
+   },
+   "reserve": {
+    "nov": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    }
+   },
+   "individual": {
+    "nov": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 2,
+      "wins": 2,
+      "cost": 5.55,
+      "net": 9.1,
+      "dd": 3.3,
+      "average_win": 4.55,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 2.5
+     },
+     "USDJPY": {
+      "trades": 9,
+      "wins": 4,
+      "cost": 16.17,
+      "net": -17.92,
+      "dd": 28.69,
+      "average_win": 2.36,
+      "average_loss": -5.47,
+      "profit_factor": 0.345,
+      "without_best_day": -22.78
+     },
+     "total": {
+      "trades": 11,
+      "wins": 6,
+      "cost": 21.72,
+      "net": -8.82,
+      "dd": 27.53,
+      "average_win": 3.09,
+      "average_loss": -5.47,
+      "profit_factor": 0.677,
+      "without_best_day": -13.68
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 4,
+      "wins": 1,
+      "cost": 7.13,
+      "net": -11.41,
+      "dd": 11.41,
+      "average_win": 2.63,
+      "average_loss": -4.68,
+      "profit_factor": 0.187,
+      "without_best_day": -11.69
+     },
+     "total": {
+      "trades": 4,
+      "wins": 1,
+      "cost": 7.13,
+      "net": -11.41,
+      "dd": 11.41,
+      "average_win": 2.63,
+      "average_loss": -4.68,
+      "profit_factor": 0.187,
+      "without_best_day": -11.69
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 2,
+      "wins": 2,
+      "cost": 5.55,
+      "net": 9.1,
+      "dd": 3.3,
+      "average_win": 4.55,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 2.5
+     },
+     "USDJPY": {
+      "trades": 13,
+      "wins": 5,
+      "cost": 23.29,
+      "net": -29.33,
+      "dd": 36.83,
+      "average_win": 2.41,
+      "average_loss": -5.17,
+      "profit_factor": 0.291,
+      "without_best_day": -34.18
+     },
+     "total": {
+      "trades": 15,
+      "wins": 7,
+      "cost": 28.84,
+      "net": -20.23,
+      "dd": 33.17,
+      "average_win": 3.02,
+      "average_loss": -5.17,
+      "profit_factor": 0.511,
+      "without_best_day": -25.08
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 25,
+      "wins": 12,
+      "cost": 46.66,
+      "net": -61.3,
+      "dd": 61.3,
+      "average_win": 3.02,
+      "average_loss": -7.5,
+      "profit_factor": 0.371,
+      "without_best_day": -70.24
+     },
+     "total": {
+      "trades": 25,
+      "wins": 12,
+      "cost": 46.66,
+      "net": -61.3,
+      "dd": 61.3,
+      "average_win": 3.02,
+      "average_loss": -7.5,
+      "profit_factor": 0.371,
+      "without_best_day": -70.24
+     }
+    }
+   },
+   "margin": {
+    "nov": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 1,
+      "wins": 0,
+      "cost": 1.79,
+      "net": -6.54,
+      "dd": 6.54,
+      "average_win": null,
+      "average_loss": -6.54,
+      "profit_factor": -0.0,
+      "without_best_day": -6.54
+     },
+     "total": {
+      "trades": 1,
+      "wins": 0,
+      "cost": 1.79,
+      "net": -6.54,
+      "dd": 6.54,
+      "average_win": null,
+      "average_loss": -6.54,
+      "profit_factor": -0.0,
+      "without_best_day": -6.54
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 1,
+      "wins": 0,
+      "cost": 1.79,
+      "net": -6.54,
+      "dd": 6.54,
+      "average_win": null,
+      "average_loss": -6.54,
+      "profit_factor": -0.0,
+      "without_best_day": -6.54
+     },
+     "total": {
+      "trades": 1,
+      "wins": 0,
+      "cost": 1.79,
+      "net": -6.54,
+      "dd": 6.54,
+      "average_win": null,
+      "average_loss": -6.54,
+      "profit_factor": -0.0,
+      "without_best_day": -6.54
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 7,
+      "wins": 4,
+      "cost": 12.98,
+      "net": -12.64,
+      "dd": 23.45,
+      "average_win": 4.6,
+      "average_loss": -10.35,
+      "profit_factor": 0.593,
+      "without_best_day": -21.58
+     },
+     "total": {
+      "trades": 7,
+      "wins": 4,
+      "cost": 12.98,
+      "net": -12.64,
+      "dd": 23.45,
+      "average_win": 4.6,
+      "average_loss": -10.35,
+      "profit_factor": 0.593,
+      "without_best_day": -21.58
+     }
+    }
+   },
+   "breakout": {
+    "nov": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 9,
+      "wins": 4,
+      "cost": 16.17,
+      "net": -17.92,
+      "dd": 28.69,
+      "average_win": 2.36,
+      "average_loss": -5.47,
+      "profit_factor": 0.345,
+      "without_best_day": -22.78
+     },
+     "total": {
+      "trades": 9,
+      "wins": 4,
+      "cost": 16.17,
+      "net": -17.92,
+      "dd": 28.69,
+      "average_win": 2.36,
+      "average_loss": -5.47,
+      "profit_factor": 0.345,
+      "without_best_day": -22.78
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 3,
+      "wins": 0,
+      "cost": 5.35,
+      "net": -14.03,
+      "dd": 14.03,
+      "average_win": null,
+      "average_loss": -4.68,
+      "profit_factor": -0.0,
+      "without_best_day": -14.03
+     },
+     "total": {
+      "trades": 3,
+      "wins": 0,
+      "cost": 5.35,
+      "net": -14.03,
+      "dd": 14.03,
+      "average_win": null,
+      "average_loss": -4.68,
+      "profit_factor": -0.0,
+      "without_best_day": -14.03
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 12,
+      "wins": 4,
+      "cost": 21.52,
+      "net": -31.95,
+      "dd": 39.46,
+      "average_win": 2.36,
+      "average_loss": -5.17,
+      "profit_factor": 0.228,
+      "without_best_day": -36.81
+     },
+     "total": {
+      "trades": 12,
+      "wins": 4,
+      "cost": 21.52,
+      "net": -31.95,
+      "dd": 39.46,
+      "average_win": 2.36,
+      "average_loss": -5.17,
+      "profit_factor": 0.228,
+      "without_best_day": -36.81
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 25,
+      "wins": 12,
+      "cost": 46.66,
+      "net": -61.3,
+      "dd": 61.3,
+      "average_win": 3.02,
+      "average_loss": -7.5,
+      "profit_factor": 0.371,
+      "without_best_day": -70.24
+     },
+     "total": {
+      "trades": 25,
+      "wins": 12,
+      "cost": 46.66,
+      "net": -61.3,
+      "dd": 61.3,
+      "average_win": 3.02,
+      "average_loss": -7.5,
+      "profit_factor": 0.371,
+      "without_best_day": -70.24
+     }
+    }
+   },
+   "reversal": {
+    "nov": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    }
+   },
+   "pullback": {
+    "nov": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 2,
+      "wins": 2,
+      "cost": 5.55,
+      "net": 9.1,
+      "dd": 3.3,
+      "average_win": 4.55,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 2.5
+     },
+     "USDJPY": {
+      "trades": 3,
+      "wins": 3,
+      "cost": 5.4,
+      "net": 8.83,
+      "dd": 4.77,
+      "average_win": 2.94,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 3.97
+     },
+     "total": {
+      "trades": 5,
+      "wins": 5,
+      "cost": 10.95,
+      "net": 17.93,
+      "dd": 5.95,
+      "average_win": 3.59,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 11.33
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 1,
+      "wins": 1,
+      "cost": 1.78,
+      "net": 2.63,
+      "dd": 1.43,
+      "average_win": 2.63,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 1,
+      "wins": 1,
+      "cost": 1.78,
+      "net": 2.63,
+      "dd": 1.43,
+      "average_win": 2.63,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 2,
+      "wins": 2,
+      "cost": 5.55,
+      "net": 9.1,
+      "dd": 3.3,
+      "average_win": 4.55,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 2.5
+     },
+     "USDJPY": {
+      "trades": 4,
+      "wins": 4,
+      "cost": 7.18,
+      "net": 11.46,
+      "dd": 4.77,
+      "average_win": 2.86,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 6.6
+     },
+     "total": {
+      "trades": 6,
+      "wins": 6,
+      "cost": 12.73,
+      "net": 20.56,
+      "dd": 5.95,
+      "average_win": 3.43,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 13.96
+     }
+    },
+    "oct": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 8,
+      "wins": 5,
+      "cost": 14.72,
+      "net": -17.33,
+      "dd": 36.54,
+      "average_win": 2.78,
+      "average_loss": -10.42,
+      "profit_factor": 0.445,
+      "without_best_day": -26.27
+     },
+     "total": {
+      "trades": 8,
+      "wins": 5,
+      "cost": 14.72,
+      "net": -17.33,
+      "dd": 36.54,
+      "average_win": 2.78,
+      "average_loss": -10.42,
+      "profit_factor": 0.445,
+      "without_best_day": -26.27
+     }
+    }
+   },
+   "frozen": {
+    "nov": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    },
+    "dec": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    },
+    "all": {
+     "EURUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "GBPUSD": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "USDJPY": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     },
+     "total": {
+      "trades": 0,
+      "wins": 0,
+      "cost": 0,
+      "net": 0,
+      "dd": 0.0,
+      "average_win": null,
+      "average_loss": null,
+      "profit_factor": null,
+      "without_best_day": 0.0
+     }
+    }
+   }
+  }
+ }
+}

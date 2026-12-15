@@ -25,13 +25,19 @@ def fee(pair,spec,bid,spread,stress):
 
 
 def train(*,months=TRAIN,validation=TEST,output=OUT):
-    from xgboost import XGBRegressor
-    from forex_august_summary import collect
     if (months!=TRAIN or validation!=TEST) and output==OUT:
         raise ValueError('A different training window needs a separate model directory')
-    output.mkdir(exist_ok=True)
+    fit_router(training_rows(months,validation),output)
+
+
+def training_rows(months,validation):
+    from forex_august_summary import collect
+    if not months or not validation or set(months)&set(validation):
+        raise ValueError('Training and evaluation windows must be disjoint')
     rows=[]
-    cutoff=fx.utc(MONTHS[validation[0]][1][0])
+    cutoff=min(fx.utc(MONTHS[m][1][0]) for m in validation)
+    if any(fx.utc(MONTHS[m][1][1])>cutoff for m in months):
+        raise ValueError('Training months must precede every evaluation window')
     for month in months:
         root,window=MONTHS[month]
         bundle=fx.read_bundle(root/'deriv.json.gz')['markets']
@@ -54,6 +60,16 @@ def train(*,months=TRAIN,validation=TEST,output=OUT):
                     # Learn managed net plus the entry fee proxy. Deduct the
                     # scenario's proxy exactly once when ranking candidates.
                     rows.append((x,r['net']+cost,name,pair,at,r['exit_at']))
+    return rows
+
+
+def fit_router(rows,output,*,pair=None):
+    if not rows or (pair is not None and (pair not in PERIODS or any(r[3]!=pair for r in rows))):
+        raise ValueError('Missing or mixed pair training rows')
+    if pair is not None and output==OUT:
+        raise ValueError('Use a separate directory for each pair')
+    from xgboost import XGBRegressor
+    output.mkdir(exist_ok=True,parents=True)
     x=np.array([r[0] for r in rows],dtype=np.float32)
     y=np.array([r[1] for r in rows])
     assert np.isfinite(x).all() and np.isfinite(y).all()
@@ -63,6 +79,8 @@ def train(*,months=TRAIN,validation=TEST,output=OUT):
     model.save_model(output/'router.json')
     meta=dict(n=len(rows),by_strategy=dict(Counter(r[2] for r in rows)),
               distinct_times=len({(r[3],r[4]) for r in rows}),last_exit=max(r[5] for r in rows))
+    if pair is not None:
+        meta['pair']=pair
     (output/'training.json').write_text(json.dumps(meta,indent=2))
     print(meta,flush=True)
 
@@ -78,10 +96,16 @@ def select(candidates,scores):
 
 
 def route(pair,frame,cost,market,*,reserve=False,validation=TEST,output=OUT):
-    from xgboost import Booster
+    candidates,scores,fees=forecasts(pair,frame,cost,market,validation=validation,output=output)
+    return select(candidates,scores-fees if reserve else scores)
+
+
+def forecasts(pair,frame,cost,market,*,validation,output):
     meta=json.loads((output/'training.json').read_text())
     start,end=map(fx.utc,engine.TEST)
-    assert meta['last_exit']<start and engine.TEST in [MONTHS[m][1] for m in validation]
+    if meta.get('pair',pair)!=pair or meta['last_exit']>=start or engine.TEST not in [MONTHS[m][1] for m in validation]:
+        raise ValueError('Model does not match this pair or evaluation period')
+    from xgboost import Booster
     model=Booster()
     model.load_model(output/'router.json')
     model.set_param({'nthread':1})
@@ -101,13 +125,11 @@ def route(pair,frame,cost,market,*,reserve=False,validation=TEST,output=OUT):
             candidates.append((at,name,side))
             x.append(inputs(pair,bar,at,side,spread,name))
             fees.append(fee(pair,spec,bids[at-60],spread,cost=='stress'))
+    fees=np.asarray(fees)
     if not candidates:
-        return {}
-    scores=model.inplace_predict(np.asarray(x,dtype=np.float32))-np.array(fees)
-    if reserve:
-        # Extra hurdle at selection only. Never charge this in the ledger.
-        scores-=np.asarray(fees)
-    return select(candidates,scores)
+        return candidates,np.array([]),fees
+    scores=model.inplace_predict(np.asarray(x,dtype=np.float32))-fees
+    return candidates,scores,fees
 
 
 if __name__=='__main__':
