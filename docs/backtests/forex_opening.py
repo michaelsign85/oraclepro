@@ -15,8 +15,10 @@ def opening_frame(bars):
     return frame
 
 
-def prepare():
-    configure()
+def prepare(root=None, window=None):
+    if root is None:
+        configure()
+        root=ROOT
     from tensorflow.keras.models import load_model
     from modules.data_collector import DataPipeline
     cfg,markets=fx.inputs()
@@ -24,7 +26,7 @@ def prepare():
     network=load_model(fx.ENGINE/'models/lstm_forex.keras',compile=False)
     features=cfg.ai.lstm.features
     length=cfg.ai.lstm.sequence_length
-    start,end=map(fx.utc,TEST)
+    start,end=map(fx.utc,window or TEST)
     for pair in fx.PAIRS:
         bars=fx.read_bars(markets[pair]['bars']['M5'])
         sequences,rows,times=[],[],[]
@@ -68,7 +70,7 @@ def prepare():
         result=pd.concat(rows,ignore_index=True)
         result.index=times
         result['prob']=scores
-        result.to_csv(ROOT/f'{pair}-opening.csv.gz')
+        result.to_csv(root/f'{pair}-opening.csv.gz')
         print(pair,len(scores),flush=True)
 
 

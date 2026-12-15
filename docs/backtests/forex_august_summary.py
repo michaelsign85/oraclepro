@@ -15,12 +15,12 @@ def drawdown(curve):
     return round(float(np.max(np.maximum.accumulate(v)-v)),2)
 
 
-def collect(key):
+def collect(key,root=ROOT):
     summary={}
     curves=[]
     for pair in PAIRS:
         stem=f'{key}-{pair}'
-        doc=json.loads((ROOT/f'{stem}.json').read_text())
+        doc=json.loads((root/f'{stem}.json').read_text())
         trades,stats=doc['rows'],doc['stats']
         assert len(trades)==stats['trades'] and len(trades)>0
         assert all(0<p['volume']<=.1 and p['entry_at']<=p['exit_at'] for p in trades)
@@ -40,7 +40,7 @@ def collect(key):
         net=sum(p['net'] for p in trades)
         assert round(net,2)==stats['net']
         costs=sum(p['spread_cost']+p['slippage']+p['commission']-p['swap'] for p in trades)
-        a=np.load(ROOT/f'{stem}.npy')
+        a=np.load(root/f'{stem}.npy')
         assert len(a)==stats['m1_bars']
         assert np.all(np.diff(a[:,0])>0)
         assert drawdown(np.r_[a[:,1],net])==stats['max_drawdown']

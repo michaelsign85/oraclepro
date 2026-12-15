@@ -52,6 +52,9 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
     fx = forex is not None
     tape = forex.get('tape') if fx else None
     opening = forex.get('opening') if fx else None
+    entry_seconds = forex.get('entry_seconds',300) if fx else 300
+    if entry_seconds not in (300,900,1800) or (opening is not None and entry_seconds!=300):
+        raise ValueError('Unsupported entry timeframe')
     if fx and (symbol not in ('EURUSD','GBPUSD','USDJPY') or not local_engine or variant
                or gold_shadow or gold_exit_model or model_path or review):
         raise ValueError('Forex replays require the isolated local FX configuration')
@@ -115,6 +118,12 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
 
         predictions = load_model(model_path, compile=False).predict(sequences[mask], batch_size=512, verbose=0)
         probabilities = dict(zip(signal_times, predictions.reshape(-1)))
+
+    # Isolate the entry horizon from the M5 re-analysis of existing positions.
+    entry_frame, entry_probabilities = enriched, probabilities
+    if entry_seconds!=300:
+        entry_frame = pipe.add_indicators(pipe.clean(bars[entry_seconds]))
+        entry_probabilities = forex['entry_scores']
 
     balance = peak = INITIAL_BALANCE
     worst = 0.0
@@ -282,11 +291,11 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
         cooldown = 3600 if consecutive_losses >= 3 else 1800 if last_result < 0 else 900
         if now - last_order < cooldown or len(active) >= settings.trading.max_positions_per_symbol:
             return
-        end_index = int(enriched.index.searchsorted(now - 300, side='right'))
-        frame = enriched.iloc[end_index - 481:end_index]
-        if len(frame) < 60 or frame.index[-1] != now - 300:
+        end_index = int(entry_frame.index.searchsorted(now - entry_seconds, side='right'))
+        frame = entry_frame.iloc[end_index - 481:end_index]
+        if len(frame) < 60 or frame.index[-1] != now - entry_seconds:
             return
-        probability = float(probabilities[now])
+        probability = float(entry_probabilities[now])
         if opening is not None:
             if now not in opening.index:
                 return
@@ -413,7 +422,7 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
                 continue
             if tape is not None:
                 tape.begin(now)
-            if (now in probabilities and previous and previous.Index + 60 == now and session_allowed(now, settings)
+            if (now in entry_probabilities and previous and previous.Index + 60 == now and session_allowed(now, settings)
                     and balance > day_balance * (1 - settings.risk.max_daily_loss_pct / 100)):
                 set_quote(candle.open, spread_price(known_spread.at[previous.Index]))
                 if tape is None or tape.available:
@@ -501,7 +510,7 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
         time.time = real_time
         gold_module.datetime = real_gold_datetime
     return dict(net_summary(rows), max_drawdown=round(worst, 2),
-                m1_bars=len(minutes), entry_signal_bars=len(probabilities),
+                m1_bars=len(minutes), entry_signal_bars=len(entry_probabilities),
                 median_spread=round(median * spec.point, spec.digits),
                 spread_distinct=int(spread_sample.nunique()), spread_missing=int((minutes['spread'] <= 0).sum()),
                 changes=dict(counters)), rows

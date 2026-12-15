@@ -10,6 +10,7 @@ import pandas as pd
 import forex_study as fx
 
 ROOT = fx.DATA/'forex-validacao-agosto'
+REFERENCE = ROOT  # Frozen June/July weights and execution calibration for both periods.
 TRAIN = ('2026-06-01','2026-07-31T20:45')
 TEST = ('2026-08-03','2026-09-01')
 
@@ -46,7 +47,7 @@ class Quotes:
         self.n=len(ms)
         starts,indices=np.unique(ms//60000*60,return_index=True)
         self.bounds=dict(zip(starts,zip(indices,np.r_[indices[1:],self.n])))
-        observed=json.loads((ROOT/f'{pair}-spread-calibration.json').read_text())
+        observed=json.loads((REFERENCE/f'{pair}-spread-calibration.json').read_text())
         extra=np.median([raw[0]-raw[1] for raw in observed])
         # Preserve midpoint, round half-spreads outwards on the tick grid.
         padding=extra/2
@@ -122,16 +123,16 @@ def coordinate(channels):
     assert not held
 
 
-def simulate(pair,rule,cost,channel=None):
+def simulate(pair,rule,cost,channel=None,period=5):
     try:
-        return simulate_path(pair,rule,cost,channel)
+        return simulate_path(pair,rule,cost,channel,period)
     finally:
         if channel:
             channel.send(None)
             channel.close()
 
 
-def simulate_path(pair,rule,cost,channel):
+def simulate_path(pair,rule,cost,channel,period=5):
     from modules.ai_brain import LSTMPredictor
     LSTMPredictor._setup_gpu=lambda self:None
     settings,markets=fx.inputs()
@@ -139,20 +140,26 @@ def simulate_path(pair,rule,cost,channel):
     tape=Quotes(pair,market['specs']['point'],cost=='stress',channel)
     with np.load(ROOT/f'{pair}.npz') as data:
         scores=dict(zip(data['times'],data['scores']))
+    entry_scores=scores
+    if period!=5:
+        if rule!='combined' or period not in (15,30):
+            raise ValueError('Alternate horizons are for the combined closed-bar rules')
+        with np.load(ROOT/f'{pair}-M{period}.npz') as data:
+            entry_scores=dict(zip(data['times'],data['scores']))
     opening=None
     if rule=='current':
         opening=pd.read_csv(ROOT/f'{pair}-opening.csv.gz',index_col=0)
     if rule=='combined' and pair=='USDJPY':
         from xgboost import Booster
         model=Booster()
-        model.load_model(ROOT/'fx-exit.json')
+        model.load_model(REFERENCE/'fx-exit.json')
         model.set_param({'nthread':1})
         minutes=fx.read_bars(market['bars']['M1'])
 
     def allow(at,sign,distance,spread):
         if rule!='combined':
             return True
-        if sign*(float(scores[at])-.5)<-settings.ai.signal_thresholds.prob_offset-1e-9:
+        if sign*(float(entry_scores[at])-.5)<-settings.ai.signal_thresholds.prob_offset-1e-9:
             tape.count['veto']+=1
         elif spread>.20*distance+1e-10:
             tape.count['spread']+=1
@@ -172,24 +179,26 @@ def simulate_path(pair,rule,cost,channel):
 
     stats,rows=fx.replay(settings,market,pair,None,*map(fx.utc,TEST),costs=cost,
             local_engine=True,variant=False,forex=dict(scores=scores,allow=allow,cut=cut,
-                                                     tape=tape,opening=opening))
+                                                     tape=tape,opening=opening,
+                                                     entry_seconds=60*period,entry_scores=entry_scores))
     assert tape.fallbacks==tape.missing==0
     stats.update(ticks=tape.n,filters=dict(tape.count),
                  spread_cost=round(sum(p['spread_cost'] for p in rows),2))
-    key=f'{rule}-{cost}-{pair}'
+    label=rule if period==5 else f'{rule}-M{period}'
+    key=f'{label}-{cost}-{pair}'
     np.save(ROOT/f'{key}.npy',np.asarray(tape.curve))
     (ROOT/f'{key}.json').write_text(json.dumps(dict(stats=stats,rows=rows),default=float))
     return key,stats['trades'],stats['net'],stats['max_drawdown']
 
 
-def group(pool,rule,cost):
+def group(pool,rule,cost,period=5):
     channels={}
     jobs=[]
     for pair in fx.PAIRS:
         worker=None
         if rule=='combined' and pair!='USDJPY':
             channels[pair],worker=mp.Pipe()
-        jobs.append(pool.submit(simulate,pair,rule,cost,worker))
+        jobs.append(pool.submit(simulate,pair,rule,cost,worker,period))
     if channels:
         coordinate(channels)
     for job in as_completed(jobs):

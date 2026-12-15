@@ -1,0 +1,2145 @@
+{
+  "current-quotes": {
+    "total": {
+      "EURUSD": {
+        "trades": 186,
+        "wins": 63,
+        "net": -259.66,
+        "max_drawdown": 278.54,
+        "estimated_cost": 163.01,
+        "average": -1.396,
+        "profit_factor": 0.394,
+        "median_minutes": 20.0,
+        "exit_reasons": {
+          "SL": 54,
+          "SPM": 85,
+          "EARLY_EXIT": 37,
+          "TRAILING": 4,
+          "TP": 3,
+          "AIRA": 2,
+          "BREAKEVEN": 1
+        }
+      },
+      "GBPUSD": {
+        "trades": 182,
+        "wins": 68,
+        "net": -261.05,
+        "max_drawdown": 280.75,
+        "estimated_cost": 185.95,
+        "average": -1.434,
+        "profit_factor": 0.483,
+        "median_minutes": 20.0,
+        "exit_reasons": {
+          "SPM": 87,
+          "EARLY_EXIT": 36,
+          "SL": 52,
+          "TRAILING": 5,
+          "AIRA": 1,
+          "TP": 1
+        }
+      },
+      "USDJPY": {
+        "trades": 269,
+        "wins": 124,
+        "net": -180.62,
+        "max_drawdown": 184.3,
+        "estimated_cost": 213.79,
+        "average": -0.671,
+        "profit_factor": 0.701,
+        "median_minutes": 14.0,
+        "exit_reasons": {
+          "EARLY_EXIT": 54,
+          "SPM": 91,
+          "SL": 93,
+          "TRAILING": 25,
+          "TP": 6
+        }
+      },
+      "total": {
+        "trades": 637,
+        "wins": 255,
+        "net": -701.33,
+        "max_drawdown": 714.13,
+        "estimated_cost": 562.76,
+        "average": -1.101,
+        "profit_factor": 0.544,
+        "median_minutes": 16.0,
+        "exit_reasons": {
+          "SL": 199,
+          "SPM": 263,
+          "EARLY_EXIT": 127,
+          "TRAILING": 34,
+          "TP": 10,
+          "AIRA": 3,
+          "BREAKEVEN": 1
+        }
+      }
+    },
+    "months": {
+      "ago": {
+        "EURUSD": {
+          "trades": 96,
+          "wins": 27,
+          "losses": 69,
+          "win_pct": 28.12,
+          "net": -163.54,
+          "profit_factor": 0.301,
+          "max_drawdown": 167.04,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 78.95,
+          "swap": -1.94,
+          "ticks": 3145764,
+          "m1_bars": 30137,
+          "filters": {},
+          "exit_reasons": {
+            "SL": 28,
+            "SPM": 47,
+            "EARLY_EXIT": 18,
+            "TRAILING": 1,
+            "TP": 1,
+            "AIRA": 1
+          },
+          "estimated_cost": 80.89,
+          "average_net": -1.703,
+          "average_lot": 0.1,
+          "buys": 54
+        },
+        "GBPUSD": {
+          "trades": 93,
+          "wins": 32,
+          "losses": 61,
+          "win_pct": 34.41,
+          "net": -142.68,
+          "profit_factor": 0.396,
+          "max_drawdown": 150.48,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 92.75,
+          "swap": -0.88,
+          "ticks": 4338154,
+          "m1_bars": 30136,
+          "filters": {},
+          "exit_reasons": {
+            "SPM": 49,
+            "EARLY_EXIT": 17,
+            "SL": 25,
+            "TRAILING": 1,
+            "AIRA": 1
+          },
+          "estimated_cost": 93.63,
+          "average_net": -1.534,
+          "average_lot": 0.1,
+          "buys": 61
+        },
+        "USDJPY": {
+          "trades": 136,
+          "wins": 59,
+          "losses": 77,
+          "win_pct": 43.38,
+          "net": -96.79,
+          "profit_factor": 0.632,
+          "max_drawdown": 114.58,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 112.55,
+          "swap": -3.17,
+          "ticks": 3624688,
+          "m1_bars": 30134,
+          "filters": {},
+          "exit_reasons": {
+            "EARLY_EXIT": 29,
+            "SPM": 50,
+            "SL": 47,
+            "TRAILING": 8,
+            "TP": 2
+          },
+          "estimated_cost": 115.72,
+          "average_net": -0.712,
+          "average_lot": 0.1,
+          "buys": 61
+        },
+        "total": {
+          "trades": 325,
+          "net": -403.01,
+          "drawdown": 404.27,
+          "max_daily_loss": 58.51,
+          "estimated_cost": 290.24
+        }
+      },
+      "set": {
+        "EURUSD": {
+          "trades": 90,
+          "wins": 36,
+          "losses": 54,
+          "win_pct": 40.0,
+          "net": -96.13,
+          "profit_factor": 0.506,
+          "max_drawdown": 112.9,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 81.6,
+          "swap": -0.53,
+          "ticks": 3813190,
+          "m1_bars": 31603,
+          "filters": {},
+          "exit_reasons": {
+            "SL": 26,
+            "SPM": 38,
+            "EARLY_EXIT": 19,
+            "TRAILING": 3,
+            "BREAKEVEN": 1,
+            "AIRA": 1,
+            "TP": 2
+          },
+          "estimated_cost": 82.13,
+          "average_net": -1.068,
+          "average_lot": 0.1,
+          "buys": 28
+        },
+        "GBPUSD": {
+          "trades": 89,
+          "wins": 36,
+          "losses": 53,
+          "win_pct": 40.45,
+          "net": -118.38,
+          "profit_factor": 0.56,
+          "max_drawdown": 130.48,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 91.45,
+          "swap": -0.88,
+          "ticks": 6113384,
+          "m1_bars": 31601,
+          "filters": {},
+          "exit_reasons": {
+            "SL": 27,
+            "SPM": 38,
+            "TRAILING": 4,
+            "EARLY_EXIT": 19,
+            "TP": 1
+          },
+          "estimated_cost": 92.33,
+          "average_net": -1.33,
+          "average_lot": 0.1,
+          "buys": 32
+        },
+        "USDJPY": {
+          "trades": 133,
+          "wins": 65,
+          "losses": 68,
+          "win_pct": 48.87,
+          "net": -83.82,
+          "profit_factor": 0.753,
+          "max_drawdown": 117.3,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 96.79,
+          "swap": -1.28,
+          "ticks": 7217376,
+          "m1_bars": 31594,
+          "filters": {},
+          "exit_reasons": {
+            "SPM": 41,
+            "SL": 46,
+            "EARLY_EXIT": 25,
+            "TRAILING": 17,
+            "TP": 4
+          },
+          "estimated_cost": 98.07,
+          "average_net": -0.63,
+          "average_lot": 0.1,
+          "buys": 82
+        },
+        "total": {
+          "trades": 312,
+          "net": -298.33,
+          "drawdown": 320.58,
+          "max_daily_loss": 58.31,
+          "estimated_cost": 272.53
+        }
+      }
+    }
+  },
+  "M5-quotes": {
+    "total": {
+      "EURUSD": {
+        "trades": 43,
+        "wins": 14,
+        "net": -77.8,
+        "max_drawdown": 94.4,
+        "estimated_cost": 31.8,
+        "average": -1.809,
+        "profit_factor": 0.398,
+        "median_minutes": 15.0,
+        "exit_reasons": {
+          "SPM": 23,
+          "SL": 12,
+          "TRAILING": 3,
+          "EARLY_EXIT": 5
+        }
+      },
+      "GBPUSD": {
+        "trades": 60,
+        "wins": 28,
+        "net": -49.98,
+        "max_drawdown": 62.0,
+        "estimated_cost": 54.23,
+        "average": -0.833,
+        "profit_factor": 0.621,
+        "median_minutes": 20.0,
+        "exit_reasons": {
+          "SPM": 38,
+          "EARLY_EXIT": 11,
+          "TRAILING": 3,
+          "SL": 6,
+          "TP": 2
+        }
+      },
+      "USDJPY": {
+        "trades": 109,
+        "wins": 50,
+        "net": -16.33,
+        "max_drawdown": 45.25,
+        "estimated_cost": 72.86,
+        "average": -0.15,
+        "profit_factor": 0.925,
+        "median_minutes": 12.0,
+        "exit_reasons": {
+          "TP": 3,
+          "SPM": 42,
+          "EARLY_EXIT": 19,
+          "SL": 19,
+          "TRAILING": 10,
+          "FX_MODEL_EXIT": 15,
+          "AIRA": 1
+        }
+      },
+      "total": {
+        "trades": 212,
+        "wins": 92,
+        "net": -144.11,
+        "max_drawdown": 161.1,
+        "estimated_cost": 158.89,
+        "average": -0.68,
+        "profit_factor": 0.698,
+        "median_minutes": 15.0,
+        "exit_reasons": {
+          "SPM": 103,
+          "SL": 37,
+          "TRAILING": 16,
+          "EARLY_EXIT": 35,
+          "TP": 5,
+          "FX_MODEL_EXIT": 15,
+          "AIRA": 1
+        }
+      }
+    },
+    "months": {
+      "ago": {
+        "EURUSD": {
+          "trades": 26,
+          "wins": 9,
+          "losses": 17,
+          "win_pct": 34.62,
+          "net": -40.2,
+          "profit_factor": 0.446,
+          "max_drawdown": 68.1,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 19.45,
+          "swap": 0.0,
+          "ticks": 3145764,
+          "m1_bars": 30137,
+          "filters": {
+            "veto": 65,
+            "spread": 40,
+            "exposure": 3
+          },
+          "exit_reasons": {
+            "SPM": 15,
+            "SL": 7,
+            "TRAILING": 2,
+            "EARLY_EXIT": 2
+          },
+          "estimated_cost": 19.45,
+          "average_net": -1.546,
+          "average_lot": 0.1,
+          "buys": 16
+        },
+        "GBPUSD": {
+          "trades": 34,
+          "wins": 16,
+          "losses": 18,
+          "win_pct": 47.06,
+          "net": -9.8,
+          "profit_factor": 0.828,
+          "max_drawdown": 16.5,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 28.15,
+          "swap": 0.0,
+          "ticks": 4338154,
+          "m1_bars": 30136,
+          "filters": {
+            "veto": 64,
+            "spread": 22,
+            "exposure": 10
+          },
+          "exit_reasons": {
+            "SPM": 24,
+            "EARLY_EXIT": 6,
+            "TRAILING": 2,
+            "SL": 1,
+            "TP": 1
+          },
+          "estimated_cost": 28.15,
+          "average_net": -0.288,
+          "average_lot": 0.1,
+          "buys": 23
+        },
+        "USDJPY": {
+          "trades": 52,
+          "wins": 25,
+          "losses": 27,
+          "win_pct": 48.08,
+          "net": 10.72,
+          "profit_factor": 1.12,
+          "max_drawdown": 45.25,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 35.26,
+          "swap": 0.0,
+          "ticks": 3624688,
+          "m1_bars": 30134,
+          "filters": {
+            "veto": 83,
+            "reviews": 41,
+            "spread": 46
+          },
+          "exit_reasons": {
+            "TP": 3,
+            "SPM": 20,
+            "EARLY_EXIT": 9,
+            "SL": 9,
+            "TRAILING": 5,
+            "FX_MODEL_EXIT": 6
+          },
+          "estimated_cost": 35.26,
+          "average_net": 0.206,
+          "average_lot": 0.1,
+          "buys": 18
+        },
+        "total": {
+          "trades": 112,
+          "net": -39.28,
+          "drawdown": 89.54,
+          "max_daily_loss": 26.61,
+          "estimated_cost": 82.86
+        }
+      },
+      "set": {
+        "EURUSD": {
+          "trades": 17,
+          "wins": 5,
+          "losses": 12,
+          "win_pct": 29.41,
+          "net": -37.6,
+          "profit_factor": 0.337,
+          "max_drawdown": 55.2,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 12.35,
+          "swap": 0.0,
+          "ticks": 3813190,
+          "m1_bars": 31603,
+          "filters": {
+            "spread": 21,
+            "exposure": 2,
+            "veto": 46
+          },
+          "exit_reasons": {
+            "SPM": 8,
+            "SL": 5,
+            "EARLY_EXIT": 3,
+            "TRAILING": 1
+          },
+          "estimated_cost": 12.35,
+          "average_net": -2.212,
+          "average_lot": 0.1,
+          "buys": 8
+        },
+        "GBPUSD": {
+          "trades": 26,
+          "wins": 12,
+          "losses": 14,
+          "win_pct": 46.15,
+          "net": -40.18,
+          "profit_factor": 0.464,
+          "max_drawdown": 56.9,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 25.2,
+          "swap": -0.88,
+          "ticks": 6113384,
+          "m1_bars": 31601,
+          "filters": {
+            "veto": 78,
+            "spread": 10,
+            "exposure": 5
+          },
+          "exit_reasons": {
+            "SPM": 14,
+            "EARLY_EXIT": 5,
+            "SL": 5,
+            "TRAILING": 1,
+            "TP": 1
+          },
+          "estimated_cost": 26.08,
+          "average_net": -1.545,
+          "average_lot": 0.1,
+          "buys": 9
+        },
+        "USDJPY": {
+          "trades": 57,
+          "wins": 25,
+          "losses": 32,
+          "win_pct": 43.86,
+          "net": -27.05,
+          "profit_factor": 0.787,
+          "max_drawdown": 34.7,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 37.61,
+          "swap": 0.0,
+          "ticks": 7217376,
+          "m1_bars": 31594,
+          "filters": {
+            "reviews": 48,
+            "spread": 16,
+            "veto": 90
+          },
+          "exit_reasons": {
+            "SL": 10,
+            "FX_MODEL_EXIT": 9,
+            "SPM": 22,
+            "EARLY_EXIT": 10,
+            "TRAILING": 5,
+            "AIRA": 1
+          },
+          "estimated_cost": 37.61,
+          "average_net": -0.475,
+          "average_lot": 0.1,
+          "buys": 32
+        },
+        "total": {
+          "trades": 100,
+          "net": -104.82,
+          "drawdown": 110.25,
+          "max_daily_loss": 23.78,
+          "estimated_cost": 76.04
+        }
+      }
+    }
+  },
+  "M15-quotes": {
+    "total": {
+      "EURUSD": {
+        "trades": 52,
+        "wins": 19,
+        "net": -60.8,
+        "max_drawdown": 69.5,
+        "estimated_cost": 39.35,
+        "average": -1.169,
+        "profit_factor": 0.415,
+        "median_minutes": 15.0,
+        "exit_reasons": {
+          "EARLY_EXIT": 10,
+          "SPM": 41,
+          "SL": 1
+        }
+      },
+      "GBPUSD": {
+        "trades": 46,
+        "wins": 18,
+        "net": -28.7,
+        "max_drawdown": 78.7,
+        "estimated_cost": 42.75,
+        "average": -0.624,
+        "profit_factor": 0.758,
+        "median_minutes": 15.0,
+        "exit_reasons": {
+          "TRAILING": 5,
+          "SPM": 32,
+          "EARLY_EXIT": 7,
+          "SL": 2
+        }
+      },
+      "USDJPY": {
+        "trades": 95,
+        "wins": 24,
+        "net": -110.25,
+        "max_drawdown": 111.33,
+        "estimated_cost": 63.97,
+        "average": -1.16,
+        "profit_factor": 0.439,
+        "median_minutes": 8.0,
+        "exit_reasons": {
+          "SL": 6,
+          "SPM": 39,
+          "FX_MODEL_EXIT": 39,
+          "EARLY_EXIT": 4,
+          "TP": 1,
+          "TRAILING": 5,
+          "AIRA": 1
+        }
+      },
+      "total": {
+        "trades": 193,
+        "wins": 61,
+        "net": -199.75,
+        "max_drawdown": 212.75,
+        "estimated_cost": 146.07,
+        "average": -1.035,
+        "profit_factor": 0.523,
+        "median_minutes": 11.0,
+        "exit_reasons": {
+          "EARLY_EXIT": 21,
+          "SPM": 112,
+          "SL": 9,
+          "TRAILING": 10,
+          "FX_MODEL_EXIT": 39,
+          "TP": 1,
+          "AIRA": 1
+        }
+      }
+    },
+    "months": {
+      "ago": {
+        "EURUSD": {
+          "trades": 32,
+          "wins": 13,
+          "losses": 19,
+          "win_pct": 40.62,
+          "net": -32.2,
+          "profit_factor": 0.483,
+          "max_drawdown": 40.0,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 24.45,
+          "swap": 0.0,
+          "ticks": 3145764,
+          "m1_bars": 30137,
+          "filters": {
+            "veto": 38,
+            "spread": 6,
+            "exposure": 2
+          },
+          "exit_reasons": {
+            "EARLY_EXIT": 8,
+            "SPM": 23,
+            "SL": 1
+          },
+          "estimated_cost": 24.45,
+          "average_net": -1.006,
+          "average_lot": 0.1,
+          "buys": 11
+        },
+        "GBPUSD": {
+          "trades": 26,
+          "wins": 14,
+          "losses": 12,
+          "win_pct": 53.85,
+          "net": 34.9,
+          "profit_factor": 1.946,
+          "max_drawdown": 15.2,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 21.9,
+          "swap": 0.0,
+          "ticks": 4338154,
+          "m1_bars": 30136,
+          "filters": {
+            "exposure": 7,
+            "veto": 51,
+            "spread": 1
+          },
+          "exit_reasons": {
+            "TRAILING": 5,
+            "SPM": 15,
+            "EARLY_EXIT": 5,
+            "SL": 1
+          },
+          "estimated_cost": 21.9,
+          "average_net": 1.342,
+          "average_lot": 0.1,
+          "buys": 9
+        },
+        "USDJPY": {
+          "trades": 59,
+          "wins": 15,
+          "losses": 44,
+          "win_pct": 25.42,
+          "net": -58.56,
+          "profit_factor": 0.444,
+          "max_drawdown": 59.5,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 39.37,
+          "swap": 0.0,
+          "ticks": 3624688,
+          "m1_bars": 30134,
+          "filters": {
+            "veto": 39,
+            "reviews": 49,
+            "spread": 7
+          },
+          "exit_reasons": {
+            "SL": 3,
+            "SPM": 26,
+            "FX_MODEL_EXIT": 24,
+            "EARLY_EXIT": 2,
+            "TP": 1,
+            "TRAILING": 2,
+            "AIRA": 1
+          },
+          "estimated_cost": 39.37,
+          "average_net": -0.992,
+          "average_lot": 0.1,
+          "buys": 29
+        },
+        "total": {
+          "trades": 117,
+          "net": -55.86,
+          "drawdown": 95.1,
+          "max_daily_loss": 14.74,
+          "estimated_cost": 85.72
+        }
+      },
+      "set": {
+        "EURUSD": {
+          "trades": 20,
+          "wins": 6,
+          "losses": 14,
+          "win_pct": 30.0,
+          "net": -28.6,
+          "profit_factor": 0.314,
+          "max_drawdown": 32.4,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 14.9,
+          "swap": 0.0,
+          "ticks": 3813190,
+          "m1_bars": 31603,
+          "filters": {
+            "veto": 48,
+            "exposure": 2
+          },
+          "exit_reasons": {
+            "SPM": 18,
+            "EARLY_EXIT": 2
+          },
+          "estimated_cost": 14.9,
+          "average_net": -1.43,
+          "average_lot": 0.1,
+          "buys": 13
+        },
+        "GBPUSD": {
+          "trades": 20,
+          "wins": 4,
+          "losses": 16,
+          "win_pct": 20.0,
+          "net": -63.6,
+          "profit_factor": 0.221,
+          "max_drawdown": 72.1,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 20.85,
+          "swap": 0.0,
+          "ticks": 6113384,
+          "m1_bars": 31601,
+          "filters": {
+            "veto": 55,
+            "exposure": 4,
+            "spread": 2
+          },
+          "exit_reasons": {
+            "SPM": 17,
+            "SL": 1,
+            "EARLY_EXIT": 2
+          },
+          "estimated_cost": 20.85,
+          "average_net": -3.18,
+          "average_lot": 0.1,
+          "buys": 15
+        },
+        "USDJPY": {
+          "trades": 36,
+          "wins": 9,
+          "losses": 27,
+          "win_pct": 25.0,
+          "net": -51.69,
+          "profit_factor": 0.434,
+          "max_drawdown": 53.97,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 24.6,
+          "swap": 0.0,
+          "ticks": 7217376,
+          "m1_bars": 31594,
+          "filters": {
+            "veto": 43,
+            "reviews": 27,
+            "spread": 1
+          },
+          "exit_reasons": {
+            "FX_MODEL_EXIT": 15,
+            "EARLY_EXIT": 2,
+            "SPM": 13,
+            "TRAILING": 3,
+            "SL": 3
+          },
+          "estimated_cost": 24.6,
+          "average_net": -1.436,
+          "average_lot": 0.1,
+          "buys": 20
+        },
+        "total": {
+          "trades": 76,
+          "net": -143.89,
+          "drawdown": 149.05,
+          "max_daily_loss": 30.39,
+          "estimated_cost": 60.35
+        }
+      }
+    }
+  },
+  "M30-quotes": {
+    "total": {
+      "EURUSD": {
+        "trades": 51,
+        "wins": 14,
+        "net": -67.4,
+        "max_drawdown": 67.4,
+        "estimated_cost": 40.6,
+        "average": -1.322,
+        "profit_factor": 0.375,
+        "median_minutes": 14.0,
+        "exit_reasons": {
+          "SPM": 43,
+          "EARLY_EXIT": 7,
+          "SL": 1
+        }
+      },
+      "GBPUSD": {
+        "trades": 45,
+        "wins": 17,
+        "net": -90.0,
+        "max_drawdown": 109.9,
+        "estimated_cost": 46.95,
+        "average": -2.0,
+        "profit_factor": 0.295,
+        "median_minutes": 12.0,
+        "exit_reasons": {
+          "SPM": 30,
+          "TRAILING": 2,
+          "EARLY_EXIT": 7,
+          "BREAKEVEN": 1,
+          "AIRA": 3,
+          "SL": 2
+        }
+      },
+      "USDJPY": {
+        "trades": 67,
+        "wins": 10,
+        "net": -76.92,
+        "max_drawdown": 93.97,
+        "estimated_cost": 54.83,
+        "average": -1.148,
+        "profit_factor": 0.357,
+        "median_minutes": 3.0,
+        "exit_reasons": {
+          "SPM": 12,
+          "FX_MODEL_EXIT": 48,
+          "EARLY_EXIT": 4,
+          "SL": 1,
+          "TRAILING": 2
+        }
+      },
+      "total": {
+        "trades": 163,
+        "wins": 41,
+        "net": -234.32,
+        "max_drawdown": 248.68,
+        "estimated_cost": 142.38,
+        "average": -1.438,
+        "profit_factor": 0.34,
+        "median_minutes": 10.0,
+        "exit_reasons": {
+          "SPM": 85,
+          "EARLY_EXIT": 18,
+          "TRAILING": 4,
+          "BREAKEVEN": 1,
+          "AIRA": 3,
+          "SL": 4,
+          "FX_MODEL_EXIT": 48
+        }
+      }
+    },
+    "months": {
+      "ago": {
+        "EURUSD": {
+          "trades": 28,
+          "wins": 10,
+          "losses": 18,
+          "win_pct": 35.71,
+          "net": -14.9,
+          "profit_factor": 0.671,
+          "max_drawdown": 31.3,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 23.6,
+          "swap": 0.0,
+          "ticks": 3145764,
+          "m1_bars": 30137,
+          "filters": {
+            "veto": 11,
+            "exposure": 1,
+            "spread": 2
+          },
+          "exit_reasons": {
+            "SPM": 23,
+            "EARLY_EXIT": 5
+          },
+          "estimated_cost": 23.6,
+          "average_net": -0.532,
+          "average_lot": 0.1,
+          "buys": 1
+        },
+        "GBPUSD": {
+          "trades": 27,
+          "wins": 10,
+          "losses": 17,
+          "win_pct": 37.04,
+          "net": -52.1,
+          "profit_factor": 0.283,
+          "max_drawdown": 61.1,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 32.85,
+          "swap": 0.0,
+          "ticks": 4338154,
+          "m1_bars": 30136,
+          "filters": {
+            "veto": 18,
+            "spread": 6,
+            "exposure": 6
+          },
+          "exit_reasons": {
+            "SPM": 15,
+            "TRAILING": 2,
+            "EARLY_EXIT": 4,
+            "BREAKEVEN": 1,
+            "AIRA": 3,
+            "SL": 2
+          },
+          "estimated_cost": 32.85,
+          "average_net": -1.93,
+          "average_lot": 0.1,
+          "buys": 2
+        },
+        "USDJPY": {
+          "trades": 42,
+          "wins": 9,
+          "losses": 33,
+          "win_pct": 21.43,
+          "net": -4.55,
+          "profit_factor": 0.899,
+          "max_drawdown": 21.85,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 33.91,
+          "swap": 0.0,
+          "ticks": 3624688,
+          "m1_bars": 30134,
+          "filters": {
+            "reviews": 35,
+            "spread": 2,
+            "veto": 13
+          },
+          "exit_reasons": {
+            "SPM": 3,
+            "FX_MODEL_EXIT": 32,
+            "EARLY_EXIT": 4,
+            "SL": 1,
+            "TRAILING": 2
+          },
+          "estimated_cost": 33.91,
+          "average_net": -0.108,
+          "average_lot": 0.1,
+          "buys": 23
+        },
+        "total": {
+          "trades": 97,
+          "net": -71.55,
+          "drawdown": 86.16,
+          "max_daily_loss": 20.28,
+          "estimated_cost": 90.36
+        }
+      },
+      "set": {
+        "EURUSD": {
+          "trades": 23,
+          "wins": 4,
+          "losses": 19,
+          "win_pct": 17.39,
+          "net": -52.5,
+          "profit_factor": 0.161,
+          "max_drawdown": 57.2,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 17.0,
+          "swap": 0.0,
+          "ticks": 3813190,
+          "m1_bars": 31603,
+          "filters": {
+            "veto": 25,
+            "exposure": 2
+          },
+          "exit_reasons": {
+            "SPM": 20,
+            "EARLY_EXIT": 2,
+            "SL": 1
+          },
+          "estimated_cost": 17.0,
+          "average_net": -2.283,
+          "average_lot": 0.1,
+          "buys": 15
+        },
+        "GBPUSD": {
+          "trades": 18,
+          "wins": 7,
+          "losses": 11,
+          "win_pct": 38.89,
+          "net": -37.9,
+          "profit_factor": 0.311,
+          "max_drawdown": 48.8,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 14.1,
+          "swap": 0.0,
+          "ticks": 6113384,
+          "m1_bars": 31601,
+          "filters": {
+            "veto": 25,
+            "exposure": 2,
+            "spread": 1
+          },
+          "exit_reasons": {
+            "SPM": 15,
+            "EARLY_EXIT": 3
+          },
+          "estimated_cost": 14.1,
+          "average_net": -2.106,
+          "average_lot": 0.1,
+          "buys": 14
+        },
+        "USDJPY": {
+          "trades": 25,
+          "wins": 1,
+          "losses": 24,
+          "win_pct": 4.0,
+          "net": -72.36,
+          "profit_factor": 0.031,
+          "max_drawdown": 73.84,
+          "commission": 0.0,
+          "slippage": 0.0,
+          "spread_cost": 20.92,
+          "swap": 0.0,
+          "ticks": 7217376,
+          "m1_bars": 31594,
+          "filters": {
+            "veto": 23,
+            "reviews": 22
+          },
+          "exit_reasons": {
+            "SPM": 9,
+            "FX_MODEL_EXIT": 16
+          },
+          "estimated_cost": 20.92,
+          "average_net": -2.895,
+          "average_lot": 0.1,
+          "buys": 12
+        },
+        "total": {
+          "trades": 66,
+          "net": -162.76,
+          "drawdown": 163.44,
+          "max_daily_loss": 25.65,
+          "estimated_cost": 52.02
+        }
+      }
+    }
+  },
+  "current-stress": {
+    "total": {
+      "EURUSD": {
+        "trades": 178,
+        "wins": 51,
+        "net": -493.16,
+        "max_drawdown": 500.76,
+        "estimated_cost": 408.46,
+        "average": -2.771,
+        "profit_factor": 0.156,
+        "median_minutes": 20.0,
+        "exit_reasons": {
+          "SL": 62,
+          "SPM": 79,
+          "EARLY_EXIT": 31,
+          "TP": 4,
+          "TRAILING": 1,
+          "AIRA": 1
+        }
+      },
+      "GBPUSD": {
+        "trades": 172,
+        "wins": 51,
+        "net": -519.58,
+        "max_drawdown": 540.98,
+        "estimated_cost": 432.08,
+        "average": -3.021,
+        "profit_factor": 0.237,
+        "median_minutes": 19.5,
+        "exit_reasons": {
+          "SPM": 71,
+          "SL": 62,
+          "EARLY_EXIT": 33,
+          "TRAILING": 5,
+          "TP": 1
+        }
+      },
+      "USDJPY": {
+        "trades": 255,
+        "wins": 104,
+        "net": -478.06,
+        "max_drawdown": 478.06,
+        "estimated_cost": 517.47,
+        "average": -1.875,
+        "profit_factor": 0.376,
+        "median_minutes": 13.0,
+        "exit_reasons": {
+          "EARLY_EXIT": 50,
+          "SPM": 84,
+          "SL": 100,
+          "TP": 5,
+          "TRAILING": 15,
+          "BREAKEVEN": 1
+        }
+      },
+      "total": {
+        "trades": 605,
+        "wins": 206,
+        "net": -1490.8,
+        "max_drawdown": 1490.8,
+        "estimated_cost": 1358.01,
+        "average": -2.464,
+        "profit_factor": 0.266,
+        "median_minutes": 16.0,
+        "exit_reasons": {
+          "SL": 224,
+          "SPM": 234,
+          "EARLY_EXIT": 114,
+          "TP": 10,
+          "TRAILING": 21,
+          "BREAKEVEN": 1,
+          "AIRA": 1
+        }
+      }
+    },
+    "months": {
+      "ago": {
+        "EURUSD": {
+          "trades": 92,
+          "wins": 22,
+          "losses": 70,
+          "win_pct": 23.91,
+          "net": -284.14,
+          "profit_factor": 0.116,
+          "max_drawdown": 286.24,
+          "commission": 55.2,
+          "slippage": 36.6,
+          "spread_cost": 113.0,
+          "swap": -1.94,
+          "ticks": 3145764,
+          "m1_bars": 30137,
+          "filters": {},
+          "exit_reasons": {
+            "SL": 35,
+            "SPM": 41,
+            "EARLY_EXIT": 15,
+            "TP": 1
+          },
+          "estimated_cost": 206.74,
+          "average_net": -3.088,
+          "average_lot": 0.1,
+          "buys": 52
+        },
+        "GBPUSD": {
+          "trades": 88,
+          "wins": 23,
+          "losses": 65,
+          "win_pct": 26.14,
+          "net": -291.7,
+          "profit_factor": 0.151,
+          "max_drawdown": 295.2,
+          "commission": 52.8,
+          "slippage": 35.2,
+          "spread_cost": 133.25,
+          "swap": 0.0,
+          "ticks": 4338154,
+          "m1_bars": 30136,
+          "filters": {},
+          "exit_reasons": {
+            "SPM": 39,
+            "SL": 32,
+            "EARLY_EXIT": 16,
+            "TRAILING": 1
+          },
+          "estimated_cost": 221.25,
+          "average_net": -3.315,
+          "average_lot": 0.1,
+          "buys": 59
+        },
+        "USDJPY": {
+          "trades": 125,
+          "wins": 45,
+          "losses": 80,
+          "win_pct": 36.0,
+          "net": -251.65,
+          "profit_factor": 0.293,
+          "max_drawdown": 256.16,
+          "commission": 75.0,
+          "slippage": 31.37,
+          "spread_cost": 156.8,
+          "swap": -0.95,
+          "ticks": 3624688,
+          "m1_bars": 30134,
+          "filters": {},
+          "exit_reasons": {
+            "EARLY_EXIT": 28,
+            "SPM": 34,
+            "SL": 55,
+            "TP": 1,
+            "TRAILING": 6,
+            "BREAKEVEN": 1
+          },
+          "estimated_cost": 264.12,
+          "average_net": -2.013,
+          "average_lot": 0.1,
+          "buys": 59
+        },
+        "total": {
+          "trades": 305,
+          "net": -827.49,
+          "drawdown": 827.49,
+          "max_daily_loss": 72.07,
+          "estimated_cost": 692.11
+        }
+      },
+      "set": {
+        "EURUSD": {
+          "trades": 86,
+          "wins": 29,
+          "losses": 57,
+          "win_pct": 33.72,
+          "net": -209.03,
+          "profit_factor": 0.206,
+          "max_drawdown": 214.73,
+          "commission": 51.6,
+          "slippage": 33.8,
+          "spread_cost": 115.8,
+          "swap": -0.53,
+          "ticks": 3813190,
+          "m1_bars": 31603,
+          "filters": {},
+          "exit_reasons": {
+            "SL": 27,
+            "SPM": 38,
+            "EARLY_EXIT": 16,
+            "TRAILING": 1,
+            "TP": 3,
+            "AIRA": 1
+          },
+          "estimated_cost": 201.73,
+          "average_net": -2.431,
+          "average_lot": 0.1,
+          "buys": 28
+        },
+        "GBPUSD": {
+          "trades": 84,
+          "wins": 28,
+          "losses": 56,
+          "win_pct": 33.33,
+          "net": -227.88,
+          "profit_factor": 0.325,
+          "max_drawdown": 245.78,
+          "commission": 50.4,
+          "slippage": 33.4,
+          "spread_cost": 126.15,
+          "swap": -0.88,
+          "ticks": 6113384,
+          "m1_bars": 31601,
+          "filters": {},
+          "exit_reasons": {
+            "SPM": 32,
+            "SL": 30,
+            "TRAILING": 4,
+            "EARLY_EXIT": 17,
+            "TP": 1
+          },
+          "estimated_cost": 210.83,
+          "average_net": -2.713,
+          "average_lot": 0.1,
+          "buys": 31
+        },
+        "USDJPY": {
+          "trades": 130,
+          "wins": 59,
+          "losses": 71,
+          "win_pct": 45.38,
+          "net": -226.41,
+          "profit_factor": 0.448,
+          "max_drawdown": 239.39,
+          "commission": 78.0,
+          "slippage": 32.75,
+          "spread_cost": 142.6,
+          "swap": 0.0,
+          "ticks": 7217376,
+          "m1_bars": 31594,
+          "filters": {},
+          "exit_reasons": {
+            "SL": 45,
+            "SPM": 50,
+            "EARLY_EXIT": 22,
+            "TRAILING": 9,
+            "TP": 4
+          },
+          "estimated_cost": 253.35,
+          "average_net": -1.742,
+          "average_lot": 0.1,
+          "buys": 80
+        },
+        "total": {
+          "trades": 300,
+          "net": -663.31,
+          "drawdown": 663.31,
+          "max_daily_loss": 80.8,
+          "estimated_cost": 665.91
+        }
+      }
+    }
+  },
+  "M5-stress": {
+    "total": {
+      "EURUSD": {
+        "trades": 22,
+        "wins": 9,
+        "net": -48.2,
+        "max_drawdown": 62.0,
+        "estimated_cost": 46.9,
+        "average": -2.191,
+        "profit_factor": 0.398,
+        "median_minutes": 15.5,
+        "exit_reasons": {
+          "SPM": 11,
+          "SL": 5,
+          "TRAILING": 3,
+          "EARLY_EXIT": 3
+        }
+      },
+      "GBPUSD": {
+        "trades": 29,
+        "wins": 9,
+        "net": -98.6,
+        "max_drawdown": 103.8,
+        "estimated_cost": 65.2,
+        "average": -3.4,
+        "profit_factor": 0.127,
+        "median_minutes": 24.0,
+        "exit_reasons": {
+          "SPM": 22,
+          "EARLY_EXIT": 5,
+          "SL": 2
+        }
+      },
+      "USDJPY": {
+        "trades": 68,
+        "wins": 31,
+        "net": -74.85,
+        "max_drawdown": 86.43,
+        "estimated_cost": 128.48,
+        "average": -1.101,
+        "profit_factor": 0.633,
+        "median_minutes": 13.5,
+        "exit_reasons": {
+          "SPM": 27,
+          "EARLY_EXIT": 15,
+          "SL": 12,
+          "TP": 2,
+          "TRAILING": 5,
+          "FX_MODEL_EXIT": 7
+        }
+      },
+      "total": {
+        "trades": 119,
+        "wins": 49,
+        "net": -221.65,
+        "max_drawdown": 236.53,
+        "estimated_cost": 240.58,
+        "average": -1.863,
+        "profit_factor": 0.442,
+        "median_minutes": 15.0,
+        "exit_reasons": {
+          "SPM": 60,
+          "SL": 19,
+          "TRAILING": 8,
+          "EARLY_EXIT": 23,
+          "TP": 2,
+          "FX_MODEL_EXIT": 7
+        }
+      }
+    },
+    "months": {
+      "ago": {
+        "EURUSD": {
+          "trades": 12,
+          "wins": 5,
+          "losses": 7,
+          "win_pct": 41.67,
+          "net": -19.1,
+          "profit_factor": 0.55,
+          "max_drawdown": 41.2,
+          "commission": 7.2,
+          "slippage": 4.8,
+          "spread_cost": 13.5,
+          "swap": 0.0,
+          "ticks": 3145764,
+          "m1_bars": 30137,
+          "filters": {
+            "veto": 63,
+            "spread": 57,
+            "exposure": 1
+          },
+          "exit_reasons": {
+            "SPM": 4,
+            "SL": 4,
+            "TRAILING": 3,
+            "EARLY_EXIT": 1
+          },
+          "estimated_cost": 25.5,
+          "average_net": -1.592,
+          "average_lot": 0.1,
+          "buys": 9
+        },
+        "GBPUSD": {
+          "trades": 17,
+          "wins": 7,
+          "losses": 10,
+          "win_pct": 41.18,
+          "net": -40.4,
+          "profit_factor": 0.229,
+          "max_drawdown": 47.4,
+          "commission": 10.2,
+          "slippage": 6.8,
+          "spread_cost": 21.4,
+          "swap": 0.0,
+          "ticks": 4338154,
+          "m1_bars": 30136,
+          "filters": {
+            "veto": 62,
+            "spread": 50,
+            "exposure": 5
+          },
+          "exit_reasons": {
+            "SPM": 12,
+            "EARLY_EXIT": 4,
+            "SL": 1
+          },
+          "estimated_cost": 38.4,
+          "average_net": -2.376,
+          "average_lot": 0.1,
+          "buys": 12
+        },
+        "USDJPY": {
+          "trades": 27,
+          "wins": 13,
+          "losses": 14,
+          "win_pct": 48.15,
+          "net": -3.16,
+          "profit_factor": 0.958,
+          "max_drawdown": 27.84,
+          "commission": 16.2,
+          "slippage": 6.57,
+          "spread_cost": 28.18,
+          "swap": 0.0,
+          "ticks": 3624688,
+          "m1_bars": 30134,
+          "filters": {
+            "veto": 81,
+            "spread": 85,
+            "reviews": 24
+          },
+          "exit_reasons": {
+            "SPM": 8,
+            "EARLY_EXIT": 7,
+            "SL": 5,
+            "TP": 2,
+            "TRAILING": 3,
+            "FX_MODEL_EXIT": 2
+          },
+          "estimated_cost": 50.95,
+          "average_net": -0.117,
+          "average_lot": 0.1,
+          "buys": 10
+        },
+        "total": {
+          "trades": 56,
+          "net": -62.66,
+          "drawdown": 90.0,
+          "max_daily_loss": 22.4,
+          "estimated_cost": 114.85
+        }
+      },
+      "set": {
+        "EURUSD": {
+          "trades": 10,
+          "wins": 4,
+          "losses": 6,
+          "win_pct": 40.0,
+          "net": -29.1,
+          "profit_factor": 0.228,
+          "max_drawdown": 42.9,
+          "commission": 6.0,
+          "slippage": 4.0,
+          "spread_cost": 11.4,
+          "swap": 0.0,
+          "ticks": 3813190,
+          "m1_bars": 31603,
+          "filters": {
+            "spread": 29,
+            "veto": 43,
+            "exposure": 1
+          },
+          "exit_reasons": {
+            "SPM": 7,
+            "SL": 1,
+            "EARLY_EXIT": 2
+          },
+          "estimated_cost": 21.4,
+          "average_net": -2.91,
+          "average_lot": 0.1,
+          "buys": 4
+        },
+        "GBPUSD": {
+          "trades": 12,
+          "wins": 2,
+          "losses": 10,
+          "win_pct": 16.67,
+          "net": -58.2,
+          "profit_factor": 0.04,
+          "max_drawdown": 59.2,
+          "commission": 7.2,
+          "slippage": 4.8,
+          "spread_cost": 14.8,
+          "swap": 0.0,
+          "ticks": 6113384,
+          "m1_bars": 31601,
+          "filters": {
+            "spread": 30,
+            "veto": 79,
+            "exposure": 5
+          },
+          "exit_reasons": {
+            "SPM": 10,
+            "SL": 1,
+            "EARLY_EXIT": 1
+          },
+          "estimated_cost": 26.8,
+          "average_net": -4.85,
+          "average_lot": 0.1,
+          "buys": 6
+        },
+        "USDJPY": {
+          "trades": 41,
+          "wins": 18,
+          "losses": 23,
+          "win_pct": 43.9,
+          "net": -71.69,
+          "profit_factor": 0.444,
+          "max_drawdown": 75.19,
+          "commission": 24.6,
+          "slippage": 10.52,
+          "spread_cost": 42.41,
+          "swap": 0.0,
+          "ticks": 7217376,
+          "m1_bars": 31594,
+          "filters": {
+            "spread": 36,
+            "veto": 88,
+            "reviews": 36
+          },
+          "exit_reasons": {
+            "SPM": 19,
+            "EARLY_EXIT": 8,
+            "TRAILING": 2,
+            "SL": 7,
+            "FX_MODEL_EXIT": 5
+          },
+          "estimated_cost": 77.53,
+          "average_net": -1.749,
+          "average_lot": 0.1,
+          "buys": 22
+        },
+        "total": {
+          "trades": 63,
+          "net": -158.99,
+          "drawdown": 164.9,
+          "max_daily_loss": 26.15,
+          "estimated_cost": 125.73
+        }
+      }
+    }
+  },
+  "M15-stress": {
+    "total": {
+      "EURUSD": {
+        "trades": 35,
+        "wins": 11,
+        "net": -81.5,
+        "max_drawdown": 89.3,
+        "estimated_cost": 74.95,
+        "average": -2.329,
+        "profit_factor": 0.199,
+        "median_minutes": 16.0,
+        "exit_reasons": {
+          "EARLY_EXIT": 8,
+          "SPM": 25,
+          "SL": 2
+        }
+      },
+      "GBPUSD": {
+        "trades": 38,
+        "wins": 14,
+        "net": -59.4,
+        "max_drawdown": 88.1,
+        "estimated_cost": 93.5,
+        "average": -1.563,
+        "profit_factor": 0.545,
+        "median_minutes": 16.5,
+        "exit_reasons": {
+          "TRAILING": 3,
+          "SPM": 28,
+          "EARLY_EXIT": 6,
+          "SL": 1
+        }
+      },
+      "USDJPY": {
+        "trades": 81,
+        "wins": 14,
+        "net": -199.85,
+        "max_drawdown": 200.55,
+        "estimated_cost": 154.07,
+        "average": -2.467,
+        "profit_factor": 0.175,
+        "median_minutes": 5.0,
+        "exit_reasons": {
+          "SL": 4,
+          "SPM": 28,
+          "FX_MODEL_EXIT": 40,
+          "EARLY_EXIT": 4,
+          "TRAILING": 3,
+          "AIRA": 2
+        }
+      },
+      "total": {
+        "trades": 154,
+        "wins": 39,
+        "net": -340.75,
+        "max_drawdown": 352.45,
+        "estimated_cost": 322.52,
+        "average": -2.213,
+        "profit_factor": 0.282,
+        "median_minutes": 10.0,
+        "exit_reasons": {
+          "EARLY_EXIT": 18,
+          "SPM": 81,
+          "SL": 7,
+          "TRAILING": 6,
+          "FX_MODEL_EXIT": 40,
+          "AIRA": 2
+        }
+      }
+    },
+    "months": {
+      "ago": {
+        "EURUSD": {
+          "trades": 20,
+          "wins": 6,
+          "losses": 14,
+          "win_pct": 30.0,
+          "net": -48.1,
+          "profit_factor": 0.206,
+          "max_drawdown": 53.6,
+          "commission": 12.0,
+          "slippage": 8.0,
+          "spread_cost": 22.75,
+          "swap": 0.0,
+          "ticks": 3145764,
+          "m1_bars": 30137,
+          "filters": {
+            "exposure": 2,
+            "veto": 38,
+            "spread": 23
+          },
+          "exit_reasons": {
+            "EARLY_EXIT": 5,
+            "SPM": 13,
+            "SL": 2
+          },
+          "estimated_cost": 42.75,
+          "average_net": -2.405,
+          "average_lot": 0.1,
+          "buys": 6
+        },
+        "GBPUSD": {
+          "trades": 22,
+          "wins": 11,
+          "losses": 11,
+          "win_pct": 50.0,
+          "net": 16.5,
+          "profit_factor": 1.386,
+          "max_drawdown": 27.4,
+          "commission": 13.2,
+          "slippage": 8.8,
+          "spread_cost": 28.9,
+          "swap": 0.0,
+          "ticks": 4338154,
+          "m1_bars": 30136,
+          "filters": {
+            "exposure": 7,
+            "veto": 51,
+            "spread": 5
+          },
+          "exit_reasons": {
+            "TRAILING": 2,
+            "SPM": 15,
+            "EARLY_EXIT": 5
+          },
+          "estimated_cost": 50.9,
+          "average_net": 0.75,
+          "average_lot": 0.1,
+          "buys": 7
+        },
+        "USDJPY": {
+          "trades": 49,
+          "wins": 6,
+          "losses": 43,
+          "win_pct": 12.24,
+          "net": -135.95,
+          "profit_factor": 0.07,
+          "max_drawdown": 135.95,
+          "commission": 29.4,
+          "slippage": 12.35,
+          "spread_cost": 50.77,
+          "swap": 0.0,
+          "ticks": 3624688,
+          "m1_bars": 30134,
+          "filters": {
+            "veto": 39,
+            "reviews": 45,
+            "spread": 17
+          },
+          "exit_reasons": {
+            "SL": 2,
+            "SPM": 21,
+            "FX_MODEL_EXIT": 25,
+            "EARLY_EXIT": 1
+          },
+          "estimated_cost": 92.52,
+          "average_net": -2.774,
+          "average_lot": 0.1,
+          "buys": 23
+        },
+        "total": {
+          "trades": 91,
+          "net": -167.55,
+          "drawdown": 199.59,
+          "max_daily_loss": 30.29,
+          "estimated_cost": 186.17
+        }
+      },
+      "set": {
+        "EURUSD": {
+          "trades": 15,
+          "wins": 5,
+          "losses": 10,
+          "win_pct": 33.33,
+          "net": -33.4,
+          "profit_factor": 0.187,
+          "max_drawdown": 37.3,
+          "commission": 9.0,
+          "slippage": 6.0,
+          "spread_cost": 17.2,
+          "swap": 0.0,
+          "ticks": 3813190,
+          "m1_bars": 31603,
+          "filters": {
+            "veto": 48,
+            "spread": 5,
+            "exposure": 2
+          },
+          "exit_reasons": {
+            "SPM": 12,
+            "EARLY_EXIT": 3
+          },
+          "estimated_cost": 32.2,
+          "average_net": -2.227,
+          "average_lot": 0.1,
+          "buys": 10
+        },
+        "GBPUSD": {
+          "trades": 16,
+          "wins": 3,
+          "losses": 13,
+          "win_pct": 18.75,
+          "net": -75.9,
+          "profit_factor": 0.135,
+          "max_drawdown": 80.6,
+          "commission": 9.6,
+          "slippage": 6.4,
+          "spread_cost": 26.6,
+          "swap": 0.0,
+          "ticks": 6113384,
+          "m1_bars": 31601,
+          "filters": {
+            "veto": 54,
+            "exposure": 3,
+            "spread": 6
+          },
+          "exit_reasons": {
+            "SPM": 13,
+            "SL": 1,
+            "EARLY_EXIT": 1,
+            "TRAILING": 1
+          },
+          "estimated_cost": 42.6,
+          "average_net": -4.744,
+          "average_lot": 0.1,
+          "buys": 12
+        },
+        "USDJPY": {
+          "trades": 32,
+          "wins": 8,
+          "losses": 24,
+          "win_pct": 25.0,
+          "net": -63.91,
+          "profit_factor": 0.334,
+          "max_drawdown": 64.89,
+          "commission": 19.2,
+          "slippage": 8.2,
+          "spread_cost": 34.15,
+          "swap": 0.0,
+          "ticks": 7217376,
+          "m1_bars": 31594,
+          "filters": {
+            "veto": 44,
+            "reviews": 29,
+            "spread": 3
+          },
+          "exit_reasons": {
+            "FX_MODEL_EXIT": 15,
+            "SPM": 7,
+            "EARLY_EXIT": 3,
+            "TRAILING": 3,
+            "SL": 2,
+            "AIRA": 2
+          },
+          "estimated_cost": 61.55,
+          "average_net": -1.997,
+          "average_lot": 0.1,
+          "buys": 17
+        },
+        "total": {
+          "trades": 63,
+          "net": -173.21,
+          "drawdown": 177.11,
+          "max_daily_loss": 33.26,
+          "estimated_cost": 136.35
+        }
+      }
+    }
+  },
+  "M30-stress": {
+    "total": {
+      "EURUSD": {
+        "trades": 47,
+        "wins": 11,
+        "net": -134.5,
+        "max_drawdown": 134.5,
+        "estimated_cost": 102.7,
+        "average": -2.862,
+        "profit_factor": 0.121,
+        "median_minutes": 15.0,
+        "exit_reasons": {
+          "SPM": 40,
+          "EARLY_EXIT": 6,
+          "SL": 1
+        }
+      },
+      "GBPUSD": {
+        "trades": 42,
+        "wins": 10,
+        "net": -123.9,
+        "max_drawdown": 133.8,
+        "estimated_cost": 94.8,
+        "average": -2.95,
+        "profit_factor": 0.124,
+        "median_minutes": 14.0,
+        "exit_reasons": {
+          "SPM": 31,
+          "TRAILING": 1,
+          "AIRA": 3,
+          "EARLY_EXIT": 6,
+          "SL": 1
+        }
+      },
+      "USDJPY": {
+        "trades": 61,
+        "wins": 5,
+        "net": -152.82,
+        "max_drawdown": 164.22,
+        "estimated_cost": 124.03,
+        "average": -2.505,
+        "profit_factor": 0.079,
+        "median_minutes": 3.0,
+        "exit_reasons": {
+          "TRAILING": 3,
+          "FX_MODEL_EXIT": 49,
+          "SPM": 8,
+          "SL": 1
+        }
+      },
+      "total": {
+        "trades": 150,
+        "wins": 26,
+        "net": -411.22,
+        "max_drawdown": 418.82,
+        "estimated_cost": 321.53,
+        "average": -2.741,
+        "profit_factor": 0.107,
+        "median_minutes": 10.0,
+        "exit_reasons": {
+          "SPM": 79,
+          "EARLY_EXIT": 12,
+          "TRAILING": 4,
+          "AIRA": 3,
+          "SL": 3,
+          "FX_MODEL_EXIT": 49
+        }
+      }
+    },
+    "months": {
+      "ago": {
+        "EURUSD": {
+          "trades": 24,
+          "wins": 7,
+          "losses": 17,
+          "win_pct": 29.17,
+          "net": -51.4,
+          "profit_factor": 0.224,
+          "max_drawdown": 56.6,
+          "commission": 14.4,
+          "slippage": 9.6,
+          "spread_cost": 29.05,
+          "swap": 0.0,
+          "ticks": 3145764,
+          "m1_bars": 30137,
+          "filters": {
+            "veto": 11,
+            "spread": 7
+          },
+          "exit_reasons": {
+            "SPM": 20,
+            "EARLY_EXIT": 4
+          },
+          "estimated_cost": 53.05,
+          "average_net": -2.142,
+          "average_lot": 0.1,
+          "buys": 1
+        },
+        "GBPUSD": {
+          "trades": 25,
+          "wins": 5,
+          "losses": 20,
+          "win_pct": 20.0,
+          "net": -64.8,
+          "profit_factor": 0.094,
+          "max_drawdown": 66.8,
+          "commission": 15.0,
+          "slippage": 10.0,
+          "spread_cost": 32.3,
+          "swap": 0.0,
+          "ticks": 4338154,
+          "m1_bars": 30136,
+          "filters": {
+            "veto": 18,
+            "spread": 7,
+            "exposure": 6
+          },
+          "exit_reasons": {
+            "SPM": 17,
+            "TRAILING": 1,
+            "AIRA": 3,
+            "EARLY_EXIT": 3,
+            "SL": 1
+          },
+          "estimated_cost": 57.3,
+          "average_net": -2.592,
+          "average_lot": 0.1,
+          "buys": 2
+        },
+        "USDJPY": {
+          "trades": 36,
+          "wins": 4,
+          "losses": 32,
+          "win_pct": 11.11,
+          "net": -66.48,
+          "profit_factor": 0.135,
+          "max_drawdown": 77.17,
+          "commission": 21.6,
+          "slippage": 9.07,
+          "spread_cost": 40.2,
+          "swap": 0.0,
+          "ticks": 3624688,
+          "m1_bars": 30134,
+          "filters": {
+            "reviews": 32,
+            "spread": 7,
+            "veto": 13
+          },
+          "exit_reasons": {
+            "TRAILING": 2,
+            "FX_MODEL_EXIT": 30,
+            "SPM": 3,
+            "SL": 1
+          },
+          "estimated_cost": 70.87,
+          "average_net": -1.847,
+          "average_lot": 0.1,
+          "buys": 20
+        },
+        "total": {
+          "trades": 85,
+          "net": -182.68,
+          "drawdown": 189.57,
+          "max_daily_loss": 36.74,
+          "estimated_cost": 181.22
+        }
+      },
+      "set": {
+        "EURUSD": {
+          "trades": 23,
+          "wins": 4,
+          "losses": 19,
+          "win_pct": 17.39,
+          "net": -83.1,
+          "profit_factor": 0.044,
+          "max_drawdown": 83.1,
+          "commission": 13.8,
+          "slippage": 9.2,
+          "spread_cost": 26.65,
+          "swap": 0.0,
+          "ticks": 3813190,
+          "m1_bars": 31603,
+          "filters": {
+            "veto": 25,
+            "exposure": 1
+          },
+          "exit_reasons": {
+            "SPM": 20,
+            "EARLY_EXIT": 2,
+            "SL": 1
+          },
+          "estimated_cost": 49.65,
+          "average_net": -3.613,
+          "average_lot": 0.1,
+          "buys": 15
+        },
+        "GBPUSD": {
+          "trades": 17,
+          "wins": 5,
+          "losses": 12,
+          "win_pct": 29.41,
+          "net": -59.1,
+          "profit_factor": 0.156,
+          "max_drawdown": 67.0,
+          "commission": 10.2,
+          "slippage": 6.8,
+          "spread_cost": 20.5,
+          "swap": 0.0,
+          "ticks": 6113384,
+          "m1_bars": 31601,
+          "filters": {
+            "veto": 25,
+            "exposure": 2,
+            "spread": 1
+          },
+          "exit_reasons": {
+            "SPM": 14,
+            "EARLY_EXIT": 3
+          },
+          "estimated_cost": 37.5,
+          "average_net": -3.476,
+          "average_lot": 0.1,
+          "buys": 14
+        },
+        "USDJPY": {
+          "trades": 25,
+          "wins": 1,
+          "losses": 24,
+          "win_pct": 4.0,
+          "net": -86.34,
+          "profit_factor": 0.031,
+          "max_drawdown": 87.53,
+          "commission": 15.0,
+          "slippage": 6.4,
+          "spread_cost": 31.76,
+          "swap": 0.0,
+          "ticks": 7217376,
+          "m1_bars": 31594,
+          "filters": {
+            "veto": 23,
+            "reviews": 24,
+            "spread": 1
+          },
+          "exit_reasons": {
+            "FX_MODEL_EXIT": 19,
+            "SPM": 5,
+            "TRAILING": 1
+          },
+          "estimated_cost": 53.16,
+          "average_net": -3.454,
+          "average_lot": 0.1,
+          "buys": 12
+        },
+        "total": {
+          "trades": 65,
+          "net": -228.54,
+          "drawdown": 229.37,
+          "max_daily_loss": 33.87,
+          "estimated_cost": 140.31
+        }
+      }
+    }
+  }
+}
