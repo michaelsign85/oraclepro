@@ -41,7 +41,8 @@ def measure(rows,series):
 
 def month_path(month,arm,cost):
     root,window=MONTHS[month]
-    prefix={'current':'current','mixed':'combined-mixed'}.get(arm,'combined-regime-'+arm)
+    prefix={'current':'current','mixed':'combined-mixed','current-full':'current-full'}.get(
+        arm,'combined-'+arm if arm.startswith('full-') else 'combined-regime-'+arm)
     key=f'{prefix}-{cost}'
     expected=collect(key,root,allow_empty=True)
     all_rows=[]
@@ -54,7 +55,7 @@ def month_path(month,arm,cost):
         net=sum(t['net'] for t in rows)
         curves[pair]=pd.Series(a[:,1],index=a[:,0].astype('int64'))
         curves[pair].at[int(a[-1,0])+1]=net
-        minutes=5 if arm=='current' else PERIODS[pair]
+        minutes=5 if arm in ('current','current-full') else PERIODS[pair]
         signals=frame_for(markets[pair],pair) if markets is not None else None
         for t in rows:
             assert fx.utc(window[0])<=t['entry_at']<=t['exit_at']<=fx.utc(window[1])
@@ -67,7 +68,7 @@ def month_path(month,arm,cost):
                 assert t['sign']==bar[t['strategy']]
                 t['alternatives']=sum(int(bar[k]!=0) for k in SINGLE)
             all_rows.append(dict(t,pair=pair))
-    if arm!='current':
+    if arm not in ('current','current-full'):
         for side in (-1,1):
             intervals=sorted((t['entry_at'],t['exit_at']) for t in all_rows
                              if t['pair']!='USDJPY' and t['sign']==side)

@@ -24,13 +24,15 @@ def fee(pair,spec,bid,spread,stress):
     return threshold(spread,spec['point'],contract,bid,yen,stress)*.1*contract/(bid if yen else 1)
 
 
-def train():
+def train(*,months=TRAIN,validation=TEST,output=OUT):
     from xgboost import XGBRegressor
     from forex_august_summary import collect
-    OUT.mkdir(exist_ok=True)
+    if (months!=TRAIN or validation!=TEST) and output==OUT:
+        raise ValueError('A different training window needs a separate model directory')
+    output.mkdir(exist_ok=True)
     rows=[]
-    cutoff=fx.utc(MONTHS[TEST[0]][1][0])
-    for month in TRAIN:
+    cutoff=fx.utc(MONTHS[validation[0]][1][0])
+    for month in months:
         root,window=MONTHS[month]
         bundle=fx.read_bundle(root/'deriv.json.gz')['markets']
         for name in SINGLE:
@@ -43,7 +45,9 @@ def train():
                 path=root/f'combined-regime-{name}-quotes-{pair}.json'
                 for r in json.loads(path.read_text())['rows']:
                     at=r['entry_at']
-                    assert fx.utc(window[0])<=at<=r['exit_at']<=fx.utc(window[1])<cutoff
+                    assert fx.utc(window[0])<=at<=r['exit_at']<=fx.utc(window[1])<=cutoff
+                    if r['exit_at']>=cutoff:
+                        continue  # boundary mark unavailable before the next test
                     assert r['volume']==.1 and r['strategy']==name and r['sign']==frame.at[at,name]
                     x=inputs(pair,frame.loc[at],at,r['sign'],r['spread'],name)
                     cost=fee(pair,market['specs'],bids[at-60],r['spread'],False)
@@ -56,10 +60,10 @@ def train():
     model=XGBRegressor(n_estimators=80,max_depth=3,min_child_weight=35,
                        learning_rate=.04,reg_lambda=8,random_state=731,n_jobs=1)
     model.fit(x,y)
-    model.save_model(OUT/'router.json')
+    model.save_model(output/'router.json')
     meta=dict(n=len(rows),by_strategy=dict(Counter(r[2] for r in rows)),
               distinct_times=len({(r[3],r[4]) for r in rows}),last_exit=max(r[5] for r in rows))
-    (OUT/'training.json').write_text(json.dumps(meta,indent=2))
+    (output/'training.json').write_text(json.dumps(meta,indent=2))
     print(meta,flush=True)
 
 
@@ -73,13 +77,13 @@ def select(candidates,scores):
     return {at:(name,side) for at,(_,name,side) in result.items()}
 
 
-def route(pair,frame,cost,market):
+def route(pair,frame,cost,market,*,reserve=False,validation=TEST,output=OUT):
     from xgboost import Booster
-    meta=json.loads((OUT/'training.json').read_text())
+    meta=json.loads((output/'training.json').read_text())
     start,end=map(fx.utc,engine.TEST)
-    assert meta['last_exit']<start and engine.TEST in [MONTHS[m][1] for m in TEST]
+    assert meta['last_exit']<start and engine.TEST in [MONTHS[m][1] for m in validation]
     model=Booster()
-    model.load_model(OUT/'router.json')
+    model.load_model(output/'router.json')
     model.set_param({'nthread':1})
     spec=market['specs']
     tape=engine.Quotes(pair,spec['point'],cost=='stress',None)
@@ -100,6 +104,9 @@ def route(pair,frame,cost,market):
     if not candidates:
         return {}
     scores=model.inplace_predict(np.asarray(x,dtype=np.float32))-np.array(fees)
+    if reserve:
+        # Extra hurdle at selection only. Never charge this in the ledger.
+        scores-=np.asarray(fees)
     return select(candidates,scores)
 
 

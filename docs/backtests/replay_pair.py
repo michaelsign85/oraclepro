@@ -316,7 +316,8 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
                 counters['DAILY_LIMIT'] += 1
                 return
         cooldown = 3600 if consecutive_losses >= 3 else 1800 if last_result < 0 else 900
-        if now - last_order < cooldown or len(active) >= settings.trading.max_positions_per_symbol:
+        fixed = fx and forex.get('fixed_entries') and proposals is not None
+        if (not fixed and now - last_order < cooldown) or len(active) >= settings.trading.max_positions_per_symbol:
             return
         end_index = int(entry_frame.index.searchsorted(now - entry_seconds, side='right'))
         frame = entry_frame.iloc[end_index - 481:end_index]
@@ -524,6 +525,15 @@ def replay(settings, market, symbol, model_path, start, end, *, costs, variant, 
                                 if gold_exit_model is not None and gold_exit_model(p, now, net_now):
                                     reason = 'GOLD_MODEL_EXIT'
                                     market_close(key)
+                if fx and forex.get('exit_check') is not None:
+                    for key, p in list(active.items()):
+                        price = mark(p) - p['sign'] * slip
+                        net = (p['sign'] * (price - p['entry']) * size(p, price)
+                               + p['swap'] - p['volume'] * commission_per_lot)
+                        action = forex['exit_check'](p, now, net)
+                        if action:
+                            reason = action
+                            market_close(key)
                 # Existing exits take precedence. A new stop can only trigger next minute.
                 if exit_rule is not None and exit_rule != 'PULLBACK':
                     reason = exit_rule

@@ -4,6 +4,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 - [Avanços e situação atual do Oracle Pro](avancos-oraclepro.md)
 - [Acesso, diagnóstico e manutenção na Hostinger](operacao-hostinger.md)
+- [Forex com sessão ampliada, saídas antecipadas e margem para custos](backtests/2026-12-15-forex-sessao.md)
 - [Forex com seleção de estratégias por regime e XGBoost](backtests/2026-12-15-forex-orquestrador.md)
 - [Forex em novembro de 2026 com previsão de lucro líquido e probabilidade de ganho](backtests/2026-12-15-forex-liquido-novembro.md)
 - [Forex em outubro de 2026 com XGBoost na entrada e filtros de horário](backtests/2026-12-15-forex-entradas-outubro.md)

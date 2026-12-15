@@ -132,7 +132,11 @@ def simulate(pair,rule,cost,channel=None,period=5):
             channel.close()
 
 
-def simulate_path(pair,rule,cost,channel,period=5,*,gate=None,output_label=None,proposals=None):
+def simulate_path(pair,rule,cost,channel,period=5,*,gate=None,output_label=None,proposals=None,exit_check=None,fixed_entries=False):
+    if exit_check is not None and (proposals is None or not callable(exit_check) or not (output_label or '').startswith('combined-full-exit-')):
+        raise ValueError('Exit experiments require routed proposals and a dedicated label')
+    if fixed_entries and exit_check is None:
+        raise ValueError('Fixed entries require an exit experiment')
     if (gate is not None or proposals is not None) and (rule!='combined' or not output_label):
         raise ValueError('Entry experiments require a separate combined output label')
     from modules.ai_brain import LSTMPredictor
@@ -184,6 +188,7 @@ def simulate_path(pair,rule,cost,channel,period=5,*,gate=None,output_label=None,
     stats,rows=fx.replay(settings,market,pair,None,*map(fx.utc,TEST),costs=cost,
             local_engine=True,variant=False,forex=dict(scores=scores,allow=allow,cut=cut,
                                                      tape=tape,opening=opening,proposals=proposals,
+                                                     exit_check=exit_check,fixed_entries=fixed_entries,
                                                      entry_seconds=60*period,entry_scores=entry_scores))
     assert tape.fallbacks==tape.missing==0
     stats.update(ticks=tape.n,filters=dict(tape.count),
