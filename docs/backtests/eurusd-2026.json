@@ -1,0 +1,2515 @@
+{
+ "diagnostics": {
+  "wins": {
+   "n": 20,
+   "mean_mfe": 5.63,
+   "mean_mae": -2.92,
+   "positive_tick": 20,
+   "reached_quarter": 18,
+   "reached_half": 12,
+   "adverse_half": 3
+  },
+  "losses": {
+   "n": 13,
+   "mean_mfe": 1.09,
+   "mean_mae": -7.02,
+   "positive_tick": 9,
+   "reached_quarter": 0,
+   "reached_half": 0,
+   "adverse_half": 9
+  },
+  "base": {
+   "shared": 33,
+   "added": 2,
+   "removed_wins": 0,
+   "removed_losses": 0,
+   "recovered": 0,
+   "lost": 0
+  },
+  "strong": {
+   "shared": 17,
+   "added": 1,
+   "removed_wins": 10,
+   "removed_losses": 6,
+   "recovered": 0,
+   "lost": 0
+  },
+  "hold": {
+   "shared": 0,
+   "added": 22,
+   "removed_wins": 20,
+   "removed_losses": 13,
+   "recovered": 0,
+   "lost": 0
+  },
+  "tight": {
+   "shared": 29,
+   "added": 2,
+   "removed_wins": 3,
+   "removed_losses": 1,
+   "recovered": 0,
+   "lost": 0
+  },
+  "target": {
+   "shared": 33,
+   "added": 2,
+   "removed_wins": 0,
+   "removed_losses": 0,
+   "recovered": 0,
+   "lost": 0
+  },
+  "london": {
+   "shared": 19,
+   "added": 2,
+   "removed_wins": 8,
+   "removed_losses": 6,
+   "recovered": 0,
+   "lost": 0
+  },
+  "ny": {
+   "shared": 15,
+   "added": 2,
+   "removed_wins": 12,
+   "removed_losses": 6,
+   "recovered": 0,
+   "lost": 0
+  },
+  "overlap": {
+   "shared": 13,
+   "added": 2,
+   "removed_wins": 12,
+   "removed_losses": 8,
+   "recovered": 0,
+   "lost": 0
+  },
+  "failed": {
+   "shared": 33,
+   "added": 2,
+   "removed_wins": 0,
+   "removed_losses": 0,
+   "recovered": 0,
+   "lost": 4
+  },
+  "ai_exit": {
+   "shared": 33,
+   "added": 2,
+   "removed_wins": 0,
+   "removed_losses": 0,
+   "recovered": 0,
+   "lost": 6
+  },
+  "technical": {
+   "shared": 31,
+   "added": 174,
+   "removed_wins": 1,
+   "removed_losses": 1,
+   "recovered": 0,
+   "lost": 0
+  },
+  "strong_technical": {
+   "shared": 17,
+   "added": 96,
+   "removed_wins": 10,
+   "removed_losses": 6,
+   "recovered": 0,
+   "lost": 0
+  },
+  "timeout": {
+   "shared": 33,
+   "added": 2,
+   "removed_wins": 0,
+   "removed_losses": 0,
+   "recovered": 0,
+   "lost": 10
+  }
+ },
+ "quotes": {
+  "original": {
+   "oct": {
+    "trades": 18,
+    "wins": 7,
+    "losses": 10,
+    "buys": 10,
+    "cost": 13.25,
+    "net": -42.0,
+    "dd": 57.3,
+    "average_win": 3.69,
+    "average_loss": -6.78,
+    "without_best_day": -51.0,
+    "profit_factor": 0.381,
+    "exits": {
+     "TRAILING": 1,
+     "SPM": 14,
+     "EARLY_EXIT": 3
+    }
+   },
+   "nov": {
+    "trades": 24,
+    "wins": 16,
+    "losses": 8,
+    "buys": 12,
+    "cost": 20.75,
+    "net": 9.6,
+    "dd": 22.9,
+    "average_win": 3.2,
+    "average_loss": -5.2,
+    "without_best_day": 3.0,
+    "profit_factor": 1.231,
+    "exits": {
+     "SPM": 12,
+     "EARLY_EXIT": 10,
+     "TRAILING": 1,
+     "SL": 1
+    }
+   },
+   "dec": {
+    "trades": 9,
+    "wins": 4,
+    "losses": 5,
+    "buys": 3,
+    "cost": 7.3,
+    "net": -15.0,
+    "dd": 24.1,
+    "average_win": 4.38,
+    "average_loss": -6.5,
+    "without_best_day": -21.3,
+    "profit_factor": 0.538,
+    "exits": {
+     "SPM": 7,
+     "TRAILING": 1,
+     "EARLY_EXIT": 1
+    }
+   },
+   "all": {
+    "trades": 33,
+    "wins": 20,
+    "losses": 13,
+    "buys": 15,
+    "cost": 28.05,
+    "net": -5.4,
+    "dd": 28.7,
+    "average_win": 3.44,
+    "average_loss": -5.7,
+    "without_best_day": -12.0,
+    "profit_factor": 0.927,
+    "exits": {
+     "SPM": 19,
+     "EARLY_EXIT": 11,
+     "TRAILING": 2,
+     "SL": 1
+    }
+   }
+  },
+  "base": {
+   "oct": {
+    "trades": 20,
+    "wins": 7,
+    "losses": 12,
+    "buys": 12,
+    "cost": 14.7,
+    "net": -54.1,
+    "dd": 69.4,
+    "average_win": 3.69,
+    "average_loss": -6.66,
+    "without_best_day": -63.1,
+    "profit_factor": 0.323,
+    "exits": {
+     "TRAILING": 1,
+     "SPM": 16,
+     "EARLY_EXIT": 3
+    }
+   },
+   "nov": {
+    "trades": 25,
+    "wins": 17,
+    "losses": 8,
+    "buys": 12,
+    "cost": 21.6,
+    "net": 11.1,
+    "dd": 22.9,
+    "average_win": 3.1,
+    "average_loss": -5.2,
+    "without_best_day": 3.0,
+    "profit_factor": 1.267,
+    "exits": {
+     "SPM": 13,
+     "EARLY_EXIT": 10,
+     "TRAILING": 1,
+     "SL": 1
+    }
+   },
+   "dec": {
+    "trades": 10,
+    "wins": 5,
+    "losses": 5,
+    "buys": 3,
+    "cost": 8.1,
+    "net": -13.6,
+    "dd": 24.1,
+    "average_win": 3.78,
+    "average_loss": -6.5,
+    "without_best_day": -21.3,
+    "profit_factor": 0.582,
+    "exits": {
+     "SPM": 8,
+     "TRAILING": 1,
+     "EARLY_EXIT": 1
+    }
+   },
+   "all": {
+    "trades": 35,
+    "wins": 22,
+    "losses": 13,
+    "buys": 15,
+    "cost": 29.7,
+    "net": -2.5,
+    "dd": 27.3,
+    "average_win": 3.25,
+    "average_loss": -5.7,
+    "without_best_day": -10.6,
+    "profit_factor": 0.966,
+    "exits": {
+     "SPM": 21,
+     "EARLY_EXIT": 11,
+     "TRAILING": 2,
+     "SL": 1
+    }
+   },
+   "sep": {
+    "trades": 47,
+    "wins": 27,
+    "losses": 19,
+    "buys": 20,
+    "cost": 34.3,
+    "net": -12.6,
+    "dd": 40.3,
+    "average_win": 3.09,
+    "average_loss": -5.05,
+    "without_best_day": -24.9,
+    "profit_factor": 0.869,
+    "exits": {
+     "SPM": 22,
+     "EARLY_EXIT": 16,
+     "SL": 4,
+     "TRAILING": 4,
+     "BREAKEVEN": 1
+    }
+   }
+  },
+  "strong": {
+   "oct": {
+    "trades": 9,
+    "wins": 3,
+    "losses": 5,
+    "buys": 5,
+    "cost": 6.65,
+    "net": -12.3,
+    "dd": 28.3,
+    "average_win": 5.03,
+    "average_loss": -5.48,
+    "without_best_day": -21.3,
+    "profit_factor": 0.551,
+    "exits": {
+     "TRAILING": 1,
+     "SPM": 8
+    }
+   },
+   "nov": {
+    "trades": 14,
+    "wins": 9,
+    "losses": 5,
+    "buys": 8,
+    "cost": 12.2,
+    "net": 10.2,
+    "dd": 15.3,
+    "average_win": 3.19,
+    "average_loss": -3.7,
+    "without_best_day": 2.1,
+    "profit_factor": 1.551,
+    "exits": {
+     "SPM": 9,
+     "EARLY_EXIT": 5
+    }
+   },
+   "dec": {
+    "trades": 4,
+    "wins": 2,
+    "losses": 2,
+    "buys": 2,
+    "cost": 3.2,
+    "net": -8.4,
+    "dd": 16.3,
+    "average_win": 2.75,
+    "average_loss": -6.95,
+    "without_best_day": -10.6,
+    "profit_factor": 0.396,
+    "exits": {
+     "SPM": 4
+    }
+   },
+   "all": {
+    "trades": 18,
+    "wins": 11,
+    "losses": 7,
+    "buys": 10,
+    "cost": 15.4,
+    "net": 1.8,
+    "dd": 16.4,
+    "average_win": 3.11,
+    "average_loss": -4.63,
+    "without_best_day": -6.3,
+    "profit_factor": 1.056,
+    "exits": {
+     "SPM": 13,
+     "EARLY_EXIT": 5
+    }
+   },
+   "sep": {
+    "trades": 15,
+    "wins": 11,
+    "losses": 4,
+    "buys": 6,
+    "cost": 11.05,
+    "net": 0.3,
+    "dd": 17.4,
+    "average_win": 2.54,
+    "average_loss": -6.9,
+    "without_best_day": -5.7,
+    "profit_factor": 1.011,
+    "exits": {
+     "SPM": 5,
+     "EARLY_EXIT": 5,
+     "SL": 2,
+     "TRAILING": 3
+    }
+   }
+  },
+  "hold": {
+   "oct": {
+    "trades": 10,
+    "wins": 8,
+    "losses": 2,
+    "buys": 5,
+    "cost": 7.25,
+    "net": 11.9,
+    "dd": 19.9,
+    "average_win": 3.84,
+    "average_loss": -9.4,
+    "without_best_day": -9.7,
+    "profit_factor": 1.633,
+    "exits": {
+     "SPM": 5,
+     "SL": 1,
+     "EARLY_EXIT": 2,
+     "TP": 1,
+     "TRAILING": 1
+    }
+   },
+   "nov": {
+    "trades": 17,
+    "wins": 9,
+    "losses": 8,
+    "buys": 10,
+    "cost": 15.0,
+    "net": -15.4,
+    "dd": 28.7,
+    "average_win": 3.68,
+    "average_loss": -6.06,
+    "without_best_day": -25.0,
+    "profit_factor": 0.682,
+    "exits": {
+     "SPM": 10,
+     "TRAILING": 2,
+     "SL": 2,
+     "EARLY_EXIT": 3
+    }
+   },
+   "dec": {
+    "trades": 5,
+    "wins": 2,
+    "losses": 3,
+    "buys": 2,
+    "cost": 4.25,
+    "net": -1.2,
+    "dd": 18.0,
+    "average_win": 5.85,
+    "average_loss": -4.3,
+    "without_best_day": -12.9,
+    "profit_factor": 0.907,
+    "exits": {
+     "SPM": 4,
+     "TRAILING": 1
+    }
+   },
+   "all": {
+    "trades": 22,
+    "wins": 11,
+    "losses": 11,
+    "buys": 12,
+    "cost": 19.25,
+    "net": -16.6,
+    "dd": 42.4,
+    "average_win": 4.07,
+    "average_loss": -5.58,
+    "without_best_day": -28.3,
+    "profit_factor": 0.73,
+    "exits": {
+     "SPM": 14,
+     "TRAILING": 3,
+     "SL": 2,
+     "EARLY_EXIT": 3
+    }
+   }
+  },
+  "tight": {
+   "oct": {
+    "trades": 20,
+    "wins": 7,
+    "losses": 12,
+    "buys": 12,
+    "cost": 14.7,
+    "net": -51.7,
+    "dd": 67.0,
+    "average_win": 3.69,
+    "average_loss": -6.46,
+    "without_best_day": -60.7,
+    "profit_factor": 0.333,
+    "exits": {
+     "TRAILING": 1,
+     "SPM": 10,
+     "SL": 6,
+     "EARLY_EXIT": 3
+    }
+   },
+   "nov": {
+    "trades": 21,
+    "wins": 14,
+    "losses": 7,
+    "buys": 11,
+    "cost": 17.95,
+    "net": 7.2,
+    "dd": 24.3,
+    "average_win": 3.04,
+    "average_loss": -5.06,
+    "without_best_day": -0.9,
+    "profit_factor": 1.203,
+    "exits": {
+     "SPM": 10,
+     "EARLY_EXIT": 7,
+     "TRAILING": 1,
+     "SL": 3
+    }
+   },
+   "dec": {
+    "trades": 10,
+    "wins": 5,
+    "losses": 5,
+    "buys": 3,
+    "cost": 8.15,
+    "net": -14.5,
+    "dd": 23.0,
+    "average_win": 3.78,
+    "average_loss": -6.68,
+    "without_best_day": -22.2,
+    "profit_factor": 0.566,
+    "exits": {
+     "SPM": 6,
+     "TRAILING": 1,
+     "SL": 2,
+     "EARLY_EXIT": 1
+    }
+   },
+   "all": {
+    "trades": 31,
+    "wins": 19,
+    "losses": 12,
+    "buys": 14,
+    "cost": 26.1,
+    "net": -7.3,
+    "dd": 31.2,
+    "average_win": 3.24,
+    "average_loss": -5.73,
+    "without_best_day": -15.4,
+    "profit_factor": 0.894,
+    "exits": {
+     "SPM": 16,
+     "EARLY_EXIT": 8,
+     "TRAILING": 2,
+     "SL": 5
+    }
+   }
+  },
+  "target": {
+   "oct": {
+    "trades": 20,
+    "wins": 7,
+    "losses": 12,
+    "buys": 12,
+    "cost": 14.7,
+    "net": -54.1,
+    "dd": 69.4,
+    "average_win": 3.69,
+    "average_loss": -6.66,
+    "without_best_day": -63.1,
+    "profit_factor": 0.323,
+    "exits": {
+     "TRAILING": 1,
+     "SPM": 16,
+     "EARLY_EXIT": 3
+    }
+   },
+   "nov": {
+    "trades": 25,
+    "wins": 17,
+    "losses": 8,
+    "buys": 12,
+    "cost": 21.6,
+    "net": 11.1,
+    "dd": 22.9,
+    "average_win": 3.1,
+    "average_loss": -5.2,
+    "without_best_day": 3.0,
+    "profit_factor": 1.267,
+    "exits": {
+     "SPM": 13,
+     "EARLY_EXIT": 10,
+     "TRAILING": 1,
+     "SL": 1
+    }
+   },
+   "dec": {
+    "trades": 10,
+    "wins": 5,
+    "losses": 5,
+    "buys": 3,
+    "cost": 8.1,
+    "net": -13.6,
+    "dd": 24.1,
+    "average_win": 3.78,
+    "average_loss": -6.5,
+    "without_best_day": -21.3,
+    "profit_factor": 0.582,
+    "exits": {
+     "SPM": 8,
+     "TRAILING": 1,
+     "EARLY_EXIT": 1
+    }
+   },
+   "all": {
+    "trades": 35,
+    "wins": 22,
+    "losses": 13,
+    "buys": 15,
+    "cost": 29.7,
+    "net": -2.5,
+    "dd": 27.3,
+    "average_win": 3.25,
+    "average_loss": -5.7,
+    "without_best_day": -10.6,
+    "profit_factor": 0.966,
+    "exits": {
+     "SPM": 21,
+     "EARLY_EXIT": 11,
+     "TRAILING": 2,
+     "SL": 1
+    }
+   }
+  },
+  "london": {
+   "oct": {
+    "trades": 16,
+    "wins": 6,
+    "losses": 10,
+    "buys": 8,
+    "cost": 11.75,
+    "net": -42.9,
+    "dd": 58.2,
+    "average_win": 3.97,
+    "average_loss": -6.67,
+    "without_best_day": -51.9,
+    "profit_factor": 0.357,
+    "exits": {
+     "TRAILING": 1,
+     "SPM": 12,
+     "EARLY_EXIT": 3
+    }
+   },
+   "nov": {
+    "trades": 14,
+    "wins": 10,
+    "losses": 4,
+    "buys": 6,
+    "cost": 11.75,
+    "net": 7.5,
+    "dd": 26.1,
+    "average_win": 3.29,
+    "average_loss": -6.35,
+    "without_best_day": -0.6,
+    "profit_factor": 1.295,
+    "exits": {
+     "EARLY_EXIT": 6,
+     "SPM": 8
+    }
+   },
+   "dec": {
+    "trades": 7,
+    "wins": 4,
+    "losses": 3,
+    "buys": 3,
+    "cost": 5.65,
+    "net": -12.7,
+    "dd": 29.8,
+    "average_win": 3.3,
+    "average_loss": -8.63,
+    "without_best_day": -20.4,
+    "profit_factor": 0.51,
+    "exits": {
+     "SPM": 6,
+     "TRAILING": 1
+    }
+   },
+   "all": {
+    "trades": 21,
+    "wins": 14,
+    "losses": 7,
+    "buys": 9,
+    "cost": 17.4,
+    "net": -5.2,
+    "dd": 34.2,
+    "average_win": 3.29,
+    "average_loss": -7.33,
+    "without_best_day": -13.3,
+    "profit_factor": 0.899,
+    "exits": {
+     "EARLY_EXIT": 6,
+     "SPM": 14,
+     "TRAILING": 1
+    }
+   },
+   "sep": {
+    "trades": 22,
+    "wins": 15,
+    "losses": 7,
+    "buys": 9,
+    "cost": 15.75,
+    "net": 4.6,
+    "dd": 19.2,
+    "average_win": 3.31,
+    "average_loss": -6.43,
+    "without_best_day": -4.4,
+    "profit_factor": 1.102,
+    "exits": {
+     "EARLY_EXIT": 7,
+     "SPM": 10,
+     "SL": 3,
+     "TRAILING": 2
+    }
+   }
+  },
+  "ny": {
+   "oct": {
+    "trades": 3,
+    "wins": 1,
+    "losses": 2,
+    "buys": 3,
+    "cost": 2.15,
+    "net": -18.5,
+    "dd": 19.8,
+    "average_win": 1.3,
+    "average_loss": -9.9,
+    "without_best_day": -19.8,
+    "profit_factor": 0.066,
+    "exits": {
+     "EARLY_EXIT": 1,
+     "SPM": 2
+    }
+   },
+   "nov": {
+    "trades": 11,
+    "wins": 7,
+    "losses": 4,
+    "buys": 5,
+    "cost": 9.4,
+    "net": 5.5,
+    "dd": 19.1,
+    "average_win": 4.03,
+    "average_loss": -5.67,
+    "without_best_day": -2.6,
+    "profit_factor": 1.242,
+    "exits": {
+     "EARLY_EXIT": 5,
+     "SPM": 6
+    }
+   },
+   "dec": {
+    "trades": 6,
+    "wins": 3,
+    "losses": 3,
+    "buys": 1,
+    "cost": 4.75,
+    "net": -16.4,
+    "dd": 27.8,
+    "average_win": 3.67,
+    "average_loss": -9.13,
+    "without_best_day": -24.1,
+    "profit_factor": 0.401,
+    "exits": {
+     "SPM": 5,
+     "TRAILING": 1
+    }
+   },
+   "all": {
+    "trades": 17,
+    "wins": 10,
+    "losses": 7,
+    "buys": 6,
+    "cost": 14.15,
+    "net": -10.9,
+    "dd": 27.8,
+    "average_win": 3.92,
+    "average_loss": -7.16,
+    "without_best_day": -19.0,
+    "profit_factor": 0.782,
+    "exits": {
+     "EARLY_EXIT": 5,
+     "SPM": 11,
+     "TRAILING": 1
+    }
+   },
+   "sep": {
+    "trades": 18,
+    "wins": 12,
+    "losses": 6,
+    "buys": 9,
+    "cost": 13.05,
+    "net": 1.3,
+    "dd": 32.3,
+    "average_win": 4.03,
+    "average_loss": -7.85,
+    "without_best_day": -7.7,
+    "profit_factor": 1.028,
+    "exits": {
+     "SPM": 10,
+     "EARLY_EXIT": 5,
+     "TRAILING": 2,
+     "SL": 1
+    }
+   }
+  },
+  "overlap": {
+   "oct": {
+    "trades": 3,
+    "wins": 1,
+    "losses": 2,
+    "buys": 3,
+    "cost": 2.15,
+    "net": -18.5,
+    "dd": 19.8,
+    "average_win": 1.3,
+    "average_loss": -9.9,
+    "without_best_day": -19.8,
+    "profit_factor": 0.066,
+    "exits": {
+     "EARLY_EXIT": 1,
+     "SPM": 2
+    }
+   },
+   "nov": {
+    "trades": 10,
+    "wins": 7,
+    "losses": 3,
+    "buys": 4,
+    "cost": 8.5,
+    "net": 8.6,
+    "dd": 19.1,
+    "average_win": 4.03,
+    "average_loss": -6.53,
+    "without_best_day": 0.5,
+    "profit_factor": 1.439,
+    "exits": {
+     "EARLY_EXIT": 5,
+     "SPM": 5
+    }
+   },
+   "dec": {
+    "trades": 5,
+    "wins": 3,
+    "losses": 2,
+    "buys": 1,
+    "cost": 4.0,
+    "net": -12.0,
+    "dd": 27.8,
+    "average_win": 3.67,
+    "average_loss": -11.5,
+    "without_best_day": -19.7,
+    "profit_factor": 0.478,
+    "exits": {
+     "SPM": 4,
+     "TRAILING": 1
+    }
+   },
+   "all": {
+    "trades": 15,
+    "wins": 10,
+    "losses": 5,
+    "buys": 5,
+    "cost": 12.5,
+    "net": -3.4,
+    "dd": 27.8,
+    "average_win": 3.92,
+    "average_loss": -8.52,
+    "without_best_day": -11.5,
+    "profit_factor": 0.92,
+    "exits": {
+     "EARLY_EXIT": 5,
+     "SPM": 9,
+     "TRAILING": 1
+    }
+   },
+   "sep": {
+    "trades": 11,
+    "wins": 9,
+    "losses": 2,
+    "buys": 7,
+    "cost": 7.9,
+    "net": 13.4,
+    "dd": 16.6,
+    "average_win": 3.63,
+    "average_loss": -9.65,
+    "without_best_day": 4.4,
+    "profit_factor": 1.694,
+    "exits": {
+     "EARLY_EXIT": 3,
+     "SPM": 6,
+     "TRAILING": 1,
+     "SL": 1
+    }
+   }
+  },
+  "failed": {
+   "oct": {
+    "trades": 21,
+    "wins": 5,
+    "losses": 15,
+    "buys": 12,
+    "cost": 15.4,
+    "net": -36.6,
+    "dd": 51.4,
+    "average_win": 4.1,
+    "average_loss": -3.81,
+    "without_best_day": -45.6,
+    "profit_factor": 0.359,
+    "exits": {
+     "TRAILING": 1,
+     "SPM": 4,
+     "BACK_INSIDE": 15,
+     "EARLY_EXIT": 1
+    }
+   },
+   "nov": {
+    "trades": 25,
+    "wins": 15,
+    "losses": 10,
+    "buys": 12,
+    "cost": 21.8,
+    "net": 7.8,
+    "dd": 17.2,
+    "average_win": 2.58,
+    "average_loss": -3.09,
+    "without_best_day": 1.7,
+    "profit_factor": 1.252,
+    "exits": {
+     "SPM": 7,
+     "BACK_INSIDE": 9,
+     "EARLY_EXIT": 8,
+     "TRAILING": 1
+    }
+   },
+   "dec": {
+    "trades": 10,
+    "wins": 3,
+    "losses": 7,
+    "buys": 3,
+    "cost": 8.15,
+    "net": -23.3,
+    "dd": 26.4,
+    "average_win": 2.3,
+    "average_loss": -4.31,
+    "without_best_day": -23.3,
+    "profit_factor": 0.228,
+    "exits": {
+     "BACK_INSIDE": 6,
+     "SPM": 4
+    }
+   },
+   "all": {
+    "trades": 35,
+    "wins": 18,
+    "losses": 17,
+    "buys": 15,
+    "cost": 29.95,
+    "net": -15.5,
+    "dd": 31.5,
+    "average_win": 2.53,
+    "average_loss": -3.59,
+    "without_best_day": -21.6,
+    "profit_factor": 0.746,
+    "exits": {
+     "SPM": 11,
+     "BACK_INSIDE": 15,
+     "EARLY_EXIT": 8,
+     "TRAILING": 1
+    }
+   }
+  },
+  "ai_exit": {
+   "oct": {
+    "trades": 20,
+    "wins": 5,
+    "losses": 14,
+    "buys": 12,
+    "cost": 14.7,
+    "net": -53.1,
+    "dd": 67.9,
+    "average_win": 3.96,
+    "average_loss": -5.21,
+    "without_best_day": -62.1,
+    "profit_factor": 0.272,
+    "exits": {
+     "TRAILING": 1,
+     "SPM": 11,
+     "EUR_AI_EXIT": 6,
+     "EARLY_EXIT": 2
+    }
+   },
+   "nov": {
+    "trades": 25,
+    "wins": 12,
+    "losses": 13,
+    "buys": 12,
+    "cost": 21.45,
+    "net": -12.3,
+    "dd": 25.3,
+    "average_win": 2.31,
+    "average_loss": -3.08,
+    "without_best_day": -17.5,
+    "profit_factor": 0.693,
+    "exits": {
+     "SPM": 8,
+     "EUR_AI_EXIT": 10,
+     "TRAILING": 1,
+     "EARLY_EXIT": 5,
+     "SL": 1
+    }
+   },
+   "dec": {
+    "trades": 10,
+    "wins": 4,
+    "losses": 6,
+    "buys": 3,
+    "cost": 8.15,
+    "net": -12.8,
+    "dd": 19.0,
+    "average_win": 3.15,
+    "average_loss": -4.23,
+    "without_best_day": -14.9,
+    "profit_factor": 0.496,
+    "exits": {
+     "SPM": 6,
+     "EUR_AI_EXIT": 3,
+     "EARLY_EXIT": 1
+    }
+   },
+   "all": {
+    "trades": 35,
+    "wins": 16,
+    "losses": 19,
+    "buys": 15,
+    "cost": 29.6,
+    "net": -25.1,
+    "dd": 38.8,
+    "average_win": 2.52,
+    "average_loss": -3.44,
+    "without_best_day": -30.3,
+    "profit_factor": 0.616,
+    "exits": {
+     "SPM": 14,
+     "EUR_AI_EXIT": 13,
+     "TRAILING": 1,
+     "EARLY_EXIT": 6,
+     "SL": 1
+    }
+   }
+  },
+  "technical": {
+   "oct": {
+    "trades": 146,
+    "wins": 75,
+    "losses": 70,
+    "buys": 66,
+    "cost": 117.25,
+    "net": -93.7,
+    "dd": 151.1,
+    "average_win": 4.34,
+    "average_loss": -5.99,
+    "without_best_day": -118.1,
+    "profit_factor": 0.777,
+    "exits": {
+     "SL": 20,
+     "SPM": 73,
+     "EARLY_EXIT": 45,
+     "TRAILING": 7,
+     "TP": 1
+    }
+   },
+   "nov": {
+    "trades": 149,
+    "wins": 89,
+    "losses": 60,
+    "buys": 63,
+    "cost": 148.93,
+    "net": -30.03,
+    "dd": 111.43,
+    "average_win": 3.18,
+    "average_loss": -5.21,
+    "without_best_day": -63.83,
+    "profit_factor": 0.904,
+    "exits": {
+     "EARLY_EXIT": 52,
+     "SPM": 77,
+     "SL": 10,
+     "AIRA": 1,
+     "TRAILING": 8,
+     "TP": 1
+    }
+   },
+   "dec": {
+    "trades": 56,
+    "wins": 30,
+    "losses": 26,
+    "buys": 22,
+    "cost": 49.1,
+    "net": -46.8,
+    "dd": 88.8,
+    "average_win": 4.34,
+    "average_loss": -6.81,
+    "without_best_day": -65.2,
+    "profit_factor": 0.736,
+    "exits": {
+     "SPM": 34,
+     "EARLY_EXIT": 14,
+     "TP": 1,
+     "SL": 3,
+     "TRAILING": 3,
+     "AIRA": 1
+    }
+   },
+   "all": {
+    "trades": 205,
+    "wins": 119,
+    "losses": 86,
+    "buys": 85,
+    "cost": 198.03,
+    "net": -76.83,
+    "dd": 128.23,
+    "average_win": 3.47,
+    "average_loss": -5.69,
+    "without_best_day": -110.63,
+    "profit_factor": 0.843,
+    "exits": {
+     "EARLY_EXIT": 66,
+     "SPM": 111,
+     "SL": 13,
+     "AIRA": 2,
+     "TRAILING": 11,
+     "TP": 2
+    }
+   }
+  },
+  "strong_technical": {
+   "oct": {
+    "trades": 79,
+    "wins": 40,
+    "losses": 38,
+    "buys": 38,
+    "cost": 64.3,
+    "net": -63.5,
+    "dd": 97.6,
+    "average_win": 4.49,
+    "average_loss": -6.4,
+    "without_best_day": -94.0,
+    "profit_factor": 0.739,
+    "exits": {
+     "SL": 12,
+     "SPM": 37,
+     "EARLY_EXIT": 22,
+     "TRAILING": 7,
+     "TP": 1
+    }
+   },
+   "nov": {
+    "trades": 80,
+    "wins": 45,
+    "losses": 35,
+    "buys": 37,
+    "cost": 73.66,
+    "net": -12.96,
+    "dd": 69.56,
+    "average_win": 3.2,
+    "average_loss": -4.48,
+    "without_best_day": -43.86,
+    "profit_factor": 0.917,
+    "exits": {
+     "EARLY_EXIT": 25,
+     "SPM": 44,
+     "SL": 5,
+     "TRAILING": 5,
+     "TP": 1
+    }
+   },
+   "dec": {
+    "trades": 33,
+    "wins": 21,
+    "losses": 12,
+    "buys": 13,
+    "cost": 28.9,
+    "net": -3.2,
+    "dd": 52.6,
+    "average_win": 4.14,
+    "average_loss": -7.51,
+    "without_best_day": -24.4,
+    "profit_factor": 0.964,
+    "exits": {
+     "SPM": 16,
+     "EARLY_EXIT": 12,
+     "TP": 1,
+     "SL": 3,
+     "TRAILING": 1
+    }
+   },
+   "all": {
+    "trades": 113,
+    "wins": 66,
+    "losses": 47,
+    "buys": 50,
+    "cost": 102.56,
+    "net": -16.16,
+    "dd": 69.56,
+    "average_win": 3.5,
+    "average_loss": -5.25,
+    "without_best_day": -47.06,
+    "profit_factor": 0.935,
+    "exits": {
+     "EARLY_EXIT": 37,
+     "SPM": 60,
+     "SL": 8,
+     "TRAILING": 6,
+     "TP": 2
+    }
+   },
+   "sep": {
+    "trades": 72,
+    "wins": 38,
+    "losses": 34,
+    "buys": 25,
+    "cost": 52.8,
+    "net": -65.8,
+    "dd": 68.6,
+    "average_win": 2.87,
+    "average_loss": -5.14,
+    "without_best_day": -89.9,
+    "profit_factor": 0.623,
+    "exits": {
+     "SPM": 32,
+     "EARLY_EXIT": 23,
+     "SL": 9,
+     "TRAILING": 7,
+     "TP": 1
+    }
+   }
+  },
+  "timeout": {
+   "oct": {
+    "trades": 20,
+    "wins": 3,
+    "losses": 17,
+    "buys": 12,
+    "cost": 14.8,
+    "net": -41.1,
+    "dd": 53.3,
+    "average_win": 4.53,
+    "average_loss": -3.22,
+    "without_best_day": -50.1,
+    "profit_factor": 0.249,
+    "exits": {
+     "TRAILING": 1,
+     "NO_PROGRESS": 17,
+     "EARLY_EXIT": 1,
+     "SPM": 1
+    }
+   },
+   "nov": {
+    "trades": 25,
+    "wins": 10,
+    "losses": 15,
+    "buys": 12,
+    "cost": 21.9,
+    "net": -11.1,
+    "dd": 18.9,
+    "average_win": 2.32,
+    "average_loss": -2.29,
+    "without_best_day": -16.3,
+    "profit_factor": 0.676,
+    "exits": {
+     "SPM": 6,
+     "NO_PROGRESS": 15,
+     "TRAILING": 1,
+     "EARLY_EXIT": 3
+    }
+   },
+   "dec": {
+    "trades": 10,
+    "wins": 2,
+    "losses": 8,
+    "buys": 3,
+    "cost": 8.2,
+    "net": -19.9,
+    "dd": 24.1,
+    "average_win": 1.8,
+    "average_loss": -2.94,
+    "without_best_day": -20.8,
+    "profit_factor": 0.153,
+    "exits": {
+     "NO_PROGRESS": 8,
+     "SPM": 2
+    }
+   },
+   "all": {
+    "trades": 35,
+    "wins": 12,
+    "losses": 23,
+    "buys": 15,
+    "cost": 30.1,
+    "net": -31.0,
+    "dd": 36.1,
+    "average_win": 2.23,
+    "average_loss": -2.51,
+    "without_best_day": -36.2,
+    "profit_factor": 0.464,
+    "exits": {
+     "SPM": 8,
+     "NO_PROGRESS": 23,
+     "TRAILING": 1,
+     "EARLY_EXIT": 3
+    }
+   },
+   "sep": {
+    "trades": 47,
+    "wins": 16,
+    "losses": 31,
+    "buys": 20,
+    "cost": 34.4,
+    "net": -8.9,
+    "dd": 28.1,
+    "average_win": 3.64,
+    "average_loss": -2.17,
+    "without_best_day": -16.5,
+    "profit_factor": 0.868,
+    "exits": {
+     "NO_PROGRESS": 29,
+     "EARLY_EXIT": 10,
+     "SPM": 5,
+     "TRAILING": 3
+    }
+   }
+  }
+ },
+ "stress": {
+  "stress_gate": {
+   "oct": {
+    "trades": 0,
+    "wins": 0,
+    "losses": 0,
+    "buys": 0,
+    "cost": 0,
+    "net": 0,
+    "dd": 0.0,
+    "average_win": null,
+    "average_loss": null,
+    "without_best_day": 0.0,
+    "profit_factor": null,
+    "exits": {}
+   },
+   "nov": {
+    "trades": 0,
+    "wins": 0,
+    "losses": 0,
+    "buys": 0,
+    "cost": 0,
+    "net": 0,
+    "dd": 0.0,
+    "average_win": null,
+    "average_loss": null,
+    "without_best_day": 0.0,
+    "profit_factor": null,
+    "exits": {}
+   },
+   "dec": {
+    "trades": 0,
+    "wins": 0,
+    "losses": 0,
+    "buys": 0,
+    "cost": 0,
+    "net": 0,
+    "dd": 0.0,
+    "average_win": null,
+    "average_loss": null,
+    "without_best_day": 0.0,
+    "profit_factor": null,
+    "exits": {}
+   },
+   "all": {
+    "trades": 0,
+    "wins": 0,
+    "losses": 0,
+    "buys": 0,
+    "cost": 0,
+    "net": 0,
+    "dd": 0.0,
+    "average_win": null,
+    "average_loss": null,
+    "without_best_day": 0.0,
+    "profit_factor": null,
+    "exits": {}
+   },
+   "sep": {
+    "trades": 1,
+    "wins": 0,
+    "losses": 1,
+    "buys": 0,
+    "cost": 2.1,
+    "net": -10.0,
+    "dd": 10.6,
+    "average_win": null,
+    "average_loss": -10.0,
+    "without_best_day": -10.0,
+    "profit_factor": -0.0,
+    "exits": {
+     "SPM": 1
+    }
+   }
+  },
+  "base": {
+   "oct": {
+    "trades": 19,
+    "wins": 6,
+    "losses": 13,
+    "buys": 11,
+    "cost": 40.65,
+    "net": -73.7,
+    "dd": 86.2,
+    "average_win": 3.02,
+    "average_loss": -7.06,
+    "without_best_day": -81.3,
+    "profit_factor": 0.197,
+    "exits": {
+     "TRAILING": 1,
+     "EARLY_EXIT": 4,
+     "SPM": 13,
+     "SL": 1
+    }
+   },
+   "nov": {
+    "trades": 21,
+    "wins": 12,
+    "losses": 9,
+    "buys": 11,
+    "cost": 49.3,
+    "net": -49.7,
+    "dd": 60.4,
+    "average_win": 1.26,
+    "average_loss": -7.2,
+    "without_best_day": -54.4,
+    "profit_factor": 0.233,
+    "exits": {
+     "SPM": 12,
+     "EARLY_EXIT": 6,
+     "SL": 3
+    }
+   },
+   "dec": {
+    "trades": 9,
+    "wins": 4,
+    "losses": 5,
+    "buys": 3,
+    "cost": 20.35,
+    "net": -30.9,
+    "dd": 31.9,
+    "average_win": 2.15,
+    "average_loss": -7.9,
+    "without_best_day": -31.7,
+    "profit_factor": 0.218,
+    "exits": {
+     "SPM": 8,
+     "EARLY_EXIT": 1
+    }
+   },
+   "all": {
+    "trades": 30,
+    "wins": 16,
+    "losses": 14,
+    "buys": 14,
+    "cost": 69.65,
+    "net": -80.6,
+    "dd": 84.2,
+    "average_win": 1.48,
+    "average_loss": -7.45,
+    "without_best_day": -85.3,
+    "profit_factor": 0.227,
+    "exits": {
+     "SPM": 20,
+     "EARLY_EXIT": 7,
+     "SL": 3
+    }
+   },
+   "sep": {
+    "trades": 40,
+    "wins": 22,
+    "losses": 18,
+    "buys": 15,
+    "cost": 85.15,
+    "net": -57.9,
+    "dd": 76.9,
+    "average_win": 2.51,
+    "average_loss": -6.28,
+    "without_best_day": -67.4,
+    "profit_factor": 0.488,
+    "exits": {
+     "SPM": 20,
+     "EARLY_EXIT": 13,
+     "SL": 5,
+     "TRAILING": 2
+    }
+   }
+  },
+  "strong": {
+   "oct": {
+    "trades": 9,
+    "wins": 3,
+    "losses": 6,
+    "buys": 5,
+    "cost": 19.3,
+    "net": -24.8,
+    "dd": 38.3,
+    "average_win": 3.87,
+    "average_loss": -6.07,
+    "without_best_day": -32.4,
+    "profit_factor": 0.319,
+    "exits": {
+     "TRAILING": 1,
+     "EARLY_EXIT": 2,
+     "SPM": 6
+    }
+   },
+   "nov": {
+    "trades": 13,
+    "wins": 8,
+    "losses": 5,
+    "buys": 8,
+    "cost": 30.85,
+    "net": -15.7,
+    "dd": 27.3,
+    "average_win": 1.25,
+    "average_loss": -5.14,
+    "without_best_day": -20.4,
+    "profit_factor": 0.389,
+    "exits": {
+     "SPM": 9,
+     "EARLY_EXIT": 4
+    }
+   },
+   "dec": {
+    "trades": 4,
+    "wins": 2,
+    "losses": 2,
+    "buys": 2,
+    "cost": 8.9,
+    "net": -13.2,
+    "dd": 19.1,
+    "average_win": 1.75,
+    "average_loss": -8.35,
+    "without_best_day": -14.2,
+    "profit_factor": 0.21,
+    "exits": {
+     "SPM": 4
+    }
+   },
+   "all": {
+    "trades": 17,
+    "wins": 10,
+    "losses": 7,
+    "buys": 10,
+    "cost": 39.75,
+    "net": -28.9,
+    "dd": 32.5,
+    "average_win": 1.35,
+    "average_loss": -6.06,
+    "without_best_day": -33.6,
+    "profit_factor": 0.318,
+    "exits": {
+     "SPM": 13,
+     "EARLY_EXIT": 4
+    }
+   },
+   "sep": {
+    "trades": 12,
+    "wins": 7,
+    "losses": 5,
+    "buys": 4,
+    "cost": 25.7,
+    "net": -20.3,
+    "dd": 21.9,
+    "average_win": 1.8,
+    "average_loss": -6.58,
+    "without_best_day": -25.2,
+    "profit_factor": 0.383,
+    "exits": {
+     "SPM": 7,
+     "EARLY_EXIT": 2,
+     "SL": 2,
+     "TRAILING": 1
+    }
+   }
+  },
+  "hold": {
+   "oct": {
+    "trades": 10,
+    "wins": 8,
+    "losses": 2,
+    "buys": 5,
+    "cost": 21.05,
+    "net": 5.4,
+    "dd": 21.7,
+    "average_win": 3.29,
+    "average_loss": -10.45,
+    "without_best_day": -12.6,
+    "profit_factor": 1.258,
+    "exits": {
+     "SPM": 4,
+     "SL": 1,
+     "EARLY_EXIT": 3,
+     "TP": 1,
+     "TRAILING": 1
+    }
+   },
+   "nov": {
+    "trades": 13,
+    "wins": 7,
+    "losses": 6,
+    "buys": 8,
+    "cost": 31.5,
+    "net": -30.0,
+    "dd": 41.1,
+    "average_win": 2.74,
+    "average_loss": -8.2,
+    "without_best_day": -37.0,
+    "profit_factor": 0.39,
+    "exits": {
+     "SPM": 7,
+     "SL": 2,
+     "TRAILING": 2,
+     "EARLY_EXIT": 2
+    }
+   },
+   "dec": {
+    "trades": 5,
+    "wins": 1,
+    "losses": 4,
+    "buys": 2,
+    "cost": 11.7,
+    "net": -11.0,
+    "dd": 22.8,
+    "average_win": 9.1,
+    "average_loss": -5.02,
+    "without_best_day": -16.4,
+    "profit_factor": 0.453,
+    "exits": {
+     "SPM": 4,
+     "TRAILING": 1
+    }
+   },
+   "all": {
+    "trades": 18,
+    "wins": 8,
+    "losses": 10,
+    "buys": 10,
+    "cost": 43.2,
+    "net": -41.0,
+    "dd": 59.5,
+    "average_win": 3.54,
+    "average_loss": -6.93,
+    "without_best_day": -48.0,
+    "profit_factor": 0.408,
+    "exits": {
+     "SPM": 11,
+     "SL": 2,
+     "TRAILING": 3,
+     "EARLY_EXIT": 2
+    }
+   }
+  },
+  "tight": {
+   "oct": {
+    "trades": 16,
+    "wins": 5,
+    "losses": 11,
+    "buys": 8,
+    "cost": 34.45,
+    "net": -69.6,
+    "dd": 82.1,
+    "average_win": 3.24,
+    "average_loss": -7.8,
+    "without_best_day": -77.2,
+    "profit_factor": 0.189,
+    "exits": {
+     "TRAILING": 1,
+     "EARLY_EXIT": 4,
+     "SPM": 6,
+     "SL": 5
+    }
+   },
+   "nov": {
+    "trades": 17,
+    "wins": 10,
+    "losses": 7,
+    "buys": 8,
+    "cost": 39.45,
+    "net": -32.7,
+    "dd": 43.4,
+    "average_win": 1.43,
+    "average_loss": -6.71,
+    "without_best_day": -37.4,
+    "profit_factor": 0.304,
+    "exits": {
+     "SPM": 9,
+     "EARLY_EXIT": 5,
+     "SL": 3
+    }
+   },
+   "dec": {
+    "trades": 8,
+    "wins": 4,
+    "losses": 4,
+    "buys": 3,
+    "cost": 17.85,
+    "net": -25.0,
+    "dd": 27.6,
+    "average_win": 2.15,
+    "average_loss": -8.4,
+    "without_best_day": -26.0,
+    "profit_factor": 0.256,
+    "exits": {
+     "SPM": 6,
+     "SL": 1,
+     "EARLY_EXIT": 1
+    }
+   },
+   "all": {
+    "trades": 25,
+    "wins": 14,
+    "losses": 11,
+    "buys": 11,
+    "cost": 57.3,
+    "net": -57.7,
+    "dd": 61.3,
+    "average_win": 1.64,
+    "average_loss": -7.33,
+    "without_best_day": -62.4,
+    "profit_factor": 0.284,
+    "exits": {
+     "SPM": 15,
+     "EARLY_EXIT": 6,
+     "SL": 4
+    }
+   }
+  },
+  "target": {
+   "oct": {
+    "trades": 19,
+    "wins": 6,
+    "losses": 13,
+    "buys": 11,
+    "cost": 40.65,
+    "net": -73.7,
+    "dd": 86.2,
+    "average_win": 3.02,
+    "average_loss": -7.06,
+    "without_best_day": -81.3,
+    "profit_factor": 0.197,
+    "exits": {
+     "TRAILING": 1,
+     "EARLY_EXIT": 4,
+     "SPM": 13,
+     "SL": 1
+    }
+   },
+   "nov": {
+    "trades": 21,
+    "wins": 12,
+    "losses": 9,
+    "buys": 11,
+    "cost": 49.3,
+    "net": -49.7,
+    "dd": 60.4,
+    "average_win": 1.26,
+    "average_loss": -7.2,
+    "without_best_day": -54.4,
+    "profit_factor": 0.233,
+    "exits": {
+     "SPM": 12,
+     "EARLY_EXIT": 6,
+     "SL": 3
+    }
+   },
+   "dec": {
+    "trades": 9,
+    "wins": 4,
+    "losses": 5,
+    "buys": 3,
+    "cost": 20.35,
+    "net": -30.9,
+    "dd": 31.9,
+    "average_win": 2.15,
+    "average_loss": -7.9,
+    "without_best_day": -31.7,
+    "profit_factor": 0.218,
+    "exits": {
+     "SPM": 8,
+     "EARLY_EXIT": 1
+    }
+   },
+   "all": {
+    "trades": 30,
+    "wins": 16,
+    "losses": 14,
+    "buys": 14,
+    "cost": 69.65,
+    "net": -80.6,
+    "dd": 84.2,
+    "average_win": 1.48,
+    "average_loss": -7.45,
+    "without_best_day": -85.3,
+    "profit_factor": 0.227,
+    "exits": {
+     "SPM": 20,
+     "EARLY_EXIT": 7,
+     "SL": 3
+    }
+   }
+  },
+  "london": {
+   "oct": {
+    "trades": 15,
+    "wins": 5,
+    "losses": 10,
+    "buys": 7,
+    "cost": 32.05,
+    "net": -57.2,
+    "dd": 69.7,
+    "average_win": 3.24,
+    "average_loss": -7.34,
+    "without_best_day": -64.8,
+    "profit_factor": 0.221,
+    "exits": {
+     "TRAILING": 1,
+     "EARLY_EXIT": 4,
+     "SPM": 9,
+     "SL": 1
+    }
+   },
+   "nov": {
+    "trades": 14,
+    "wins": 8,
+    "losses": 6,
+    "buys": 6,
+    "cost": 32.4,
+    "net": -35.1,
+    "dd": 43.2,
+    "average_win": 1.58,
+    "average_loss": -7.95,
+    "without_best_day": -39.8,
+    "profit_factor": 0.264,
+    "exits": {
+     "SPM": 7,
+     "EARLY_EXIT": 5,
+     "SL": 2
+    }
+   },
+   "dec": {
+    "trades": 6,
+    "wins": 3,
+    "losses": 3,
+    "buys": 3,
+    "cost": 13.5,
+    "net": -25.6,
+    "dd": 33.7,
+    "average_win": 1.43,
+    "average_loss": -9.97,
+    "without_best_day": -28.1,
+    "profit_factor": 0.144,
+    "exits": {
+     "SPM": 6
+    }
+   },
+   "all": {
+    "trades": 20,
+    "wins": 11,
+    "losses": 9,
+    "buys": 9,
+    "cost": 45.9,
+    "net": -60.7,
+    "dd": 67.2,
+    "average_win": 1.54,
+    "average_loss": -8.62,
+    "without_best_day": -65.4,
+    "profit_factor": 0.218,
+    "exits": {
+     "SPM": 13,
+     "EARLY_EXIT": 5,
+     "SL": 2
+    }
+   },
+   "sep": {
+    "trades": 22,
+    "wins": 15,
+    "losses": 7,
+    "buys": 8,
+    "cost": 46.6,
+    "net": -7.7,
+    "dd": 23.4,
+    "average_win": 2.71,
+    "average_loss": -6.91,
+    "without_best_day": -15.9,
+    "profit_factor": 0.841,
+    "exits": {
+     "EARLY_EXIT": 9,
+     "SPM": 9,
+     "SL": 2,
+     "TRAILING": 2
+    }
+   }
+  },
+  "ny": {
+   "oct": {
+    "trades": 3,
+    "wins": 0,
+    "losses": 3,
+    "buys": 3,
+    "cost": 6.35,
+    "net": -28.4,
+    "dd": 28.5,
+    "average_win": null,
+    "average_loss": -9.47,
+    "without_best_day": -28.4,
+    "profit_factor": -0.0,
+    "exits": {
+     "SPM": 1,
+     "SL": 2
+    }
+   },
+   "nov": {
+    "trades": 11,
+    "wins": 6,
+    "losses": 5,
+    "buys": 5,
+    "cost": 25.95,
+    "net": -22.6,
+    "dd": 30.7,
+    "average_win": 1.93,
+    "average_loss": -6.84,
+    "without_best_day": -27.3,
+    "profit_factor": 0.339,
+    "exits": {
+     "SPM": 6,
+     "EARLY_EXIT": 4,
+     "SL": 1
+    }
+   },
+   "dec": {
+    "trades": 5,
+    "wins": 2,
+    "losses": 3,
+    "buys": 1,
+    "cost": 10.95,
+    "net": -28.3,
+    "dd": 33.3,
+    "average_win": 1.65,
+    "average_loss": -10.53,
+    "without_best_day": -29.1,
+    "profit_factor": 0.104,
+    "exits": {
+     "SPM": 5
+    }
+   },
+   "all": {
+    "trades": 16,
+    "wins": 8,
+    "losses": 8,
+    "buys": 6,
+    "cost": 36.9,
+    "net": -50.9,
+    "dd": 51.9,
+    "average_win": 1.86,
+    "average_loss": -8.22,
+    "without_best_day": -55.6,
+    "profit_factor": 0.226,
+    "exits": {
+     "SPM": 11,
+     "EARLY_EXIT": 4,
+     "SL": 1
+    }
+   },
+   "sep": {
+    "trades": 18,
+    "wins": 11,
+    "losses": 7,
+    "buys": 9,
+    "cost": 38.2,
+    "net": -17.4,
+    "dd": 35.9,
+    "average_win": 3.44,
+    "average_loss": -7.89,
+    "without_best_day": -26.3,
+    "profit_factor": 0.685,
+    "exits": {
+     "SPM": 10,
+     "EARLY_EXIT": 6,
+     "TRAILING": 1,
+     "SL": 1
+    }
+   }
+  },
+  "overlap": {
+   "oct": {
+    "trades": 3,
+    "wins": 0,
+    "losses": 3,
+    "buys": 3,
+    "cost": 6.35,
+    "net": -28.4,
+    "dd": 28.5,
+    "average_win": null,
+    "average_loss": -9.47,
+    "without_best_day": -28.4,
+    "profit_factor": -0.0,
+    "exits": {
+     "SPM": 1,
+     "SL": 2
+    }
+   },
+   "nov": {
+    "trades": 10,
+    "wins": 6,
+    "losses": 4,
+    "buys": 4,
+    "cost": 23.55,
+    "net": -18.0,
+    "dd": 26.1,
+    "average_win": 1.93,
+    "average_loss": -7.4,
+    "without_best_day": -22.7,
+    "profit_factor": 0.392,
+    "exits": {
+     "SPM": 5,
+     "EARLY_EXIT": 4,
+     "SL": 1
+    }
+   },
+   "dec": {
+    "trades": 4,
+    "wins": 2,
+    "losses": 2,
+    "buys": 1,
+    "cost": 8.8,
+    "net": -22.5,
+    "dd": 33.0,
+    "average_win": 1.65,
+    "average_loss": -12.9,
+    "without_best_day": -25.0,
+    "profit_factor": 0.128,
+    "exits": {
+     "SPM": 4
+    }
+   },
+   "all": {
+    "trades": 14,
+    "wins": 8,
+    "losses": 6,
+    "buys": 5,
+    "cost": 32.35,
+    "net": -40.5,
+    "dd": 47.0,
+    "average_win": 1.86,
+    "average_loss": -9.23,
+    "without_best_day": -45.2,
+    "profit_factor": 0.269,
+    "exits": {
+     "SPM": 9,
+     "EARLY_EXIT": 4,
+     "SL": 1
+    }
+   },
+   "sep": {
+    "trades": 11,
+    "wins": 8,
+    "losses": 3,
+    "buys": 7,
+    "cost": 23.25,
+    "net": 6.4,
+    "dd": 16.6,
+    "average_win": 3.56,
+    "average_loss": -7.37,
+    "without_best_day": -1.8,
+    "profit_factor": 1.29,
+    "exits": {
+     "EARLY_EXIT": 4,
+     "SPM": 5,
+     "TRAILING": 1,
+     "SL": 1
+    }
+   }
+  },
+  "failed": {
+   "oct": {
+    "trades": 20,
+    "wins": 5,
+    "losses": 15,
+    "buys": 11,
+    "cost": 42.9,
+    "net": -61.8,
+    "dd": 74.0,
+    "average_win": 3.1,
+    "average_loss": -5.15,
+    "without_best_day": -69.4,
+    "profit_factor": 0.201,
+    "exits": {
+     "TRAILING": 1,
+     "EARLY_EXIT": 3,
+     "BACK_INSIDE": 14,
+     "SPM": 2
+    }
+   },
+   "nov": {
+    "trades": 21,
+    "wins": 12,
+    "losses": 9,
+    "buys": 11,
+    "cost": 49.25,
+    "net": -26.8,
+    "dd": 37.5,
+    "average_win": 1.26,
+    "average_loss": -4.66,
+    "without_best_day": -31.5,
+    "profit_factor": 0.36,
+    "exits": {
+     "SPM": 8,
+     "BACK_INSIDE": 7,
+     "EARLY_EXIT": 6
+    }
+   },
+   "dec": {
+    "trades": 10,
+    "wins": 3,
+    "losses": 7,
+    "buys": 3,
+    "cost": 22.45,
+    "net": -36.2,
+    "dd": 37.2,
+    "average_win": 1.33,
+    "average_loss": -5.74,
+    "without_best_day": -36.2,
+    "profit_factor": 0.1,
+    "exits": {
+     "BACK_INSIDE": 6,
+     "SPM": 4
+    }
+   },
+   "all": {
+    "trades": 31,
+    "wins": 15,
+    "losses": 16,
+    "buys": 14,
+    "cost": 71.7,
+    "net": -63.0,
+    "dd": 66.6,
+    "average_win": 1.27,
+    "average_loss": -5.13,
+    "without_best_day": -67.7,
+    "profit_factor": 0.233,
+    "exits": {
+     "SPM": 12,
+     "BACK_INSIDE": 13,
+     "EARLY_EXIT": 6
+    }
+   }
+  },
+  "ai_exit": {
+   "oct": {
+    "trades": 18,
+    "wins": 2,
+    "losses": 16,
+    "buys": 10,
+    "cost": 38.45,
+    "net": -82.8,
+    "dd": 92.8,
+    "average_win": 4.05,
+    "average_loss": -5.68,
+    "without_best_day": -90.4,
+    "profit_factor": 0.089,
+    "exits": {
+     "TRAILING": 1,
+     "EUR_AI_EXIT": 9,
+     "SPM": 7,
+     "EARLY_EXIT": 1
+    }
+   },
+   "nov": {
+    "trades": 21,
+    "wins": 8,
+    "losses": 13,
+    "buys": 11,
+    "cost": 49.05,
+    "net": -46.2,
+    "dd": 49.4,
+    "average_win": 0.9,
+    "average_loss": -4.11,
+    "without_best_day": -48.9,
+    "profit_factor": 0.135,
+    "exits": {
+     "SPM": 6,
+     "EUR_AI_EXIT": 10,
+     "EARLY_EXIT": 3,
+     "SL": 2
+    }
+   },
+   "dec": {
+    "trades": 10,
+    "wins": 4,
+    "losses": 6,
+    "buys": 3,
+    "cost": 22.4,
+    "net": -27.8,
+    "dd": 28.8,
+    "average_win": 2.08,
+    "average_loss": -6.02,
+    "without_best_day": -27.8,
+    "profit_factor": 0.23,
+    "exits": {
+     "EUR_AI_EXIT": 3,
+     "SPM": 6,
+     "EARLY_EXIT": 1
+    }
+   },
+   "all": {
+    "trades": 31,
+    "wins": 12,
+    "losses": 19,
+    "buys": 14,
+    "cost": 71.45,
+    "net": -74.0,
+    "dd": 77.6,
+    "average_win": 1.29,
+    "average_loss": -4.71,
+    "without_best_day": -76.7,
+    "profit_factor": 0.173,
+    "exits": {
+     "SPM": 12,
+     "EUR_AI_EXIT": 13,
+     "EARLY_EXIT": 4,
+     "SL": 2
+    }
+   }
+  },
+  "technical": {
+   "oct": {
+    "trades": 127,
+    "wins": 60,
+    "losses": 67,
+    "buys": 58,
+    "cost": 273.85,
+    "net": -267.4,
+    "dd": 283.3,
+    "average_win": 3.59,
+    "average_loss": -7.2,
+    "without_best_day": -293.2,
+    "profit_factor": 0.446,
+    "exits": {
+     "SPM": 64,
+     "EARLY_EXIT": 39,
+     "SL": 16,
+     "TRAILING": 8
+    }
+   },
+   "nov": {
+    "trades": 115,
+    "wins": 59,
+    "losses": 56,
+    "buys": 45,
+    "cost": 287.26,
+    "net": -234.16,
+    "dd": 248.76,
+    "average_win": 2.4,
+    "average_loss": -6.71,
+    "without_best_day": -256.76,
+    "profit_factor": 0.377,
+    "exits": {
+     "SPM": 66,
+     "SL": 9,
+     "EARLY_EXIT": 32,
+     "AIRA": 1,
+     "TRAILING": 6,
+     "TP": 1
+    }
+   },
+   "dec": {
+    "trades": 47,
+    "wins": 21,
+    "losses": 26,
+    "buys": 16,
+    "cost": 108.05,
+    "net": -115.8,
+    "dd": 132.3,
+    "average_win": 4.2,
+    "average_loss": -7.85,
+    "without_best_day": -124.4,
+    "profit_factor": 0.433,
+    "exits": {
+     "SPM": 29,
+     "EARLY_EXIT": 11,
+     "TP": 1,
+     "SL": 3,
+     "TRAILING": 1,
+     "AIRA": 1,
+     "BREAKEVEN": 1
+    }
+   },
+   "all": {
+    "trades": 162,
+    "wins": 80,
+    "losses": 82,
+    "buys": 61,
+    "cost": 395.31,
+    "net": -349.96,
+    "dd": 369.16,
+    "average_win": 2.87,
+    "average_loss": -7.07,
+    "without_best_day": -372.56,
+    "profit_factor": 0.396,
+    "exits": {
+     "SPM": 95,
+     "SL": 12,
+     "EARLY_EXIT": 43,
+     "AIRA": 2,
+     "TRAILING": 7,
+     "TP": 2,
+     "BREAKEVEN": 1
+    }
+   }
+  },
+  "strong_technical": {
+   "oct": {
+    "trades": 70,
+    "wins": 33,
+    "losses": 37,
+    "buys": 32,
+    "cost": 150.75,
+    "net": -149.9,
+    "dd": 161.3,
+    "average_win": 3.64,
+    "average_loss": -7.3,
+    "without_best_day": -177.7,
+    "profit_factor": 0.445,
+    "exits": {
+     "SPM": 35,
+     "SL": 9,
+     "EARLY_EXIT": 19,
+     "TRAILING": 7
+    }
+   },
+   "nov": {
+    "trades": 61,
+    "wins": 31,
+    "losses": 30,
+    "buys": 27,
+    "cost": 144.0,
+    "net": -94.5,
+    "dd": 110.0,
+    "average_win": 2.5,
+    "average_loss": -5.74,
+    "without_best_day": -115.9,
+    "profit_factor": 0.451,
+    "exits": {
+     "SPM": 39,
+     "EARLY_EXIT": 15,
+     "SL": 3,
+     "TRAILING": 3,
+     "TP": 1
+    }
+   },
+   "dec": {
+    "trades": 27,
+    "wins": 14,
+    "losses": 13,
+    "buys": 9,
+    "cost": 61.6,
+    "net": -48.6,
+    "dd": 75.0,
+    "average_win": 4.19,
+    "average_loss": -8.25,
+    "without_best_day": -64.3,
+    "profit_factor": 0.547,
+    "exits": {
+     "SPM": 14,
+     "TP": 1,
+     "SL": 3,
+     "EARLY_EXIT": 8,
+     "BREAKEVEN": 1
+    }
+   },
+   "all": {
+    "trades": 88,
+    "wins": 45,
+    "losses": 43,
+    "buys": 36,
+    "cost": 205.6,
+    "net": -143.1,
+    "dd": 160.7,
+    "average_win": 3.03,
+    "average_loss": -6.5,
+    "without_best_day": -164.5,
+    "profit_factor": 0.488,
+    "exits": {
+     "SPM": 53,
+     "EARLY_EXIT": 23,
+     "SL": 6,
+     "TRAILING": 3,
+     "TP": 2,
+     "BREAKEVEN": 1
+    }
+   },
+   "sep": {
+    "trades": 59,
+    "wins": 27,
+    "losses": 32,
+    "buys": 18,
+    "cost": 126.5,
+    "net": -132.8,
+    "dd": 135.4,
+    "average_win": 2.23,
+    "average_loss": -6.03,
+    "without_best_day": -152.7,
+    "profit_factor": 0.312,
+    "exits": {
+     "SPM": 32,
+     "EARLY_EXIT": 15,
+     "SL": 9,
+     "TRAILING": 3
+    }
+   }
+  },
+  "timeout": {
+   "oct": {
+    "trades": 20,
+    "wins": 2,
+    "losses": 18,
+    "buys": 12,
+    "cost": 43.05,
+    "net": -69.5,
+    "dd": 80.3,
+    "average_win": 4.8,
+    "average_loss": -4.39,
+    "without_best_day": -77.1,
+    "profit_factor": 0.121,
+    "exits": {
+     "TRAILING": 1,
+     "NO_PROGRESS": 18,
+     "EARLY_EXIT": 1
+    }
+   },
+   "nov": {
+    "trades": 21,
+    "wins": 8,
+    "losses": 13,
+    "buys": 11,
+    "cost": 49.15,
+    "net": -50.6,
+    "dd": 53.2,
+    "average_win": 0.93,
+    "average_loss": -4.46,
+    "without_best_day": -53.3,
+    "profit_factor": 0.128,
+    "exits": {
+     "SPM": 5,
+     "NO_PROGRESS": 12,
+     "EARLY_EXIT": 3,
+     "SL": 1
+    }
+   },
+   "dec": {
+    "trades": 10,
+    "wins": 2,
+    "losses": 8,
+    "buys": 3,
+    "cost": 22.5,
+    "net": -33.4,
+    "dd": 34.0,
+    "average_win": 0.75,
+    "average_loss": -4.36,
+    "without_best_day": -33.4,
+    "profit_factor": 0.043,
+    "exits": {
+     "NO_PROGRESS": 8,
+     "SPM": 2
+    }
+   },
+   "all": {
+    "trades": 31,
+    "wins": 10,
+    "losses": 21,
+    "buys": 14,
+    "cost": 71.65,
+    "net": -84.0,
+    "dd": 87.2,
+    "average_win": 0.89,
+    "average_loss": -4.42,
+    "without_best_day": -86.7,
+    "profit_factor": 0.096,
+    "exits": {
+     "SPM": 7,
+     "NO_PROGRESS": 20,
+     "EARLY_EXIT": 3,
+     "SL": 1
+    }
+   },
+   "sep": {
+    "trades": 40,
+    "wins": 8,
+    "losses": 32,
+    "buys": 15,
+    "cost": 85.45,
+    "net": -69.4,
+    "dd": 76.4,
+    "average_win": 3.43,
+    "average_loss": -3.02,
+    "without_best_day": -74.2,
+    "profit_factor": 0.283,
+    "exits": {
+     "NO_PROGRESS": 31,
+     "EARLY_EXIT": 3,
+     "SPM": 5,
+     "TRAILING": 1
+    }
+   }
+  }
+ }
+}

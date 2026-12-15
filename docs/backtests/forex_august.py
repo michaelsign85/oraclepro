@@ -65,12 +65,21 @@ class Quotes:
         i=self.i if first else self.j-1
         return float(self.bid[i]),float(self.ask[i]-self.bid[i])
 
+    @staticmethod
+    def observe(p,prices):
+        # Executable side until the first stop/target tick, never the whole exit bar.
+        change=p['sign']*(prices-p['entry'])*p['volume']*100000
+        p['mfe']=max(p.get('mfe',0.),float(change.max()))
+        p['mae']=min(p.get('mae',0.),float(change.min()))
+
     def hit(self,p,slip):
         side=p['sign']
         prices=(self.bid if side==1 else self.ask)[self.i:self.j]
         stop=side*(prices-p['sl'])<=1e-10
         tp=side*(prices-p['tp'])>=-1e-10
         hits=np.flatnonzero(stop|tp)
+        if getattr(self,'track_eur',False):
+            self.observe(p,prices[:hits[0]+1] if len(hits) else prices)
         if not len(hits):
             return None
         j=hits[0]
@@ -132,7 +141,9 @@ def simulate(pair,rule,cost,channel=None,period=5):
             channel.close()
 
 
-def simulate_path(pair,rule,cost,channel,period=5,*,gate=None,output_label=None,proposals=None,exit_check=None,fixed_entries=False):
+def simulate_path(pair,rule,cost,channel,period=5,*,gate=None,output_label=None,proposals=None,exit_check=None,fixed_entries=False,track_eur=False,eur_levels=None):
+    if track_eur and (pair!='EURUSD' or proposals is None or not (output_label or '').startswith('combined-full-exit-eur-')):
+        raise ValueError('EURUSD excursions require a separate experiment')
     if exit_check is not None and (proposals is None or not callable(exit_check) or not (output_label or '').startswith('combined-full-exit-')):
         raise ValueError('Exit experiments require routed proposals and a dedicated label')
     if fixed_entries and exit_check is None:
@@ -142,8 +153,15 @@ def simulate_path(pair,rule,cost,channel,period=5,*,gate=None,output_label=None,
     from modules.ai_brain import LSTMPredictor
     LSTMPredictor._setup_gpu=lambda self:None
     settings,markets=fx.inputs()
+    if eur_levels is not None:
+        if not track_eur or len(eur_levels)!=2 or not all(np.isfinite(v) and v>0 for v in eur_levels):
+            raise ValueError('Invalid EURUSD study levels')
+        from dataclasses import replace
+        settings=replace(settings,risk=replace(settings.risk,atr_sl_multiplier=eur_levels[0],
+                                               atr_tp_multiplier=eur_levels[1]))
     market=markets[pair]
     tape=Quotes(pair,market['specs']['point'],cost=='stress',channel)
+    tape.track_eur=track_eur
     with np.load(ROOT/f'{pair}.npz') as data:
         scores=dict(zip(data['times'],data['scores']))
     entry_scores=scores

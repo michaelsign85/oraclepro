@@ -4,6 +4,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 
 - [Avanços e situação atual do Oracle Pro](avancos-oraclepro.md)
 - [Acesso, diagnóstico e manutenção na Hostinger](operacao-hostinger.md)
+- [EURUSD com rompimento, confirmação e saídas no M15](backtests/2026-12-15-eurusd-rompimentos.md)
 - [Forex com XGBoost por par e teste de estratégias individuais](backtests/2026-12-15-forex-pares.md)
 - [Forex com sessão ampliada, saídas antecipadas e margem para custos](backtests/2026-12-15-forex-sessao.md)
 - [Forex com seleção de estratégias por regime e XGBoost](backtests/2026-12-15-forex-orquestrador.md)
