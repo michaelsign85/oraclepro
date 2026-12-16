@@ -116,6 +116,11 @@ class DashboardTest(unittest.TestCase):
                 self.assertNotIn('study',res.json)
                 self.assertNotIn('secret',res.text)
             self.assertEqual(len(res.json['rows']),3)
+            with patch.object(self.monitor,'ADAPTIVE',feed/'adaptive.json'):
+                for stamp,expected in [(now-5500,'stale'),(now,'ok')]:
+                    (feed/'adaptive.json').write_text(json.dumps(dict(at=stamp,status='ok',items=[])))
+                    response=self.client.get('/quantlab/alerts',headers={'Authorization':'Bearer owner'})
+                    self.assertEqual(response.json['adaptive']['status'],expected)
             self.assertEqual(self.client.post('/quantlab/alerts').status_code,405)
             with patch.object(self.monitor, 'SELECTION', feed/'selection.json'):
                 current=feed/'selection.json'

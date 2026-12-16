@@ -4,7 +4,12 @@ const html=cp.execFileSync('python',['-B','-c',"from jinja2 import Environment,F
 const now=1797393600;
 const row={arm:'F',level:2,closed:15,streak:0,dd:1.3,prior:.4,recent:-.2};
 const event={...row,rule:'decline',start:now-3600,maximum:2};
+const figures={buys:4,buy_net:-3,net:23,cost:3,dd:2.5};
+const paired={control:figures,candidate:figures,changed:2};
+const results={base:{F:paired,E:paired},stress:{F:paired,E:paired}};
 const sample={now,stamp:now,issues:[],pending:false,minimum:15,done:false,
+    adaptive:{at:now,status:'ok',remaining:true,items:[{id:'fixture',created:now,first:now,training:3200,calibration:280,cutoff:now,
+        cause:'initial',verdicts:{F:'collecting',E:'collecting'},trial:{stamp:now,results,hours:10,signals:3}}],pilot:{start:now-86400,end:now,results}},
     rows:[row,...['SELL','E','Orquestrador'].map(arm=>({...row,arm,closed:0,level:0,prior:null,recent:null,dd:0}))],
     alerts:[event],history:[{...event,arm:'SELL',resolved:now}]};
 (async()=>{
@@ -35,6 +40,11 @@ const sample={now,stamp:now,issues:[],pending:false,minimum:15,done:false,
  assert.match(await p.$eval('#watch-link',e=>e.textContent),/Crítico/);
  await p.click('#watch-link');
  await p.waitForSelector('#page-alerts.active');
+ assert.match(await p.$eval('#watch-models',e=>e.innerText),/3200 exemplos/);
+ await p.click('#watch-models summary');
+ assert.equal(await p.$$eval('#watch-models tbody tr',e=>e.length),8);
+ await p.click('#watch-pilot summary');
+ assert.match(await p.$eval('#watch-backtest',e=>e.innerText),/Estresse/);
  assert.equal(await p.$$eval('#watch-cards article',els=>els.length),4);
  assert.match(await p.$eval('#watch-active',e=>e.innerText),/0,40 R → -0,20 R/);
  assert.equal(await p.$$eval('#watch-history tbody tr',els=>els.length),1);
@@ -48,6 +58,7 @@ const sample={now,stamp:now,issues:[],pending:false,minimum:15,done:false,
  assert.match(await p.$eval('#watch-issues',e=>e.innerText),/atrasada/);
  assert.equal(await p.$eval('#watch-active',e=>e.textContent),'');
  await p.click('#oracle-logout');
+ assert.equal(await p.$eval('#watch-models',e=>e.textContent),'');
  assert.equal(await p.$eval('#watch-link',e=>e.textContent),'');
  assert.equal(await p.$eval('#watch-issues',e=>e.textContent),'');
  assert.ok(requests>=2);

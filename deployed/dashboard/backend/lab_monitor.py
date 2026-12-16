@@ -9,6 +9,20 @@ import strategy_alerts
 
 FEED = Path('/run/quantlab')
 SELECTION = Path('/run/selection/selection.json')
+ADAPTIVE = Path('/run/adaptive/status.json')
+
+
+def candidates(now):
+    try:
+        with ADAPTIVE.open('rb') as source:
+            raw=source.read(262145)
+        if len(raw)<=262144:
+            data=json.loads(raw)
+            if data.get('done') or 0<=now-data['at']<=5400:
+                return data
+    except (OSError, TypeError, ValueError, AttributeError, KeyError, RecursionError):
+        pass
+    return dict(status='stale')
 
 
 def read(name, limit):
@@ -64,6 +78,9 @@ def serve(user, *, alerts=False):
             response = snapshot(incremental=not alerts)
             if alerts:
                 response = strategy_alerts.report(response)
+                response['adaptive'] = candidates(response['now'])
+                if response['adaptive']['status']!='ok':
+                    response['issues'].append('Treino isolado em espera ou indisponível. Modelos originais preservados.')
             status = 200
         except (OSError, TypeError, KeyError, ValueError, RecursionError, OverflowError):
             response, status = dict(error='Leitura indisponível'),503

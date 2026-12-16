@@ -22,4 +22,10 @@
 #watch-issues p,#watch-active article{background:#182434;border-radius:6px;padding:12px 16px;margin:10px 0;border-left:3px solid currentColor;font-size:14px}
 #watch-active article p{color:#e2ecfb;margin-top:4px}
 #watch-active{margin-bottom:16px}
+#watch-training{margin:6px 0 14px}
+#watch-models article{background:#18283e;border-radius:8px;padding:12px 16px;margin-top:8px;font-size:14px}
+#watch-models progress{display:block;width:100%;accent-color:#59cabe;height:5px;margin:9px 0}
+#watch-models small{display:block;overflow-wrap:anywhere}
+#watch-adaptive .ql-guide{margin-bottom:2px}
+#watch-adaptive .ql-scroll td:first-child{background:#142134}
 @media(max-width:640px){ #page-alerts{padding:14px}.main:has(#page-alerts.active) .header{padding:10px 14px;gap:10px}.main:has(#page-alerts.active) .header-title{font-size:15px}}

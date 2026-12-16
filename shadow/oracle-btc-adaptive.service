@@ -1,0 +1,16 @@
+[Unit]
+Description=QuantLab independent XGBoost challenger supervisor
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/oracle-btc-adaptive/adaptive_manager.py
+TimeoutStartSec=720
+ProtectSystem=strict
+ReadWritePaths=/opt/oracle-btc-adaptive
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+Nice=15
+UMask=0077
+MemoryMax=100M

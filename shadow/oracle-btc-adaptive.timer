@@ -1,0 +1,10 @@
+[Unit]
+Description=Review BTC challenger after each hourly observation
+
+[Timer]
+OnCalendar=*-*-* *:08:20 UTC
+AccuracySec=5s
+Unit=oracle-btc-adaptive.service
+
+[Install]
+WantedBy=timers.target

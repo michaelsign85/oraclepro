@@ -62,7 +62,64 @@ globalThis.createStrategyAlerts = function(signOut) {
         }
         el('history').replaceChildren(table);
     }
+    function comparison(results) {
+        const table=node('table');
+        const head=table.createTHead().insertRow();
+        for(const title of ['Carteira','Custos','Versão','Compras','Líquido BUY','Líquido total','Custo incluído','Drawdown','Entradas distintas']) head.append(node('th',title));
+        const body=table.createTBody();
+        for(const mode of ['base','stress']) for(const arm of ['F','E']) {
+            const pair=results[mode][arm];
+            for(const key of ['control','candidate']) {
+                const s=pair[key],tr=body.insertRow();
+                for(const value of [arm,mode==='base'?'Base':'Estresse',key==='control'?'Original':'Candidato',s.buys,
+                    ...[s.buy_net,s.net,s.cost].map(v=>'US$ '+decimal.format(v)),decimal.format(s.dd)+'%',key==='control'?'—':pair.changed]) tr.append(node('td',value));
+            }
+        }
+        return table;
+    }
+    let trainedAt;
+    function training(d) {
+        if(d?.status==='ok' && d.at && d.at===trainedAt) return;
+        trainedAt=null;
+        el('adaptive').hidden=true;
+        for(const key of ['models','training','period','backtest']) el(key).replaceChildren();
+        if(!d || d.status!=='ok') return;
+        const labels={collecting:'Em observação',insufficient:'Amostra insuficiente',gaps:'Lacunas',rejected:'Reprovado',review:'Aguardando revisão'};
+        const reason={initial:'Treino inicial',weekly:'Treino semanal'};
+        el('training').textContent='Última verificação '+time(d.at)+' · '+
+            (d.done?'Estudo encerrado':d.remaining?'Novo treino semanal ou por alerta de compras, com intervalo mínimo de 72 h.':'Janela restante insuficiente para iniciar outra validação.');
+        for(const e of [...d.items].reverse()) {
+            const box=node('article'), t=e.trial;
+            const hours=t?.hours||0;
+            box.append(node('b',(reason[e.cause]||'Alerta '+e.cause)+' · '+e.id),
+                node('small',time(e.created)+' · '+e.training+' exemplos de treino · '+e.calibration+' de calibração'),
+                node('small','Dados até '+time(e.cutoff)+' · Avaliação desde '+time(e.first)));
+            const progress=node('progress');
+            progress.max=336;
+            progress.value=hours;
+            progress.setAttribute('aria-label','Horas de validação');
+            box.append(progress,node('small',hours+' / 336 horas · '+(t?.signals||0)+' sinais de compra · '+(t?.missed||0)+' horas perdidas'));
+            box.append(node('p',['F','E'].map(a=>a+' · '+labels[e.verdicts[a]]).join('   /   ')));
+            if(t) {
+                const details=node('details'), view=node('div');
+                details.className='ql-guide';
+                view.className='ql-scroll';
+                view.append(comparison(t.results));
+                details.append(node('summary','Comparar com os originais · '+time(t.stamp)),view);
+                box.append(details);
+            }
+            el('models').append(box);
+        }
+        el('pilot').hidden=!d.pilot;
+        if(d.pilot) {
+            el('period').textContent=time(d.pilot.start)+' até '+time(d.pilot.end)+' · Manaus. Este teste usa um modelo anterior treinado para a época. Só a validação futura mede o novo candidato.';
+            el('backtest').append(comparison(d.pilot.results));
+        }
+        el('adaptive').hidden=false;
+        trainedAt=d.at;
+    }
     function render(d) {
+        training(d.adaptive);
         const first=d.alerts[0];
         const count=d.alerts.length+d.issues.length;
         banner(count,first?.level||1,first?states[first.level]+' · '+first.arm+' · '+titles[first.rule]:d.issues[0]);
@@ -83,6 +140,7 @@ globalThis.createStrategyAlerts = function(signOut) {
         renderHistory();
     }
     function clear() {
+        training(null);
         el('body').hidden=true;
         history=[];
         for(const id of ['issues','time','active','summary','cards','history']) el(id).replaceChildren();
