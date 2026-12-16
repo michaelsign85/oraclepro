@@ -15,6 +15,27 @@
         </div>
         <div class="ql-line ql-sub"><span id="ql-dates"></span><span id="ql-hours"></span></div>
         <progress id="ql-progress" max="720" value="0" aria-label="Horas de observação"></progress>
+        <section class="ql-journal ql-observer" aria-labelledby="ql-observer-title">
+            <div class="ql-line">
+                <h3 id="ql-observer-title">Orquestrador de estratégias</h3>
+                <span class="ql-kicker">OBSERVAÇÃO · SEM ORDENS</span>
+            </div>
+            <p id="ql-observer-status" role="status"></p>
+            <div id="ql-observer-body" hidden>
+                <div id="ql-observer-metrics"></div>
+                <p id="ql-observer-note" class="ql-sub"></p>
+                <details class="ql-guide">
+                    <summary>Comparar por regime e direção</summary>
+                    <p>Até 20 saídas por carteira, regime e direção. R é o risco inicial da posição. O teto é uma fração da posição virtual antes de verificar sinal, spread e vaga.</p>
+                    <div id="ql-matrix" class="ql-scroll"></div>
+                </details>
+                <details class="ql-guide">
+                    <summary>Decisões por hora e resultados</summary>
+                    <p>As decisões consideram apenas saídas confirmadas até aquela hora. A fração se aplica à posição original, com custos proporcionais. Uma nova entrada só é simulada quando a anterior termina.</p>
+                    <div id="ql-choices" class="ql-scroll"></div>
+                </details>
+            </div>
+        </section>
         <div id="ql-cards"></div>
         <div class="ql-line ql-sub"><span id="ql-delta"></span><span>US$ 10.000 iniciais por carteira · Horário de Manaus</span></div>
         <section class="ql-journal">

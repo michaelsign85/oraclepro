@@ -214,6 +214,50 @@ globalThis.createBtcLab = function (signOut) {
         setTimeout(()=>URL.revokeObjectURL(url),1500);
     });
 
+    let selector;
+    function resetSelector() {
+        selector=null;
+        el('observer-body').hidden=true;
+        for (const id of ['observer-status','observer-metrics','observer-note','matrix','choices']) el(id).replaceChildren();
+    }
+    function displaySelector(data) {
+        if (!state || selector?.revision!==revision) resetSelector();
+        if (data.selector?.revision===revision && revision && data.selector.stamp===state?.stamp) {
+            selector=data.selector;
+            const {log,table,first,net,cost,active,floating,closed,trend}=selector;
+            const last=log.at(-1);
+            const metrics=el('observer-metrics');
+            metrics.replaceChildren();
+            function metric(label,value,cls) {
+                const box=node('div');
+                box.append(node('small',label),node('b',value,cls));
+                metrics.append(box);
+            }
+            metric('Regime H1',trend||'—');
+            metric('Última decisão',last?(last.arm||'Ficar de fora'):'Aguardando');
+            metric('Fração da entrada',last?last.weight+'%':'—');
+            metric('Encerradas',String(closed));
+            metric('Líquido simulado',closed?usd(net):'—',sign(net));
+            metric('Custos incluídos',closed?usd(cost):'—');
+            metric('Flutuante M15',active?usd(floating):'—',sign(floating));
+            el('observer-note').textContent=last?stamp(last.at)+' · '+last.why+' · '+log.length+' avaliações desde '+stamp(first):
+                'Início previsto em '+stamp(first)+'. Horas anteriores servem apenas como contexto.';
+            const side=n=>n===1?'BUY':n===-1?'SELL':'—';
+            reviewTable('matrix',['Regime','Lado','Carteira','Saídas','Média em R','Teto','Critério'],
+                table.map(t=>[t.trend,side(t.side),t.arm,String(t.n),t.mean==null?'—':num(t.mean,3),t.weight+'%',
+                    t.pause?'Pausa até '+stamp(t.pause):t.why]));
+            reviewTable('choices',['Hora H1','Regime','Seleção','Fração','Motivo','Líquido'],
+                [...log].reverse().map(t=>[stamp(t.at),t.trend,t.arm?t.arm+' · '+side(t.side):'Fora',t.weight+'%',t.why,
+                    t.net??(t.arm?'Aberta':'—')]));
+        }
+        const ready=selector && (phase==='done'||phase==='ok');
+        el('observer-body').hidden=!ready;
+        el('observer-status').textContent=phase!=='ok' && phase!=='done'?'Coleta indisponível. Avaliação suspensa.':
+            !selector?'Aguardando o relatório da mesma leitura M15.':
+            phase==='done'?'Estudo encerrado · histórico final':
+            state.stamp>=state.until?'Janela de entradas encerrada':'Seleção por regras · uma posição virtual por vez';
+    }
+
     function render(data) {
         phase=data.phase;
         if (data.study) {
@@ -226,6 +270,7 @@ globalThis.createBtcLab = function (signOut) {
             clearReport();
         }
         reviewStatus();
+        displaySelector(data);
         tick=data.phase==='ok'?data.tick:null;
         const healthy=Boolean(tick);
         el('status').dataset.ok=String(healthy);
@@ -249,6 +294,7 @@ globalThis.createBtcLab = function (signOut) {
     }
 
     function close() {
+        resetSelector();
         clearReport();
         el('top').value='1';
         request?.abort();
@@ -270,7 +316,10 @@ globalThis.createBtcLab = function (signOut) {
         request=current;
         const timeout=setTimeout(()=>current.abort(),11000);
         try {
-            const resp=await fetch('/quantlab/btc'+(revision?'?since='+encodeURIComponent(revision):''),{
+            const params=new URLSearchParams();
+            if(revision) params.set('since',revision);
+            if(selector) params.set('observer',selector.revision);
+            const resp=await fetch('/quantlab/btc'+(revision?'?'+params:''),{
                 cache:'no-store',redirect:'error',signal:current.signal,headers:{Authorization:'Bearer '+token}
             });
             if(current!==request) return;

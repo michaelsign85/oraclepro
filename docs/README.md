@@ -7,6 +7,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 - [Risco e capital · limites e simulação conjunta](risco-capital.md)
 - [Desempenho da IA · vetos, saídas e acertos por modelo](desempenho-ia.md)
 - [BTCUSD · validação prospectiva de F, SELL e E na VPS](btc-shadow.md)
+- [BTCUSD · orquestrador de estratégias em observação](orquestrador-btc.md)
 - [EURUSD com risco fixo, ADX crescente e saída parcial](backtests/2026-12-15-eurusd-risco-fixo.md)
 - [EURUSD com ADX, ATR, tendência H1 e alvos de 1,5R a 2,5R](backtests/2026-12-15-eurusd-filtros.md)
 - [EURUSD com reteste M15, confirmação M1, stop estrutural e alvo de 2R](backtests/2026-12-15-eurusd-reteste.md)

@@ -12,6 +12,9 @@ const trade={at:now-1800,side:1,qty:.05,entry:45000,initial:44500,stop:45001,tar
 for(const arm of ['F','SELL','E']) data.study.arms[arm]={opened:arm==='F'?1:0,closed:1,wins:1,floating:arm==='F'?4.2:0,realized:15,cost:2.2,dd_pct:1.8,buy:0,sell:15,trades:[{...trade,side:-1,at:now-7200,close_at:now-3600,reason:'TP',price:44700,net:15,swap:0,commission:0,spread:2,slippage:.2},...(arm==='F'?[trade]:[])]};
 Object.assign(data.study,{start:now-7200,until:now-7200+2592000,stamp:now,done:false});
 trade.at=now-3600;
+data.selector={stamp:now,revision:'first',first:now,net:0,closed:0,active:false,floating:0,cost:0,trend:'lateral',
+ table:[{trend:'baixa',side:-1,arm:'SELL',mean:.25,n:12,weight:100,why:'Teste'}],
+ log:[{at:now,trend:'lateral',side:0,weight:0,why:'sem sinal'}]};
 data.study.history=[
  {...data.study.history[0],at_s:now-7200,seen:now-7110,side:-1,ev:{},decision:Object.fromEntries(['F','SELL','E'].map(a=>[a,'entrada virtual']))},
  {...data.study.history[0],at_s:now-3600,seen:now-3525},
@@ -43,6 +46,9 @@ data.study.history=[
  await p.waitForSelector('#ql-cards article',{timeout:4500});
  assert.equal(await p.$$eval('#ql-cards article',e=>e.length),3);
  assert.match(await p.$eval('#ql-log',e=>e.innerText),/4,90/);
+ assert.match(await p.$eval('#ql-observer-metrics',e=>e.innerText),/Ficar de fora/);
+ await p.click('.ql-observer details summary');
+ assert.match(await p.$eval('#ql-matrix',e=>e.innerText),/0,250/);
  assert.match(await p.$eval('#ql-phase',e=>e.innerText),/Resultado parcial/);
  assert.match(await p.$eval('#ql-quality',e=>e.innerText),/3 \/ 3/);
  assert.equal(await p.$$eval('#ql-pairs tbody tr',e=>e.length),2);
@@ -63,9 +69,11 @@ data.study.history=[
  await p.click('#oracle-refresh');await p.waitForSelector('#ql-error:not([hidden])',{timeout:4000});
  assert.equal(await p.$eval('#ql-quote',e=>e.innerText),'—');
  assert.equal(await p.$eval('#ql-export',e=>e.disabled),true);
+ assert.equal(await p.$eval('#ql-observer-body',e=>e.hidden),true);
  assert.match(await p.$eval('#ql-phase',e=>e.innerText),/Última leitura/);
  await p.click('#oracle-logout'); assert.equal(await p.$eval('#ql-cards',e=>e.innerText),'');
  assert.equal(await p.$eval('#ql-pairs',e=>e.textContent),'');
+ assert.equal(await p.$eval('#ql-choices',e=>e.textContent),'');
  assert.deepEqual(errors,[]);
  console.log('desktop, mobile, pricing, decisions, filters, stale data, logout passed');
  } finally {await b.close()}

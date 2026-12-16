@@ -109,6 +109,15 @@ class DashboardTest(unittest.TestCase):
                 self.assertNotIn('secret',r.text)
                 self.assertNotIn('bars',r.text)
             self.assertEqual(set(r.json['study']['arms']),{'F','SELL','E'})
+            with patch.object(self.monitor, 'SELECTION', feed/'selection.json'):
+                current=feed/'selection.json'
+                for raw in ['{','{}',json.dumps(dict(revision='old', version=1))]:
+                    current.write_text(raw)
+                    self.assertIsNone(read().json['selector'])
+                current.write_text(json.dumps(dict(revision='a',version=1,stamp=now)))
+                self.assertEqual(read(suffix='?since=a').json['selector']['stamp'],now)
+                self.assertNotIn('selector',read(suffix='?since=a&observer=a').json)
+                self.assertNotIn('selector',read('other').json)
             self.assertNotIn('study',read(suffix='?since=a').json)
             self.assertEqual(self.client.post('/quantlab/btc').status_code,405)
             pulse.update(published=now-70)

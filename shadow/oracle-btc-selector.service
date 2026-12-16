@@ -1,0 +1,19 @@
+[Unit]
+Description=Oracle Pro BTC strategy observer
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/oracle-btc-selector/btc_selector.py
+DynamicUser=yes
+StateDirectory=oracle-btc-selector
+StateDirectoryMode=0755
+BindReadOnlyPaths=/opt/oracle-quantlab-panel/feed:/run/oracle-btc-input
+ProtectSystem=strict
+ProtectHome=true
+PrivateNetwork=true
+PrivateTmp=true
+NoNewPrivileges=true
+UMask=0077
+TimeoutStartSec=15
+MemoryMax=64M
+Nice=15

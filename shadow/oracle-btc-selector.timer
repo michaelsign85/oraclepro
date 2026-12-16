@@ -1,0 +1,10 @@
+[Unit]
+Description=Read the QuantLab projection each minute
+
+[Timer]
+OnCalendar=*-*-* *:*:40 UTC
+AccuracySec=2s
+Unit=oracle-btc-selector.service
+
+[Install]
+WantedBy=timers.target
