@@ -7,6 +7,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 - [Risco e capital · limites e simulação conjunta](risco-capital.md)
 - [Desempenho da IA · vetos, saídas e acertos por modelo](desempenho-ia.md)
 - [BTCUSD · validação prospectiva de F, SELL e E na VPS](btc-shadow.md)
+- [BTCUSD · teste independente da estratégia F na Deriv Demo](btc-demo-f.md)
 - [BTCUSD · orquestrador de estratégias em observação](orquestrador-btc.md)
 - [BTCUSD · alertas de deterioração e histórico de recuperação](alertas-btc.md)
 - [BTCUSD · retreinamento e validação dos candidatos XGBoost](aprendizado-btc.md)

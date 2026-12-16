@@ -40,6 +40,7 @@ class RiskManager:
 
     # Categorias com ativos de alta volatilidade que usam BB Profit Lock
     _VOLATILE_CATEGORIES = {"metals", "crypto"}
+    btc_managed = None
 
     def __init__(self, settings: Settings, executor: OrderExecutor) -> None:
         self._cfg = settings.risk
@@ -337,6 +338,8 @@ class RiskManager:
         positions = self._executor.get_open_positions()
 
         for pos in positions:
+            if self.btc_managed and self.btc_managed(pos):
+                continue
             activation_mult, _, _ = self._get_symbol_trail_params(pos.symbol)
 
             info = mt5.symbol_info(pos.symbol)
@@ -439,6 +442,8 @@ class RiskManager:
         tf = self._get_mt5_timeframe()
 
         for pos in positions:
+            if self.btc_managed and self.btc_managed(pos):
+                continue
             # Per-symbol overrides (ou global)
             _, activation_mult_sym, trail_atr_mult_sym = self._get_symbol_trail_params(pos.symbol)
             activation_mult = (
@@ -814,6 +819,8 @@ class RiskManager:
         early_symbol = self._settings.resolve_broker_symbol(gold.symbol) if gold_early_emergency else None
 
         # ── BB Profit Lock (metals/crypto) — executa ANTES do SPM ────
+        if self.btc_managed:
+            positions = [p for p in positions if not self.btc_managed(p)]
         bb_closed = self._bb_profit_lock(positions)
 
         tf = self._get_mt5_timeframe()

@@ -109,6 +109,17 @@ class TradingEngine:
         # ── Motor Restrito (Sidecar) ───────────────────
         self.auto_gold_engine = AutomaticGoldEngine(settings, self.collector, self.risk)
         self.gold_demo = None
+        self.btc_demo = None
+        btc_root = Path(__file__).parent/'btc-demo'
+        self.btc_trial = (btc_root/'enabled').is_file()
+        if self.btc_trial:
+            try:
+                import MetaTrader5 as mt5
+                from modules.btc_demo import BitcoinDemo
+                self.btc_demo = BitcoinDemo(mt5, Path('/state'), btc_root)
+                self.risk.btc_managed = self.btc_demo.managed
+            except Exception:
+                logger.exception('[BTCUSD] QuantLab F indisponível. Novas entradas bloqueadas.')
         if settings.automatic_gold.xgbDemo and automatic_gold(settings, 'XAUUSD'):
             try:
                 import MetaTrader5 as mt5
@@ -220,6 +231,11 @@ class TradingEngine:
                 # ── 2. Verificar limite de risco diário ──────────────────────
                 may_open = self.risk.check_daily_loss_limit()
                 self._track_closed_trades()
+                if self.btc_demo is not None:
+                    try:
+                        self.btc_demo.review(self.executor)
+                    except Exception:
+                        logger.exception('[BTCUSD] Falha na gestão M15. Stops do MT5 preservados.')
                 if not may_open:
                     logger.warning("Novas entradas bloqueadas pelo limite diário.")
                     self.orchestrator.on_risk_alert(self.risk.risk_summary())
@@ -344,6 +360,13 @@ class TradingEngine:
             if time.time() < eligible_at:
                 logger.info("[%s] Intervalo entre operações ativo até %s. Nova análise no próximo ciclo após esse horário.",
                             symbol, datetime.fromtimestamp(eligible_at).strftime("%H:%M:%S"))
+                return
+
+            if symbol == 'BTCUSD' and getattr(self, 'btc_trial', False):
+                if self.btc_demo is None:
+                    logger.error('[BTCUSD] Sinal bloqueado | QuantLab F indisponível')
+                elif self.btc_demo.enter(self._settings, self.executor):
+                    self._last_trade_time[symbol] = time.time()
                 return
 
             # Coletar dados
@@ -969,6 +992,8 @@ class TradingEngine:
         now_ts = time.time()
         for pos in positions:
             try:
+                if getattr(self,'btc_demo',None) is not None and self.btc_demo.managed(pos):
+                    continue
                 # ── Cooldown: ignorar posições abertas há menos de 10 min ────
                 open_time_ts = pos.time
                 if (now_ts - open_time_ts) < 600:  # 2 candles M5
@@ -1150,6 +1175,8 @@ class TradingEngine:
         import MetaTrader5 as mt5
 
         for pos in positions:
+            if getattr(self,'btc_demo',None) is not None and self.btc_demo.managed(pos):
+                continue
             sym = pos.symbol
 
             if (now - self._last_aira_check.get(sym, 0)) < recheck_interval:
