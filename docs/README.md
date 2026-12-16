@@ -10,6 +10,7 @@ Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. C
 - [BTCUSD · orquestrador de estratégias em observação](orquestrador-btc.md)
 - [BTCUSD · alertas de deterioração e histórico de recuperação](alertas-btc.md)
 - [BTCUSD · retreinamento e validação dos candidatos XGBoost](aprendizado-btc.md)
+- [Ouro e Forex · aprendizado adaptativo e avaliação independente por ativo](aprendizado-mercados.md)
 - [EURUSD com risco fixo, ADX crescente e saída parcial](backtests/2026-12-15-eurusd-risco-fixo.md)
 - [EURUSD com ADX, ATR, tendência H1 e alvos de 1,5R a 2,5R](backtests/2026-12-15-eurusd-filtros.md)
 - [EURUSD com reteste M15, confirmação M1, stop estrutural e alvo de 2R](backtests/2026-12-15-eurusd-reteste.md)

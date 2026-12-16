@@ -782,6 +782,7 @@
         }
         {% include 'btc_lab.css' %}
         {% include 'strategy_alerts.css' %}
+        {% include 'market_models.css' %}
         {% include 'capital.css' %}
         {% include 'ai_monitor.css' %}
     </style>
@@ -831,6 +832,12 @@
                         <path d="M3 3v18h18M7 17v-5m5 5V7m5 10V9M5 8l7-5 5 2 4-3"/>
                     </svg>
                     Desempenho da IA
+                </button>
+                <button class="nav-item" data-page="candidates" data-oracle-page="candidates">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M8 3h8M10 3v7L4 20h16l-6-10V3M8 14h8"/>
+                    </svg>
+                    Modelos candidatos
                 </button>
                 <button class="nav-item" data-page="capital" data-oracle-page="capital">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -947,6 +954,7 @@
             </p>
 
             {% include 'strategy_alerts.html' %}
+            {% include 'market_models.html' %}
             {% include 'btc_lab.html' %}
             {% include 'capital.html' %}
             {% include 'ai_monitor.html' %}
@@ -1351,7 +1359,8 @@
     <script src="/static/capital.js?v=1" defer></script>
     <script src="/static/ai-monitor.js?v=1" defer></script>
     <script src="/static/strategy-alerts.js?v=2" defer></script>
-    <script src="/static/oracle-dashboard.js?v=alerts-1" defer></script>
+    <script src="/static/market-models.js?v=1" defer></script>
+    <script src="/static/oracle-dashboard.js?v=markets-1" defer></script>
 </body>
 
 </html>

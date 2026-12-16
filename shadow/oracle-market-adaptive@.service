@@ -1,0 +1,16 @@
+[Unit]
+Description=Independent shadow validation for %i
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/oracle-market-adaptive/market_worker.py %i
+TimeoutStartSec=440
+ProtectSystem=strict
+ReadWritePaths=/opt/oracle-market-adaptive/private /opt/oracle-market-adaptive/feed /opt/oracle-market-adaptive/job.lock
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+Nice=15
+UMask=0077
+MemoryMax=148M

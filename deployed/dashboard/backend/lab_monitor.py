@@ -10,6 +10,25 @@ import strategy_alerts
 FEED = Path('/run/quantlab')
 SELECTION = Path('/run/selection/selection.json')
 ADAPTIVE = Path('/run/adaptive/status.json')
+MARKETS = Path('/run/market-models')
+
+
+def market_status(now):
+    result = {}
+    for symbol in ('XAUUSD','EURUSD','GBPUSD','USDJPY'):
+        result[symbol] = dict(status='waiting')
+        try:
+            with (MARKETS/(symbol+'.json')).open('rb') as f:
+                raw=f.read(262145)
+            if len(raw)>262144 or b'"weights"' in raw or b'"rows"' in raw:
+                continue
+            data=json.loads(raw)
+            if (data['symbol']==symbol and data['status']=='ok' and 0<=now-data['at']<=5400
+                    and data['items'] and all(item['symbol']==symbol for item in data['items'])):
+                result[symbol]=data
+        except (OSError,TypeError,ValueError,KeyError,RecursionError):
+            continue
+    return dict(now=now,markets=result)
 
 
 def candidates(now):
@@ -67,7 +86,7 @@ def snapshot(*, incremental=True):
     return data
 
 
-def serve(user, *, alerts=False):
+def serve(user, *, alerts=False, markets=False):
     owner = os.environ.get('ORACLE_MT5_DEMO_OWNER_ID')
     if not user:
         response, status = dict(error='Sessão inválida'),401
@@ -75,7 +94,7 @@ def serve(user, *, alerts=False):
         response, status = dict(error='Acesso restrito ao titular'),403
     else:
         try:
-            response = snapshot(incremental=not alerts)
+            response = market_status(int(time.time())) if markets else snapshot(incremental=not alerts)
             if alerts:
                 response = strategy_alerts.report(response)
                 response['adaptive'] = candidates(response['now'])

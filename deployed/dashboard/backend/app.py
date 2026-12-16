@@ -78,6 +78,11 @@ def quantlab_alerts():
     return serve_monitor(request_user() if bearer_token() else None, alerts=True)
 
 
+@app.get("/research/candidates")
+def market_candidates():
+    return serve_monitor(request_user() if bearer_token() else None, markets=True)
+
+
 @app.get("/quantlab/risk")
 def quantlab_risk():
     return serve_lab(request_user() if bearer_token() else None)

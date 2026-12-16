@@ -61,6 +61,23 @@ class DashboardTest(unittest.TestCase):
         os.environ.pop('ORACLE_MT5_DEMO_OWNER_ID')
         self.assertEqual(self.fetch('owner').status_code,403)
 
+    def test_candidate_access_and_failure_isolation(self):
+        import time
+        feed=self.report.parent
+        def example(symbol,age=0):
+            return dict(symbol=symbol,at=int(time.time())-age,status='ok',items=[dict(symbol=symbol)])
+        with patch.object(self.monitor,'MARKETS',feed):
+            for key,item in [('XAUUSD',example('XAUUSD')),('EURUSD',example('GBPUSD')),
+                             ('GBPUSD',example('GBPUSD',6200)),('USDJPY',dict(example('USDJPY'),weights='private'))]:
+                (feed/(key+'.json')).write_text(json.dumps(item))
+            for token,code in [('',401),('other',403),('owner',200)]:
+                res=self.client.get('/research/candidates',headers={'Authorization':'Bearer '+token})
+                self.assertEqual(res.status_code,code)
+                self.assertIn('no-store',res.headers['Cache-Control'])
+                self.assertNotIn('private',res.text)
+            self.assertEqual([k for k,v in res.json['markets'].items() if v['status']=='ok'],['XAUUSD'])
+            self.assertEqual(self.client.post('/research/candidates').status_code,405)
+
     def test_ai_dashboard_owner_only(self):
         with patch.object(self.evaluator,'report',return_value={'gold':None}) as read:
             for token,code in [('',401),('expired',401),('other',403),('owner',200)]:

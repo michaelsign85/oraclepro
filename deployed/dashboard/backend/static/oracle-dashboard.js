@@ -15,6 +15,7 @@
     const capital = globalThis.createCapital?.(signOut);
     const performanceView = globalThis.createAiMonitor?.(signOut);
     const alerts = globalThis.createStrategyAlerts?.(signOut);
+    const candidates = globalThis.createMarketModels?.(signOut);
     let mt5Poll = null;
     let controlState = null;
     let controlPending = false;
@@ -34,12 +35,14 @@
         page.classList.add('active');
         nav.classList.add('active');
         document.getElementById('pageTitle').textContent = nav.textContent.trim();
-        get('mt5-demo-notice').hidden = ['btc-lab','capital','ai-monitor','alerts'].includes(pageId);
+        get('mt5-demo-notice').hidden = ['btc-lab','capital','ai-monitor','alerts','candidates'].includes(pageId);
+        if(pageId!=='candidates') candidates?.close();
         if (pageId !== 'ai-monitor') performanceView?.close();
         if (pageId !== 'capital') capital?.close();
         if (pageId === 'btc-lab') return paper?.open(accessToken);
         paper?.close();
         if (pageId === 'alerts') return alerts?.poll();
+        if (pageId === 'candidates') return candidates?.open(accessToken);
         if (pageId === 'capital') return capital?.open(accessToken);
         if (pageId === 'ai-monitor') return performanceView?.open(accessToken);
         if (pageId === 'quantlab') return refreshLab();
@@ -98,6 +101,7 @@
     function signOut(message = '') {
         accessToken = null;
         alerts?.close();
+        candidates?.close();
         performanceView?.close();
         capital?.close();
         paper?.close();
@@ -474,11 +478,12 @@
             form.reset();
             const hash=globalThis.location?.hash;
             alerts?.open(accessToken);
-            showPage(({'#ia':'ai-monitor','#capital':'capital','#quantlab':'btc-lab','#alertas':'alerts'})[hash]||'dashboard');
+            showPage(({'#ia':'ai-monitor','#capital':'capital','#quantlab':'btc-lab','#alertas':'alerts','#modelos':'candidates'})[hash]||'dashboard');
             login.hidden = true;
             dashboard.hidden = false;
             mt5Poll = setInterval(() => {
                 if (get('page-alerts').classList.contains('active')) return;
+                if (get('page-candidates').classList.contains('active')) return candidates?.poll();
                 if (get('page-ai-monitor').classList.contains('active')) return performanceView?.poll();
                 if (get('page-capital').classList.contains('active')) return capital?.poll();
                 if (get('page-btc-lab').classList.contains('active')) return paper?.poll();
@@ -538,6 +543,7 @@
     get('oracle-refresh').addEventListener('click', () => {
         alerts?.poll();
         if (get('page-alerts').classList.contains('active')) return;
+        if (get('page-candidates').classList.contains('active')) return candidates?.poll();
         if (get('page-ai-monitor').classList.contains('active')) return performanceView?.poll(true);
         if (get('page-capital').classList.contains('active')) return capital?.poll();
         if (get('page-btc-lab').classList.contains('active')) return paper?.poll();

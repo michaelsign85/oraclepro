@@ -1,0 +1,15 @@
+#page-candidates{max-width:1480px;margin:auto;font-variant-numeric:tabular-nums;line-height:1.55}
+#page-candidates h2{font-size:clamp(20px,2vw,27px)}
+#page-candidates small{display:block;color:#aec0d8;font-size:13px;overflow-wrap:anywhere}
+#mc-panel{font-size:14px;min-width:0;margin-top:18px}
+#mc-panel p{margin:12px 0;color:#ccdbef}
+#mc-panel h3{font-size:18px}
+#mc-panel h4{overflow-wrap:anywhere}
+#mc-panel article,#mc-panel details{padding:14px;margin-top:12px;border-radius:8px;background:#18283e}
+#mc-panel summary{color:#93c2ff;cursor:pointer}
+#mc-panel .mc-line{display:flex;gap:7px 22px;flex-wrap:wrap;align-items:baseline;border-top:1px solid #30435a;padding:10px 0;margin-top:8px}
+.mc-line span{color:#bcd1eb}
+.mc-line strong{color:#ffc982}
+.mc-line .rejected,.mc-line .gap{color:#ff959e}
+.mc-line .review{color:#6bddbe}
+@media(max-width:640px){ #page-candidates{padding:14px}.main:has(#page-candidates.active) .header{padding:10px 14px;gap:9px}.main:has(#page-candidates.active) .header-title{font-size:14px}}
