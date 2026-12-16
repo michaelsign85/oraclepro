@@ -2,6 +2,22 @@
 
 Em 16/12/2026 começamos a acompanhar cinco modelos em quatro ativos no [painel de candidatos](https://oraclepro.aeyt54.easypanel.host/#modelos). A demo continuou com EURUSD, GBPUSD e USDJPY. O ouro ficou desligado. O QuantLab BTC tem coleta, histórico e avaliação próprios.
 
+## Teste manual do ouro na Deriv Demo em 16/12/2026
+
+Às 01h17 de Manaus o Automatic Gold foi ligado com o par de referência `42d7322e-36a55a39`. Às 01h22min38s o motor carregou os dois regressores do candidato `d2b24e3d265c` para o teste solicitado na demo. A nova versão aparece nos logs e na auditoria por versão como `5d039be7-faa61b7e`. A entrada é avaliada no M5 após os filtros de sinal e a saída na primeira revisão negativa elegível de M1 entre os minutos três e nove. O risco de ouro continua em 0,5%. Os três pares conservam a rede de Forex anterior. O BTC permanece no QuantLab.
+
+O teste começou antes de completar os 14 dias. A primeira linha `ready` registra a carga dos modelos. Só eventos `entry` e `review` com desfecho disponível podem contar para a avaliação. Conferimos os 1.891 vetores de entrada e 1.333 de saída do histórico contra o XGBoost nativo sem divergência numérica. Essa conferência mede compatibilidade de execução, sem estimar rentabilidade.
+
+O [monitor de IA](https://oraclepro.aeyt54.easypanel.host/#ia) separa os resultados do motor por versão. O painel de candidatos continua usando os pesos originais como controle fixo e compara decisões sobre os casos observados. As saídas dependem de quais entradas foram autorizadas na demo. Um veto elimina a possibilidade de observar a revisão daquela posição. Por isso o comparativo de saídas é condicional e não equivale a duas contas operando em paralelo.
+
+### Reversão na VPS
+
+1. Conferir a conta Deriv Demo, ausência de posições e ordens pendentes e ausência de registros em aberto em `fills`. Anotar a seleção de ativos, o perfil e o modelo Forex.
+2. Em `/opt/oracle-mt5-wine/pilot/engine/xgb-demo/`, mover o marcador `demo-trial` para uma cópia de segurança fora desse diretório. O marcador fixa o identificador completo de uma única rodada. Os arquivos originais `entry.json` e `exit.json` permanecem intactos. Nenhum retreinamento altera o marcador.
+3. Usar o supervisor para recarregar apenas o processo `soak.py` da demo entre ciclos. Confirmar o registro `42d7322e-36a55a39`, os três pares Forex, as configurações de risco e o estado do MT5. O validador reconhece as duas versões mesmo após a reversão.
+
+O código anterior foi preservado em `/opt/oracle-market-adaptive/test-d2b24e3d265c/rollback/`. Para restaurar somente os pesos originais basta o procedimento do marcador e a recarga. Os pesos do teste ficam em subdiretório com o identificador completo, com verificação de hash por tarefa. O motor só lê esses arquivos. Não usar a opção de modelo de rede do painel para alternar este par de XGBoost.
+
 ## O que muda a cada treino
 
 | Ativo | Parâmetros treinados | Exemplos iniciais | Identificador inicial |

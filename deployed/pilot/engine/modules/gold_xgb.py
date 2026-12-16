@@ -14,13 +14,20 @@ DIGEST = {
     'exit': '36a55a39749bd98322f642689490ca400026be8b2c55df62b6e5051e375f34e9',
 }
 VERSION = '-'.join(h[:8] for h in DIGEST.values())
+TRIAL_ID = 'd2b24e3d265c5036bad50717ac5ac86322d52a94726acf9c46a1743ae41e1773'
+TRIAL_DIGEST = {
+    'entry': '5d039be7e869b89f2c92d6afe445dd09045193b25706d01f899d9d96abf1f6eb',
+    'exit': 'faa61b7e29a86cfa8f4b544d1c3b4d85dc4782870d41d6c2dd02d0b0b566b6ff',
+}
+TRIAL_VERSION = '-'.join(h[:8] for h in TRIAL_DIGEST.values())
 
 
 class Trees:
     """CPU inference for these two numeric gbtree JSON files, using float32 as in XGBoost."""
-    def __init__(self, path, task):
+    def __init__(self, path, task, *, trial=False):
         data = Path(path).read_bytes()
-        if hashlib.sha256(data).hexdigest() != DIGEST[task]:
+        expected = TRIAL_DIGEST if trial else DIGEST
+        if hashlib.sha256(data).hexdigest() != expected[task]:
             raise ValueError('Modelo XGBoost divergente')
         learner = json.loads(data)['learner']
         self.base = np.float32(json.loads(learner['learner_model_param']['base_score'])[0])
@@ -59,8 +66,18 @@ def vector(frame, at, period, sign, distance, spread, age=0, pnl=0):
 class GoldDemo:
     def __init__(self, root, state, broker, magic):
         self.broker, self.magic = broker, magic
-        self.entry = Trees(root/'entry.json','entry')
-        self.exit = Trees(root/'exit.json','exit')
+        # Only a manually pinned pair on the read-only pilot mount can be tried.
+        marker = root/'demo-trial'
+        trial = marker.exists()
+        self.version = VERSION
+        if trial:
+            if marker.read_text(encoding='ascii').strip() != TRIAL_ID:
+                raise ValueError('Candidato de ouro desconhecido')
+            self.demo()
+            self.version = TRIAL_VERSION
+            root = root/TRIAL_ID
+        self.entry = Trees(root/'entry.json','entry',trial=trial)
+        self.exit = Trees(root/'exit.json','exit',trial=trial)
         self.db = sqlite3.connect(state/'gold-xgb.sqlite3',timeout=1)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -72,12 +89,12 @@ class GoldDemo:
         """)
         self.last_minute = 0
         self.record('ready')
-        LOG.info('[XAUUSD] XGBoost %s ativo na demo | entrada M5 e saída M1',VERSION)
+        LOG.info('[XAUUSD] XGBoost %s ativo na demo | entrada M5 e saída M1',self.version)
 
     def record(self, event, **details):
         with self.db:
             self.db.execute('INSERT INTO audit(ts,version,event,detail) VALUES(?,?,?,?)',
-                            (int(time.time()),VERSION,event,json.dumps(details,allow_nan=False)))
+                            (int(time.time()),self.version,event,json.dumps(details,allow_nan=False)))
 
     def demo(self):
         a = self.broker.account_info()
@@ -117,7 +134,7 @@ class GoldDemo:
         distance = abs(order.price-order.sl)
         with self.db:
             self.db.execute('INSERT INTO fills(ticket,version,start,sign,distance,spread) VALUES(?,?,?,?,?,?)',
-                            (order.ticket,VERSION,at,sign,distance,spread))
+                            (order.ticket,self.version,at,sign,distance,spread))
         self.record('fill',ticket=order.ticket,bar=at,price=order.price,volume=order.volume,
                     sl=order.sl,tp=order.tp,spread=spread)
 
@@ -138,7 +155,7 @@ class GoldDemo:
         minute = int(time.time())//60*60
         if minute == self.last_minute:
             return
-        pending = self.db.execute('SELECT * FROM fills WHERE net IS NULL AND version=?',(VERSION,)).fetchall()
+        pending = self.db.execute('SELECT * FROM fills WHERE net IS NULL AND version=?',(self.version,)).fetchall()
         if not pending:
             self.last_minute = minute
             return

@@ -1,5 +1,6 @@
 """No broker connection. Test the deployed model pair and simulated execution."""
 import sys
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +16,7 @@ import market_history
 from gold_shadow_models import features
 from modules.execution import OrderExecutor
 from modules.gold_xgb import GoldDemo, Trees, vector
+from modules import gold_xgb
 
 
 class DemoTests(unittest.TestCase):
@@ -58,6 +60,41 @@ class DemoTests(unittest.TestCase):
         self.account.trade_mode = 2
         with self.assertRaises(RuntimeError):
             self.policy.proposal(self.bars(300),self.decision,self.tick)
+
+    def test_pinned_trial_and_reversion(self):
+        from shadow import market_worker
+        self.assertEqual(market_worker.TRIAL_ID,gold_xgb.TRIAL_ID)
+        self.assertEqual(market_worker.TRIAL,gold_xgb.TRIAL_DIGEST)
+        self.assertEqual(market_worker.AUDIT_VERSIONS,(gold_xgb.VERSION,gold_xgb.TRIAL_VERSION))
+        root=Path(self.tmp.name)
+        marker=root/'demo-trial'
+        marker.write_text('unverified',encoding='ascii')
+        with self.assertRaises(ValueError):
+            GoldDemo(root,root,self.broker,202603)
+        marker.write_text(gold_xgb.TRIAL_ID,encoding='ascii')
+        self.account.trade_mode=2
+        with self.assertRaises(RuntimeError):
+            GoldDemo(root,root,self.broker,202603)
+        self.account.trade_mode=0
+        candidate=root/gold_xgb.TRIAL_ID
+        candidate.mkdir()
+        for file in ('entry.json','exit.json'):
+            shutil.copyfile(self.root/file,root/file)
+            shutil.copyfile(self.root/file,candidate/file)
+        with self.assertRaises(ValueError):
+            GoldDemo(root,root,self.broker,202603)
+        with patch.object(gold_xgb,'TRIAL_DIGEST',gold_xgb.DIGEST):
+            model=GoldDemo(root,root,self.broker,202603)
+            self.addCleanup(model.db.close)
+            model.filled(NS(ticket=44,price=3700,volume=.04,sl=3690,tp=3715),(1,.15,self.at))
+            self.assertEqual(model.db.execute('SELECT version FROM fills').fetchone()[0],
+                             gold_xgb.TRIAL_VERSION)
+        marker.unlink()
+        restored=GoldDemo(root,root,self.broker,202603)
+        self.addCleanup(restored.db.close)
+        self.assertEqual(restored.version,gold_xgb.VERSION)
+        restored.monitor(Mock(),Mock())
+        self.broker.positions_get.assert_not_called()
 
     def test_gate_before_order(self):
         executor = OrderExecutor(NS(trading=NS(magic_number=202603)))

@@ -16,6 +16,10 @@ IMAGE='sha256:59a0fda42c4f8f070ae74cb2635a0ef4130e498f976fadc57a67fe6426596916'
 FX='1150c507256b876475834b0c73a0eea7666996e9f509c11124634be6ce32d88a'
 GOLD={'entry':'42d7322ea496c2b46a05a98c97a6d6a7ace5a97f72c6907a1d47246c65134a1d',
       'exit':'36a55a39749bd98322f642689490ca400026be8b2c55df62b6e5051e375f34e9'}
+TRIAL_ID='d2b24e3d265c5036bad50717ac5ac86322d52a94726acf9c46a1743ae41e1773'
+TRIAL={'entry':'5d039be7e869b89f2c92d6afe445dd09045193b25706d01f899d9d96abf1f6eb',
+       'exit':'faa61b7e29a86cfa8f4b544d1c3b4d85dc4782870d41d6c2dd02d0b0b566b6ff'}
+AUDIT_VERSIONS=tuple('-'.join(h[:8] for h in pair.values()) for pair in (GOLD,TRIAL))
 READ="""import json,urllib.request,time,sys
 symbol,period,pages=json.load(sys.stdin)
 assert symbol in ('XAUUSD','EURUSD','GBPUSD','USDJPY') and period in (1,5) and 1<=pages<=10
@@ -52,9 +56,15 @@ def digest(path):
 
 def verify(symbol):
     if symbol=='XAUUSD':
+        deployed=PILOT/'pilot/engine/xgb-demo'
+        marker=deployed/'demo-trial'
+        if marker.exists():
+            if marker.read_text(encoding='ascii').strip()!=TRIAL_ID or any(
+                    digest(deployed/TRIAL_ID/(task+'.json'))!=key for task,key in TRIAL.items()):
+                raise ValueError('Unexpected demo trial')
         for task,key in GOLD.items():
             file=task+'.json'
-            if digest(ROOT/file)!=key or digest(PILOT/'pilot/engine/xgb-demo'/file)!=key:
+            if digest(ROOT/file)!=key or digest(deployed/file)!=key:
                 raise ValueError('Gold reference changed')
     else:
         job=read(STATE/'forex-model.json')['job']
@@ -80,8 +90,9 @@ def payload(symbol,state,now):
     if gold:
         with sqlite3.connect((STATE/'gold-xgb.sqlite3').as_uri()+'?mode=ro',uri=True,timeout=.2) as db:
             db.execute('PRAGMA query_only=ON')
-            rows=db.execute("SELECT ts,event,detail FROM audit WHERE version=? AND ts BETWEEN ? AND ? AND event IN ('entry','review','fill') ORDER BY id",
-                            ('42d7322e-36a55a39',pack['rows'][0][0]-3600,now))
+            # Keep the original control fixed, including across a manual demo switch.
+            rows=db.execute("SELECT ts,event,detail FROM audit WHERE version IN (?,?) AND ts BETWEEN ? AND ? AND event IN ('entry','review','fill') ORDER BY id",
+                            (*AUDIT_VERSIONS,pack['rows'][0][0]-3600,now))
             audit=[(ts,k,json.loads(detail)) for ts,k,detail in rows]
     return dict(symbol=symbol,state=state,now=now,audit=audit,pack=pack)
 
