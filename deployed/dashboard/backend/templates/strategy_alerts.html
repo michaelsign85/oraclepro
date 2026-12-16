@@ -1,0 +1,35 @@
+<div id="watch-banner" role="status" hidden>
+    <button type="button" data-oracle-page="alerts" id="watch-link"></button>
+</div>
+<section class="content page" id="page-alerts" aria-label="Alertas de estratégias">
+    <div class="ql-line">
+        <div>
+            <div class="ql-kicker">QUANTLAB · BTCUSD · SOMENTE LEITURA</div>
+            <h2>Saúde das estratégias</h2>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" data-oracle-page="btc-lab">Ver operações</button>
+    </div>
+    <p id="watch-time" role="status">Aguardando leitura…</p>
+    <div id="watch-issues"></div>
+    <div id="watch-body" hidden>
+        <div id="watch-summary" aria-live="polite"></div>
+        <div id="watch-active"></div>
+        <div id="watch-cards"></div>
+        <section class="ql-journal">
+            <div class="ql-line">
+                <h3>Alertas encerrados</h3>
+                <select id="watch-filter" aria-label="Filtrar histórico por estratégia">
+                    <option value="">Todas as estratégias</option>
+                    <option>F</option><option>SELL</option><option>E</option><option>Orquestrador</option>
+                </select>
+            </div>
+            <div class="ql-scroll" id="watch-history"></div>
+        </section>
+        <details class="ql-guide">
+            <summary>Critérios dos alertas</summary>
+            <p>O resultado em R equivale ao líquido dividido pelo risco inicial de cada posição. O alerta de queda exige média negativa nas últimas 5 saídas e recuo de pelo menos 0,25 R frente às 10 anteriores. A partir de 0,50 R de recuo, o alerta é crítico.</p>
+            <p>Três perdas seguidas ou drawdown realizado de 2% geram atenção. Cinco perdas ou 5% geram alerta crítico. O drawdown considera o saldo após saídas confirmadas, a partir de US$ 10.000 por carteira. Pode diferir do drawdown marcado a mercado.</p>
+            <p>Os critérios são experimentais. Um alerta se encerra quando a condição deixa de ocorrer. As carteiras podem repetir entradas. Nenhum alerta altera a execução ou pausa o estudo.</p>
+        </details>
+    </div>
+</section>

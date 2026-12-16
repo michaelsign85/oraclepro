@@ -781,6 +781,7 @@
             .header-actions { flex-wrap: wrap; justify-content: flex-end; }
         }
         {% include 'btc_lab.css' %}
+        {% include 'strategy_alerts.css' %}
         {% include 'capital.css' %}
         {% include 'ai_monitor.css' %}
     </style>
@@ -842,6 +843,12 @@
                         <path d="M2 12h5l3-8 4 16 3-8h5" />
                     </svg>
                     QuantLab · BTC
+                </button>
+                <button class="nav-item" id="alerts-nav" data-page="alerts" data-oracle-page="alerts">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M5 10a7 7 0 1 1 14 0v4l2 3H3l2-3zM9 20a4 4 0 0 0 6 0"/>
+                    </svg>
+                    Alertas · BTC
                 </button>
                 <button class="nav-item" data-page="quantlab" data-oracle-page="quantlab"{% if not risk_available %} hidden style="display:none"{% endif %}>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -939,6 +946,7 @@
                 Aguardando conexão com o MetaTrader 5.
             </p>
 
+            {% include 'strategy_alerts.html' %}
             {% include 'btc_lab.html' %}
             {% include 'capital.html' %}
             {% include 'ai_monitor.html' %}
@@ -1342,7 +1350,8 @@
     <script src="/static/btc-lab.js?v=518-3" defer></script>
     <script src="/static/capital.js?v=1" defer></script>
     <script src="/static/ai-monitor.js?v=1" defer></script>
-    <script src="/static/oracle-dashboard.js?v=ai-monitor-1" defer></script>
+    <script src="/static/strategy-alerts.js?v=1" defer></script>
+    <script src="/static/oracle-dashboard.js?v=alerts-1" defer></script>
 </body>
 
 </html>

@@ -109,6 +109,14 @@ class DashboardTest(unittest.TestCase):
                 self.assertNotIn('secret',r.text)
                 self.assertNotIn('bars',r.text)
             self.assertEqual(set(r.json['study']['arms']),{'F','SELL','E'})
+            for token,status in [('',401),('expired',401),('other',403),('owner',200)]:
+                res=self.client.get('/quantlab/alerts?since=a&observer=a',headers={'Authorization':'Bearer '+token})
+                self.assertEqual(res.status_code,status)
+                self.assertIn('no-store',res.headers['Cache-Control'])
+                self.assertNotIn('study',res.json)
+                self.assertNotIn('secret',res.text)
+            self.assertEqual(len(res.json['rows']),3)
+            self.assertEqual(self.client.post('/quantlab/alerts').status_code,405)
             with patch.object(self.monitor, 'SELECTION', feed/'selection.json'):
                 current=feed/'selection.json'
                 for raw in ['{','{}',json.dumps(dict(revision='old', version=1))]:

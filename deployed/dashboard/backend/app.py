@@ -73,6 +73,11 @@ def quantlab_btc():
     return serve_monitor(request_user() if bearer_token() else None)
 
 
+@app.get("/quantlab/alerts")
+def quantlab_alerts():
+    return serve_monitor(request_user() if bearer_token() else None, alerts=True)
+
+
 @app.get("/quantlab/risk")
 def quantlab_risk():
     return serve_lab(request_user() if bearer_token() else None)
