@@ -18,6 +18,18 @@ O [monitor de IA](https://oraclepro.aeyt54.easypanel.host/#ia) separa os resulta
 
 O código anterior foi preservado em `/opt/oracle-market-adaptive/test-d2b24e3d265c/rollback/`. Para restaurar somente os pesos originais basta o procedimento do marcador e a recarga. Os pesos do teste ficam em subdiretório com o identificador completo, com verificação de hash por tarefa. O motor só lê esses arquivos. Não usar a opção de modelo de rede do painel para alternar este par de XGBoost.
 
+## Teste manual dos três pares Forex em 16/12/2026
+
+Às 01h32min56s de Manaus o motor da Deriv Demo carregou os três candidatos identificados na tabela abaixo. Não havia posições nem ordens pendentes. O perfil, os parâmetros de risco e o XGBoost do ouro permaneceram iguais. O QuantLab continua em processo independente.
+
+O modelo conjunto `aed484bfa8d8` fornece a representação CNN-GRU de 32 valores. A camada que decide a direção é diferente para cada par. O identificador conjunto continua visível nos controles de Forex. Nos logs, procurar `Candidato Forex` na linha de cada sinal para identificar os pesos usados. Em caso de arquivo trocado ou corrompido, o sinal daquele par fica bloqueado. Se a base compartilhada mudar, o teste não aceita outro modelo automaticamente.
+
+O teste aplica os pesos às entradas e às reavaliações de posições. A consulta traz até 800 velas M5 fechadas, calcula os indicadores e normaliza as últimas 60 observações pela janela de 481. A preparação anterior incluía a vela em formação. A estratégia continua combinando o voto com a técnica, o regime de mercado, os filtros de execução e os limites de risco do bot. Um voto direcional por si só não garante uma ordem.
+
+Antes de ativar, comparamos 120 janelas por par, usando velas da Deriv. Os 360 votos coincidiram com o validador, com diferença absoluta máxima de escore inferior a 0,0000001. O ensaio na demo começa antes de terminar a validação de 14 dias. Para analisar o desempenho desde a troca, considerar apenas os sinais e as operações posteriores à ativação. Os totais de rede por ativo no painel podem incluir votos anteriores. Em **Modelos candidatos**, a comparação continua simulando a direção da próxima vela em paralelo.
+
+O diretório de pesos é `/opt/oracle-mt5-wine/pilot/engine/forex-demo/`. O marcador `demo-trial` contém `fx-20261216`. Cada arquivo de par corresponde ao conteúdo canônico verificado pelo identificador SHA-256 do treino. A troca não acompanha os retreinamentos futuros. Para retornar à decisão conjunta, conferir ausência de posições, ordens e liquidações pendentes, mover somente o marcador de Forex para uma cópia externa e recarregar o motor supervisionado entre ciclos M5. Conferir os três pares e o XGBoost do ouro no log. Preservar o marcador próprio do ouro. A cópia do código anterior está em `/opt/oracle-market-adaptive/test-fx-20261216/rollback/pilot-before-fx.tar.gz`.
+
 ## O que muda a cada treino
 
 | Ativo | Parâmetros treinados | Exemplos iniciais | Identificador inicial |

@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config.config import load_settings, Settings
 from modules.data_collector import DataCollector, DataPipeline
 from modules.ai_brain import AIBrain, Signal
+from modules import forex_trial
 from modules.execution import OrderExecutor
 from modules.risk_manager import RiskManager
 from modules.orchestrator import Orchestrator
@@ -51,11 +52,17 @@ def latest_gold_bar(last):
     return stamp + 300 == int(time.time()) // 300 * 300
 
 
+def trial_pair(engine, symbol):
+    trial = getattr(getattr(engine, 'brain', None), 'forex_trial', None)
+    return isinstance(trial, forex_trial.ForexTrial) and symbol in trial.symbols
+
+
 def signal_frame(engine, symbol):
-    """Keep legacy markets unchanged. Automatic Gold always uses closed M5."""
-    if not automatic_gold(engine._settings, symbol):
+    """Automatic Gold and trial pairs require the latest completed M5."""
+    trial = trial_pair(engine, symbol)
+    if not trial and not automatic_gold(engine._settings, symbol):
         return engine.collector.fetch_ohlcv(symbol=symbol, bars=500)
-    frame = engine.collector.fetch_ohlcv(symbol=symbol, timeframe="M5", bars=500, closed_only=True)
+    frame = engine.collector.fetch_ohlcv(symbol=symbol, timeframe="M5", bars=800 if trial else 500, closed_only=True)
     if frame.empty:
         return frame
     last = frame.index[-1]
@@ -63,6 +70,14 @@ def signal_frame(engine, symbol):
         logger.warning("[%s] Sinal bloqueado | Aguardando última M5 fechada, recebida %s", symbol, last)
         return frame.iloc[:0]
     return frame
+
+
+def trial_features(engine, frame):
+    # Duplicated prices at distinct times are valid. Never fill missing OHLC.
+    enriched = engine.pipeline.add_indicators(frame)
+    if enriched.empty or enriched.index[-1] != frame.index[-1] or not latest_gold_bar(enriched.index[-1]):
+        raise ValueError('Última M5 fechada ausente para o candidato Forex')
+    return enriched, forex_trial.sequence(enriched)
 
 
 def prediction_input(engine, symbol, normalized):
@@ -351,15 +366,17 @@ class TradingEngine:
                 return
 
             # Pipeline de pré-processamento
-            df_clean = self.pipeline.clean(df)
-            df_enriched = self.pipeline.add_indicators(df_clean)
-            df_normalized = self.pipeline.normalize(df_enriched, fit=True)
-
-            if automatic_gold(self._settings, symbol) and (
-                    df_normalized.empty or df_normalized.index[-1] != df.index[-1]):
-                logger.warning("[%s] Sinal bloqueado | Última M5 ausente após normalização", symbol)
-                return
-            X_latest = prediction_input(self, symbol, df_normalized)
+            if trial_pair(self, symbol):
+                df_enriched, X_latest = trial_features(self, df)
+            else:
+                df_clean = self.pipeline.clean(df)
+                df_enriched = self.pipeline.add_indicators(df_clean)
+                df_normalized = self.pipeline.normalize(df_enriched, fit=True)
+                if automatic_gold(self._settings, symbol) and (
+                        df_normalized.empty or df_normalized.index[-1] != df.index[-1]):
+                    logger.warning("[%s] Sinal bloqueado | Última M5 ausente após normalização", symbol)
+                    return
+                X_latest = prediction_input(self, symbol, df_normalized)
             if len(X_latest) == 0:
                 logger.warning("[%s] Sequência insuficiente para predição.", symbol)
                 return
@@ -1158,14 +1175,16 @@ class TradingEngine:
                 if df.empty or len(df) < 60:
                     continue
 
-                df_clean = self.pipeline.clean(df)
-                df_enriched = self.pipeline.add_indicators(df_clean)
-                df_normalized = self.pipeline.normalize(df_enriched, fit=True)
-
-                if gold and (df_normalized.empty or df_normalized.index[-1] != df.index[-1]):
-                    logger.warning("[AIRA] [%s] Última M5 ausente após normalização", sym)
-                    continue
-                X_latest = prediction_input(self, sym, df_normalized)
+                if trial_pair(self, sym):
+                    df_enriched, X_latest = trial_features(self, df)
+                else:
+                    df_clean = self.pipeline.clean(df)
+                    df_enriched = self.pipeline.add_indicators(df_clean)
+                    df_normalized = self.pipeline.normalize(df_enriched, fit=True)
+                    if gold and (df_normalized.empty or df_normalized.index[-1] != df.index[-1]):
+                        logger.warning("[AIRA] [%s] Última M5 ausente após normalização", sym)
+                        continue
+                    X_latest = prediction_input(self, sym, df_normalized)
                 if len(X_latest) == 0:
                     continue
 

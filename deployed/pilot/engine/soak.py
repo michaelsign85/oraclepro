@@ -46,6 +46,9 @@ def main():
         logging.getLogger('oracle_pro.main').info('%s · modelo candidato %s carregado para %s',
                                                  label, job, ', '.join(monitored))
 
+    from modules.forex_trial import install
+    install(engine, settings, mt5, Path(__file__).parent/'forex-demo', trials.get('Forex'))
+
     def stop(*_):
         engine.stop()
         raise SystemExit(0)

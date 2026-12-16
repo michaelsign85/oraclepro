@@ -545,6 +545,7 @@ class AIBrain:
 
     def __init__(self, settings: Settings) -> None:
         self.lstm = LSTMPredictor(settings)
+        self.forex_trial = None
         self.sentiment = SentimentAnalyzer(settings)
         self.adaptive = AdaptiveEngine(settings)
         self._settings = settings
@@ -782,8 +783,13 @@ class AIBrain:
         gold = self._settings.automatic_gold
         neutral = (gold.xgbDemo and gold.enabled and gold.tradingMode == 'automatic_gold'
                    and symbol in (gold.symbol, self._settings.resolve_broker_symbol(gold.symbol)))
+        trial_id = None
         if neutral:
             prob, lstm_confidence = .5, 0.0
+        elif self.forex_trial is not None and symbol in self.forex_trial.symbols:
+            from modules.forex_trial import HEADS
+            prob, lstm_confidence = self.forex_trial.predict(symbol, X_latest)
+            trial_id = HEADS[symbol][:12]
         else:
             prob, lstm_confidence = self.lstm.predict(X_latest, model_path=lstm_model_path)
 
@@ -892,11 +898,13 @@ class AIBrain:
         )
 
         logger.info(
-            "[%s|%s] Sinal: %s | Rede: %s (escore %.4f) | Técnica: %s (%.2f) | Regime: %s | Força combinada: %.2f",
+            "[%s|%s] Sinal: %s | Rede: %s (escore %.4f) | Técnica: %s (%.2f) | Regime: %s | Força combinada: %.2f%s",
             symbol or "?",
             symbol_strategy.category if symbol_strategy else "default",
             signal.direction, "desativada (XGBoost)" if neutral else network_vote, prob,
             tech_direction, tech_strength,
-            signal.regime.name, signal.confidence,
+            signal.regime.name, signal.confidence, f" | Candidato Forex {trial_id}" if trial_id else "",
         )
+        if trial_id:
+            signal.metadata['forex_candidate'] = trial_id
         return signal
