@@ -1203,7 +1203,12 @@
                 <div class="card">
                     <div class="card-header"><h2>Automatic Gold</h2></div>
                     <div class="card-body">
-                        <p>XAUUSD</p>
+                        <p>XAUUSD · Deriv Demo</p>
+                        <section aria-live="polite" style="margin-top:12px;padding:16px;border:1px solid var(--border);border-radius:10px">
+                            <h3 id="gold114-title">Modelo do motor</h3>
+                            <p id="gold114-decision" style="margin:10px 0">Aguardando o Head Trader…</p>
+                            <p id="gold114-result" style="color:var(--text-secondary)"></p>
+                        </section>
                         <p data-market-status="gold" style="margin:12px 0;color:var(--text-secondary);"></p>
                         <div style="display:flex;flex-wrap:wrap;gap:12px;">
                             <button type="button" class="btn btn-success" data-market-start="gold" disabled>Iniciar Ouro</button>
@@ -1214,7 +1219,8 @@
                         </div>
                         <p data-market-message role="status" style="margin-top:12px;color:var(--text-secondary);"></p>
                         <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border);">
-                            <h3 style="margin-bottom:8px;">Modelo de XAUUSD</h3>
+                            <h3 style="margin-bottom:8px;">Modelo legado de XAUUSD</h3>
+                            <p>O treino e a seleção abaixo são da rede legada. O piloto XGBoost usa modelos independentes de compra e venda.</p>
                             <p id="gold-model-state" aria-live="polite" style="margin-bottom:8px;color:var(--text-secondary);"></p>
                             <p id="gold-model-validation" style="margin-bottom:12px;color:var(--text-secondary);"></p>
                             <div style="display:flex;flex-wrap:wrap;gap:12px;">
@@ -1355,12 +1361,12 @@
     <div class="toast-container" id="toastContainer"></div>
 
     <script src="/static/btc-review.js?v=1" defer></script>
-    <script src="/static/btc-lab.js?v=518-3" defer></script>
+    <script src="/static/btc-lab.js?v=529-1" defer></script>
     <script src="/static/capital.js?v=1" defer></script>
-    <script src="/static/ai-monitor.js?v=1" defer></script>
+    <script src="/static/ai-monitor.js?v=8" defer></script>
     <script src="/static/strategy-alerts.js?v=2" defer></script>
     <script src="/static/market-models.js?v=1" defer></script>
-    <script src="/static/oracle-dashboard.js?v=markets-1" defer></script>
+    <script src="/static/oracle-dashboard.js?v=gold114-1" defer></script>
 </body>
 
 </html>

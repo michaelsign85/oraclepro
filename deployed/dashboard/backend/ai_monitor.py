@@ -6,6 +6,8 @@ import time
 from flask import jsonify, request
 
 FEED=Path('/run/oracle-model-audit')
+DEBATE=Path('/run/oracle-mt5/bull-bear.json')
+HEAD=Path('/run/oracle-mt5/head-trader.json')
 DAY=86400
 
 
@@ -82,6 +84,61 @@ def report(days,now):
         result['btc']=data
     except (OSError,ValueError,TypeError,KeyError,RecursionError):
         result['alerts'].append('Comparação BTC indisponível')
+    try:
+        audit=load('killer.json')
+        stale=not 0<=now-audit['at']<=720
+        snapshot=audit['windows'][str(days)]
+        if stale:
+            for row in snapshot['rows']:
+                row['status']='stale'
+        result['killer']=dict(snapshot,at=audit['at'],since=audit['since'],
+                              stale=stale,pending=audit['pending'])
+    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+        result['killer']=None
+    for name in ('factory','alpha'):
+        try:
+            study=load(name+'.json')
+            if study['version']!=1:
+                raise ValueError('Unsupported research version')
+            study['stale']=not 0<=now-study['at']<=26*3600
+            if study['stale']:
+                for asset in study['assets']:
+                    for row in asset['rows']:
+                        row['status']='stale'
+            result[name]=study
+        except (OSError,ValueError,TypeError,KeyError,RecursionError):
+            result[name]=None
+    try:
+        with DEBATE.open('rb') as f:
+            debate=json.loads(f.read(256*1024))
+        if debate['version']!='bull-bear-v1':
+            raise ValueError('Unknown debate version')
+        debate['stale']=not 0<=now-debate['at']<=360
+        for row in debate['rows']:
+            row['expired']=debate['stale'] or row['at']//300!=now//300
+        result['debate']=debate
+    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+        result['debate']=None
+    try:
+        with HEAD.open('rb') as f:
+            head=json.loads(f.read(256*1024))
+        if head['version']!='head-trader-v1':
+            raise ValueError('Unknown Head Trader version')
+        head['stale']=not 0<=now-head['at']<=360
+        for row in head['rows']:
+            row['expired']=head['stale'] or row['at']//300!=now//300 or (
+                'history_at' in row and not 0<=now-row['history_at']<=720)
+        result['head']=head
+    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+        result['head']=None
+    try:
+        night=load('night.json')
+        if night['version']!=1 or not isinstance(night['report']['models'],list):
+            raise ValueError('Invalid Night Shift report')
+        night['stale']=not 0<=now-night['at']<=26*3600
+        result['night']=night
+    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+        result['night']=None
     return result
 
 

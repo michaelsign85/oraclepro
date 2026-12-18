@@ -124,8 +124,13 @@ class TradingEngine:
             try:
                 import MetaTrader5 as mt5
                 from modules.gold_xgb import GoldDemo
-                self.gold_demo = GoldDemo(Path(__file__).parent/'xgb-demo', Path('/state'),
-                                          mt5, settings.trading.magic_number)
+                root = Path(__file__).parent/'xgb-demo'
+                if (root/'gen114').exists():
+                    from modules.gold114_demo import Gold114
+                    self.gold_demo = Gold114(root/'gen114', Path('/state'), mt5, settings.trading.magic_number)
+                    self.risk.gold_managed = self.gold_demo.managed
+                else:
+                    self.gold_demo = GoldDemo(root, Path('/state'), mt5, settings.trading.magic_number)
             except Exception:
                 logger.exception('[XAUUSD] XGBoost indisponível. Novas entradas bloqueadas.')
 
@@ -203,6 +208,13 @@ class TradingEngine:
 
     # ── Loop Principal ───────────────────────────────────────────────────────
 
+    def _monitor_btc_demo(self):
+        if self.btc_demo is not None:
+            try:
+                self.btc_demo.review(self.executor)
+            except Exception:
+                logger.exception('[BTCUSD] Falha ao monitorar stops. Stops do MT5 preservados.')
+
     def _monitor_gold_demo(self):
         if self.gold_demo is not None:
             try:
@@ -231,11 +243,7 @@ class TradingEngine:
                 # ── 2. Verificar limite de risco diário ──────────────────────
                 may_open = self.risk.check_daily_loss_limit()
                 self._track_closed_trades()
-                if self.btc_demo is not None:
-                    try:
-                        self.btc_demo.review(self.executor)
-                    except Exception:
-                        logger.exception('[BTCUSD] Falha na gestão M15. Stops do MT5 preservados.')
+                self._monitor_btc_demo()
                 if not may_open:
                     logger.warning("Novas entradas bloqueadas pelo limite diário.")
                     self.orchestrator.on_risk_alert(self.risk.risk_summary())
@@ -273,6 +281,12 @@ class TradingEngine:
                     self._monitor_synthetic_positions()
 
                 # ── 7. Aguardar próximo ciclo ────────────────────────────────
+                debate = getattr(self.executor, 'bull_bear', None)
+                if debate is not None:
+                    debate.scan(active_symbols)
+                    head = getattr(self.executor, 'head_trader', None)
+                    if head is not None:
+                        head.scan(active_symbols, debate)
                 self._wait_next_candle()
 
             except KeyboardInterrupt:
@@ -411,6 +425,13 @@ class TradingEngine:
                 headlines=None,
                 symbol=symbol,
             )
+            head = getattr(self.executor, 'head_trader', None)
+            if head is not None and trial_pair(self, symbol):
+                votes = signal.metadata
+                head.observe(symbol, signal.direction, df.index[-1].value//10**9 + 300,
+                             'CNN-GRU '+votes['forex_candidate'] if votes.get('forex_candidate') else None,
+                             f"Rede {votes.get('network_vote','—')} · técnica {votes.get('technical_vote','—')}",
+                             votes.get('network_vote','UNKNOWN'))
 
             self.orchestrator.on_signal({
                 "symbol": symbol,
@@ -432,12 +453,18 @@ class TradingEngine:
                     return
                 logger.info("[%s] Automatic Gold | Força combinada=%.2f | Direção=%s", symbol, signal.confidence, signal.direction)
                 
-                decision = self.auto_gold_engine.generate_decision(
+                gen114 = hasattr(policy, 'decide')
+                decision = policy.decide(self.auto_gold_engine, df) if gen114 else self.auto_gold_engine.generate_decision(
                     ai_confidence=signal.confidence,
                     ai_direction=signal.direction if signal.direction in ("BUY", "SELL") else None,
                     closed_m5=df,
                 )
                 if not decision.allowed:
+                    if gen114:
+                        logger.info('[XAUUSD] Gen 1.14 | Sinal: NEUTRAL | %s', decision.blockReason)
+                        if head is not None:
+                            head.observe(symbol, 'NEUTRAL', df.index[-1].value//10**9 + 300,
+                                         'Individual '+policy.version, decision.blockReason)
                     if policy:
                         policy.record('filtered',bar=int(df.index[-1].value//10**9)+300,
                                       technical=signal.metadata["technical_vote"],reason=decision.blockReason)
@@ -460,6 +487,11 @@ class TradingEngine:
                 def gate(tick):
                     nonlocal proposal
                     proposal = policy.proposal(df, decision, tick)
+                    if head is not None:
+                        version = ('Candidato exclusivo ' if policy.reference is not None else 'Individual ')+policy.version
+                        head.observe(symbol, decision.direction if proposal is not None else 'NEUTRAL',
+                                     df.index[-1].value//10**9 + 300, version,
+                                     'XGBoost aprovou' if proposal is not None else 'XGBoost vetou')
                     return proposal is not None
 
                 # Score the same quote used to build the order request.
@@ -469,7 +501,7 @@ class TradingEngine:
                         volume=decision.recommendedLot,
                         sl=decision.stopLoss,
                         tp=decision.takeProfit,
-                        comment=f"{'XGB' if policy else 'AutoGold'}_{decision.selectedStrategy}_{decision.direction}",
+                        comment=f"{'XGB114' if gen114 else 'XGB' if policy else 'AutoGold'}_{decision.selectedStrategy}_{decision.direction}",
                         entry_gate=gate if policy else None,
                         symbol=symbol,
                     )
@@ -497,6 +529,11 @@ class TradingEngine:
             # Executar se sinal válido + filtro de qualidade
             if signal.direction in ("BUY", "SELL"):
                 # ── Smart Position Scaling: 2ª posição só se 1ª em lucro ──
+                if trial_pair(self, symbol) and forex_trial.entry_conflict(
+                        signal.direction, signal.metadata["network_vote"]):
+                    logger.info("[%s] Sinal bloqueado | Forex demo | %s contra voto %s da rede",
+                                symbol, signal.direction, signal.metadata["network_vote"])
+                    return
                 import MetaTrader5 as _mt5_check
                 _broker_sym = self._settings.resolve_broker_symbol(symbol)
                 _existing = _mt5_check.positions_get(symbol=_broker_sym)
@@ -994,6 +1031,8 @@ class TradingEngine:
             try:
                 if getattr(self,'btc_demo',None) is not None and self.btc_demo.managed(pos):
                     continue
+                if getattr(getattr(self,'risk',None),'gold_managed',None) and self.risk.gold_managed(pos):
+                    continue
                 # ── Cooldown: ignorar posições abertas há menos de 10 min ────
                 open_time_ts = pos.time
                 if (now_ts - open_time_ts) < 600:  # 2 candles M5
@@ -1176,6 +1215,8 @@ class TradingEngine:
 
         for pos in positions:
             if getattr(self,'btc_demo',None) is not None and self.btc_demo.managed(pos):
+                continue
+            if getattr(getattr(self,'risk',None),'gold_managed',None) and self.risk.gold_managed(pos):
                 continue
             sym = pos.symbol
 
@@ -1577,6 +1618,7 @@ class TradingEngine:
 
             # Verificar trailing/breakeven entre candles (exceto último ciclo)
             if elapsed < wait:
+                self._monitor_btc_demo()
                 try:
                     self.risk.apply_breakeven()
                     self.risk.apply_trailing_stop()

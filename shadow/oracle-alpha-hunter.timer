@@ -1,0 +1,11 @@
+[Unit]
+Description=Oracle Pro Alpha Hunter at 02:21 Manaus
+
+[Timer]
+OnCalendar=*-*-* 06:21:00 UTC
+AccuracySec=5s
+Persistent=true
+Unit=oracle-alpha-hunter.service
+
+[Install]
+WantedBy=timers.target

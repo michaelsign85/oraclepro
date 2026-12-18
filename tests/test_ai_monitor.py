@@ -89,6 +89,25 @@ def test_decisions_not_execution_failures():
     assert ai_demo.audit_gold(rows,{},180,{1:results['rows'][0]})==results
 
 
+def test_gold_candidate_simulation_never_counts_as_fill_or_mixed_history():
+    entry=dict(offer(),policy='candidate-only-v2',reference_score=.08)
+    mixed=dict(offer(),policy='second-opinion-v1',score=.08,allowed=True,reference_used=True)
+    rows=[(1,3,'x','entry',json.dumps(mixed)),(2,4,'x','entry',json.dumps(entry))]
+    bars={t:(100,101,99,100.50) for t in range(0,3600,60)}
+    prior,current=ai_demo.audit_gold(rows,bars,3600,{})['rows']
+    assert prior['version']!=current['version'] and prior['source']=='Referência'
+    assert current['benchmark']['net']==4.6 and current['trial']==current['benchmark']
+    assert current['real'] is None and not current['filled'] and not current['allowed']
+    assert ai_demo.audit_gold(rows,{},3700,{2:current})['rows'][1]==current
+    entry.update(allowed=True,score=.07,reference_score=-.09)
+    rows=[(3,3,'x','entry',json.dumps(entry)),(4,4,'x','fill',json.dumps(dict(bar=0,ticket=20))),
+          (5,182,'x','review',json.dumps(dict(ticket=20,score=-.02,reference_score=.05))),
+          (6,400,'x','settled',json.dumps(dict(ticket=20,net=-2,closed=395)))]
+    actual=ai_demo.audit_gold(rows,bars,3600,{})['rows'][0]
+    assert actual['real']==-2 and actual['benchmark']['net']==4.6
+    assert actual['review']['reference_score']==.05 and 'trial' not in actual
+
+
 def test_exit_attribution_separate():
     row=dict(allowed=True,real=-3,filled=True,review={},confirmed=True,hold=dict(status='closed',net=-8))
     result=monitor.score_gold([row])

@@ -258,7 +258,64 @@ globalThis.createBtcLab = function (signOut) {
             state.stamp>=state.until?'Janela de entradas encerrada':'Seleção por regras · uma posição virtual por vez';
     }
 
+    const compare = node('section',undefined,'ql-journal');
+    compare.hidden=true;
+    el('content').before(compare);
+    function showComparison(data) {
+        const v=data.comparison529;
+        if (!v) { compare.hidden=true; compare.replaceChildren(); return; }
+        const stale=v.failed || (!v.done && (data.now-v.stamp>1500 || v.seen>data.now+5));
+        const tick529=!stale && !v.done && (data.tick || data.tick529);
+        const heading=node('div',undefined,'ql-line');
+        heading.append(node('h3','BTC · Gen 5.29 × 5.28 × 5.24'),
+            node('span',v.done?'Encerrado':stale?'Leitura atrasada':data.now<v.start?'Aguardando primeira H1':'Em observação','ql-kicker'));
+        const info=node('p',stamp(v.start)+' → '+stamp(v.until)+' · Manaus · '+v.hours+'/720 horas · '+v.missed+' perdidas · Leitura '+stamp(v.seen),'ql-sub');
+        const grid=node('div');
+        grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr));gap:12px';
+        const names529={'529':'Após 2 perdas','528':'Histórico de 30 dias','524':'SELL original'};
+        const decisions={enter:'Entrada simulada',neutral:'Sem sinal',filtered:'Rompimento bloqueado',
+            late:'Leitura atrasada',gap:'Lacuna no histórico',position:'Vaga ocupada',cooldown:'Pausa após perdas',
+            budget:'Orçamento insuficiente',size:'Lote insuficiente',exposure:'Exposição máxima',
+            spread:'Spread alto',killer:'Estratégia reprovada',no_quote:'Sem cotação'};
+        for (const id of ['529','528','524']) {
+            const a=v.views[id], p=a.active;
+            const title=node('h3');
+            title.append(node('span','5.'+id.slice(1)),names529[id]);
+            const card=node('article',undefined,'ql-model'), stats=node('dl');
+            const add=(k,x,cls)=>stats.append(node('dt',k),node('dd',x,cls));
+            const fl=p && tick529 ? (p.entry-tick529.ask)*p.qty+p.swap : a.floating;
+            add('Líquido realizado',usd(a.net),sign(a.net));
+            add(p && tick529?'Flutuante ao vivo':'Flutuante M15',usd(fl),sign(fl));
+            add('Patrimônio',usd(10000+a.net+fl));
+            add('Custos encerrados',usd(a.cost));
+            add('Drawdown M15',num(a.dd)+'%');
+            add('Fechadas · vitórias',a.n+' · '+a.wins);
+            add('Rompimentos',String(a.extra));
+            if (p) {
+                add('SELL · lote',num(p.entry,3)+' · '+num(p.qty));
+                add('Stop atual',num(p.sl,3));
+            }
+            if (a.last) add('Última saída',stamp(a.last.close)+' · '+usd(a.last.net),sign(a.last.net));
+            const last=a.decisions.at(-1);
+            if (last) add('Última H1',decisions[last.decision]||last.decision);
+            card.append(title,stats);
+            grid.append(card);
+        }
+        const details=node('details',undefined,'ql-guide');
+        details.open=!!compare.querySelector('details[open]');
+        details.append(node('summary','Últimas decisões por hora'));
+        for (const [i,r] of v.views['529'].decisions.entries()) {
+            const lines=['529','528','524'].map(id=>{
+                const item=v.views[id].decisions[i];
+                return '5.'+id.slice(1)+' '+(decisions[item.decision]||item.decision);
+            });
+            details.append(node('p',stamp(r.at)+' · '+lines.join(' / ')));
+        }
+        compare.replaceChildren(heading,info,node('p','Três carteiras virtuais de US$ 10.000 · risco máximo planejado de 0,75% · sem envio de ordens','ql-sub'),grid,details);
+        compare.hidden=false;
+    }
     function render(data) {
+        try { showComparison(data); } catch { compare.hidden=true; }
         phase=data.phase;
         if (data.study) {
             state=data.study;
@@ -294,6 +351,8 @@ globalThis.createBtcLab = function (signOut) {
     }
 
     function close() {
+        compare.replaceChildren();
+        compare.hidden=true;
         resetSelector();
         clearReport();
         el('top').value='1';
@@ -335,6 +394,7 @@ globalThis.createBtcLab = function (signOut) {
         } catch {
             if(current===request) {
                 phase='error';
+                compare.hidden=true;
                 reviewStatus();
                 el('error').hidden=false;
                 el('error').textContent='Não foi possível atualizar. Nova tentativa em 15 segundos.';

@@ -1,0 +1,24 @@
+[Unit]
+Description=Oracle Pro daily demo review
+StartLimitIntervalSec=3600
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/oracle-model-audit/night-v1
+ExecStart=/usr/bin/python3 -B night_shift.py
+TimeoutStartSec=180
+Restart=on-failure
+RestartSec=300
+PrivateNetwork=true
+RestrictAddressFamilies=none
+ProtectSystem=strict
+ReadWritePaths=/opt/oracle-model-audit/night-v1/state /opt/oracle-model-audit/feed
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+Nice=17
+CPUQuota=20%
+MemoryMax=112M
+TasksMax=8
+UMask=0077

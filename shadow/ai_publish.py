@@ -30,6 +30,14 @@ def demo():
     publish(path,report)
 
 
+def killer():
+    path=FEED/'killer.json'
+    old=path.read_bytes() if path.exists() else b'{}'
+    script=(ROOT/'strategy_killer.py').read_text(encoding='utf8')
+    report=calculate(['docker','exec','-i','oracle-mt5-wine-pilot','python3','-B','-c',script],old,20)
+    publish(path,report)
+
+
 def btc():
     path=FEED/'btc.json'
     payload=(LAB/'state/study.json').read_bytes()
@@ -49,7 +57,7 @@ def btc():
 
 if __name__=='__main__':
     failed=[]
-    for task in (demo,btc):
+    for task in (demo,btc,killer):
         try:
             task()
         except (OSError,subprocess.SubprocessError,ValueError,KeyError):

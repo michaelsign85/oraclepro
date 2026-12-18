@@ -15,7 +15,25 @@ Nas 800 velas H1 consultadas às 01h44, nenhuma das 12 propostas de compra por t
 - O ciclo principal continua em M5. O BTC usa a primeira leitura elegível nos cinco primeiros minutos de cada hora, com H1 encerrado. Ao ser ligado tarde, registra a leitura e espera a próxima hora. A chave única no SQLite reserva a hora antes do envio para evitar repetição após reinício. Uma tentativa sem confirmação exige conferência no MT5.
 - Compra por tendência H4, valor esperado estimado pelo XGBoost de pelo menos 0,75 e volatilidade superior à referência. Venda técnica por rompimento e eficiência H1 absoluta de pelo menos 20%. Um conflito cancela o sinal. O motor não substitui um erro de leitura pela rede antiga.
 - O preço de negociação vem da cotação do MT5. Stop inicial a 2 ATR e alvo a 3 ATR. A exposição bruta máxima do BTC é 50% com até duas vagas, reduzida pela regra de perdas e pelo ajuste de volatilidade das compras. Na ativação a demo tinha limite por operação de 1,5%, lote máximo de 0,10 e limite diário de 5%. Continuam as restrições da conta, o intervalo após operações, o bloqueio de posição oposta e a exigência de resultado não negativo para adicionar posição. A execução não é uma reprodução exata da carteira virtual.
-- Nas posições identificadas pelo comentário e registro próprios do ensaio, a gestão M15 substitui a gestão rápida do motor. O stop e o alvo permanecem no MT5. Compras passam a breakeven a partir de 0,5R, têm revisão de deterioração após três fechamentos e prazo de 24 horas. Vendas usam trailing com ativação em 0,5R, distância de 0,25R e prazo de 12 horas. A marcação, os spreads e as saídas durante indisponibilidade podem divergir da simulação.
+- Nas posições identificadas pelo comentário e registro próprios da estratégia F, a demo verifica a cotação de saída a cada ciclo de monitoramento, aproximadamente dez segundos, sujeito ao tempo das demais rotinas. A entrada continua em H1. A revisão de deterioração das compras após três fechamentos e os prazos de 24h nas compras e 12h nas vendas continuam em M15. A carteira virtual de referência permanece independente.
+
+## Proteção da demo em 16/12/2026
+
+Em compras o motor usa o bid e em vendas o ask. O risco inicial R é a distância da execução ao primeiro stop. A partir de 0,10R o motor tenta levar o SL à entrada, com ajuste de 0,002 por unidade e compensação de swap negativo. A partir de 0,15R tenta proteger metade do movimento favorável ou deixar distância de 0,25R, o que for mais protetor. Se a cotação saltar diretamente para a segunda faixa, o primeiro ajuste já pode proteger lucro. As restrições de distância e congelamento da corretora prevalecem. A posição recebida do MT5 determina o próximo ajuste e o SL nunca recua. Procurar por `breakeven`, `trailing` e `confirmado=True` nos logs. O resultado executado pode divergir do SL em razão de saltos de preço, atraso ou rejeição.
+
+O histórico da venda 4820193981 contém 99.663 cotações entre 13h00 e 16h04 de Manaus. O preço de entrada foi 42.847,900, o SL inicial 43.912,935 e o volume 0,10. A regra anterior exigia 0,50R, cerca de US$ 53,25 de lucro em fechamento M15. O menor ask foi 42.492,436 às 14h18min12s, equivalente a US$ 35,55 de lucro aberto. A execução final a 43.915,828 resultou em −US$ 106,79.
+
+O [replay por cotação](backtests/replay_btc_protection.py) lê o arquivo local de ticks exportado do MT5, sem enviar ordens. Aplica a regra do motor ao primeiro tick de cada intervalo e simula o disparo do SL no primeiro ask que o alcançar. Varia o instante inicial em passos de um segundo. O spread já está no ask. Os cenários são da mesma operação, sem comissão ou swap registrado.
+
+| Intervalo | Atraso no ajuste | Deslizamento adicional no preço | Resultados simulados em US$ |
+|---|---|---|---|
+| 10 s | 300 ms | 0 | +11,73 a +12,07 |
+| 12 s | 1 s | 3 | +11,12 a +11,77 |
+| 20 s | 1,5 s | 5 | +9,95 a +11,57 |
+
+Na primeira simulação o SL passou para 42.847,898 às 13h55min39s e para 42.722,978 às 14h02min49s. A saída às 14h04 ocorreu antes do pico observado. O caso serve para testar a mecânica. A rentabilidade da estratégia com a nova gestão precisa de validação em mais operações.
+
+O backup específico desta alteração fica em `/opt/oracle-mt5-wine/backups/btc-stop-20261216-1902/original/`. Para reverter somente os stops do BTC, comparar `main.py` e `modules/btc_demo.py` com as respectivas cópias, preservar alterações posteriores e recarregar apenas o processo supervisionado da demo numa janela sem posições nem ordens.
 - O uso da conta demo, o identificador da conta e a identidade do modelo são verificados. Não registrar credenciais, o banco ou os pesos no Git.
 
 ## Operação na VPS

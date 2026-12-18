@@ -13,6 +13,8 @@ from gold_models import selected_candidate
 from oracle_runtime import FOREX_SYMBOLS, engine_config, load_runtime
 from main import TradingEngine, load_settings
 from modules.resilience import setup_logging
+from modules.bull_bear import BullBear
+from modules.head_trader import HeadTrader, installed
 
 
 STATE = Path('/state')
@@ -40,6 +42,7 @@ def main():
     settings = load_settings(prepared)
     setup_logging(settings)
     engine = TradingEngine(settings)
+    engine.executor.bull_bear = BullBear(mt5, STATE)
     for label, (job, path, monitored) in trials.items():
         if engine.brain.lstm._load_cached(str(path)) is None:
             raise RuntimeError(f'Falha ao carregar o candidato de {label}. Volte ao modelo original no painel.')
@@ -48,6 +51,10 @@ def main():
 
     from modules.forex_trial import install
     install(engine, settings, mt5, Path(__file__).parent/'forex-demo', trials.get('Forex'))
+    engine.executor.head_trader = HeadTrader(mt5, STATE, installed(engine))
+    if engine.risk.forex_trial_symbols:
+        engine.risk.forex_audit = STATE/'forex-windows-v2.sqlite3'
+        logging.getLogger('oracle_pro.main').info('Forex v2 | janelas independentes de 3 e 5 min em observação')
 
     def stop(*_):
         engine.stop()

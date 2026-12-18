@@ -65,6 +65,21 @@ def snapshot(*, incremental=True):
     if not tick or not 0<=now-tick['time']<=60 or not 0<=now-pulse['published']<=60:
         tick=None
     data=dict(phase=phase, tick=tick, collector=pulse['collector'], now=now, revision=revision)
+    if incremental:
+        try:
+            trial=read('comparison529.json',131072)
+            if (trial['version']=='btc529-paper-1' and trial['until']-trial['start']==30*86400
+                    and set(trial['views'])=={'524','528','529'}):
+                data['comparison529']=trial
+        except (OSError, TypeError, KeyError, ValueError, RecursionError, OverflowError):
+            pass
+        if not tick and phase=='done':
+            try:
+                quote=read('tick529.json',1024)
+                if 0<=now-quote['time']<=60 and 0<quote['bid']<=quote['ask']:
+                    data['tick529']=quote
+            except (OSError, TypeError, KeyError, ValueError, RecursionError, OverflowError):
+                pass
     # The selector follows the M15 publisher independently. Retry a pending
     # revision without reloading the price history or failing the primary view.
     if revision and (not incremental or request.args.get('observer')!=revision):

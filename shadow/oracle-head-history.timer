@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh Head Trader performance after Strategy Killer
+
+[Timer]
+OnCalendar=*-*-* *:*:22 UTC
+AccuracySec=4s
+Persistent=true
+Unit=oracle-head-history.service
+
+[Install]
+WantedBy=timers.target

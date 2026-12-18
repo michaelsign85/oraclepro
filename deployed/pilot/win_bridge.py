@@ -12,6 +12,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from oracle_runtime import CLASSIC, SYMBOLS, load_runtime, selected_symbols
+import risk_wall
 
 TERMINAL = Path(r'Z:\state\mt5\terminal64.exe')
 EXPECTED_LOGIN = 41356269
@@ -65,6 +66,29 @@ def managed_position(ticket):
         return None
     positions = mt5.positions_get(ticket=ticket)
     return next((p for p in positions or () if p.magic == BOT_MAGIC and p.symbol in SYMBOLS), None)
+
+
+def guard_entry(account, config, request, tick, positions, final):
+    # The HTTPServer processes one submission at a time. The preflight never reserves
+    # capacity. Recompute the wall on a fresh account and positions before sending.
+    now = int(time.time())
+    event = dict(at=now, version=risk_wall.VERSION, symbol=request['symbol'], side=request['type'],
+                 stage='submit' if final else 'check')
+    try:
+        risk_wall.assess(mt5,account,config,request,tick,positions,now,BOT_MAGIC,event)
+        event['result'] = 'pass'
+    except risk_wall.Block as error:
+        event.update(result='block',reason=str(error))
+    except Exception as error:
+        event.update(result='block',reason='dados de risco indisponíveis',error=type(error).__name__)
+    try:
+        with (STATE/'risk-wall.jsonl').open('a',encoding='utf-8') as f:
+            f.write(json.dumps(event,allow_nan=False)+'\n')
+    except (OSError,ValueError,TypeError):
+        return reject('Risk Wall | entrada bloqueada por falha na auditoria')
+    if event['result']=='block':
+        return reject('Risk Wall | entrada bloqueada | '+event['reason'])
+    return None
 
 
 def validate_order(request, terminal, account, manual=False, *, quote=None):
@@ -130,7 +154,7 @@ def validate_order(request, terminal, account, manual=False, *, quote=None):
     sl, tp = request['sl'], request['tp']
     if not (sl < tick.bid < tick.ask < tp if side == mt5.ORDER_TYPE_BUY else tp < tick.bid < tick.ask < sl):
         return reject('Stop loss e take profit são obrigatórios')
-    return None
+    return guard_entry(account,config,request,tick,total,quote is not None)
 
 
 def submit(method, request, terminal, account, manual=False):
@@ -231,7 +255,7 @@ def dispatch(method, arguments):
     terminal, account = demo_session()
     if method == 'status':
         return {'connected': bool(account), 'server': 'Deriv-Demo' if account else None,
-                'execution_enabled': execution_ready(terminal, account)}
+                'execution_enabled': execution_ready(terminal, account), 'risk_wall': risk_wall.VERSION}
     if method == 'dashboard':
         return dashboard_snapshot(terminal, account) if account else {'connected': False}
     if not account:

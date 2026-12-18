@@ -26,6 +26,41 @@
     const profileName = { classic: 'Forex, Metais e Cripto', gold: 'Automatic Gold', forex: 'Forex', crypto: 'Cripto', synthetic: 'Sintéticos' };
     const markets = { gold: ['XAUUSD'], forex: ['EURUSD', 'GBPUSD', 'USDJPY'], crypto: ['BTCUSD'] };
 
+    let goldRequest = null;
+    async function refreshGold114() {
+        const token = accessToken;
+        if (!token || document.hidden || goldRequest || !get('page-autogold')?.classList.contains('active')) return;
+        const controller = new AbortController();
+        goldRequest = controller;
+        const timeout = setTimeout(() => controller.abort(), 12000);
+        const title = get('gold114-title'), reason = get('gold114-decision'), result = get('gold114-result');
+        try {
+            const res = await fetch('/ai/monitor?days=30', {cache:'no-store', redirect:'error',
+                headers:{Authorization:'Bearer '+token}, signal:controller.signal});
+            if (!res.ok) throw new Error();
+            const {head} = await res.json();
+            if (token !== accessToken) return;
+            const row = head?.rows.find(r => r.symbol === 'XAUUSD');
+            if (!row || head.stale) throw new Error();
+            const gen = row.model === 'Individual Gen1.14-F30-075';
+            title.textContent = gen ? 'Gen 1.14 · 1.5 F · XGBoost' : row.model || 'Modelo sem identificação';
+            const detail = [row.source, row.reason].filter(Boolean).join(' · ');
+            reason.textContent = clock.format(new Date(row.at * 1000)) + ' · ' +
+                (row.expired ? 'Aguardando novo ciclo M5' : [row.side || 'Sem sinal', detail].filter(Boolean).join(' · '));
+            const stats = row.n == null ? 'Histórico em conciliação' :
+                [row.n + ' fechadas em 30 dias', currency.format(row.net) + ' líquidos'].join(' · ');
+            result.textContent = (gen ? 'SELL acima de 0,75 ATR da mínima de 30 M5 · BUY por rompimento · ' : '') + stats;
+        } catch {
+            if (token === accessToken) {
+                title.textContent = 'Modelo do motor';
+                reason.textContent = 'Sem leitura recente do ouro. Confira o controle da demo e os logs.';
+                result.textContent = '';
+            }
+        } finally {
+            clearTimeout(timeout);
+            goldRequest = null;
+        }
+    }
     function showPage(pageId) {
         const page = document.getElementById(`page-${pageId}`);
         const nav = dashboard.querySelector(`.nav-item[data-page="${pageId}"]`);
@@ -47,6 +82,7 @@
         if (pageId === 'ai-monitor') return performanceView?.open(accessToken);
         if (pageId === 'quantlab') return refreshLab();
         if (pageId !== 'logs' && pageId !== 'positions') refreshControl();
+        if (pageId === 'autogold') refreshGold114();
         if (pageId === 'logs' || pageId === 'dashboard') refreshLogs();
         if (pageId === 'positions') refreshMt5();
     }
@@ -99,6 +135,10 @@
     }
 
     function signOut(message = '') {
+        goldRequest?.abort();
+        for (const id of ['gold114-title','gold114-decision','gold114-result']) {
+            if (get(id)) get(id).textContent = '';
+        }
         accessToken = null;
         alerts?.close();
         candidates?.close();
@@ -245,6 +285,7 @@
     }
 
     async function refreshMt5() {
+        refreshGold114();
         const token = accessToken;
         if (!token) return;
         try {
@@ -288,7 +329,8 @@
         for (const button of dashboard.querySelectorAll('[data-market-start]')) {
             const market = button.dataset.marketStart;
             const symbols = (markets[market] || config?.synthetics || []).filter((symbol) => available.includes(symbol));
-            const selected = Boolean(data && !data.paused && config?.mode === market);
+            const selected = Boolean(data && !data.paused && (config?.mode === market ||
+                (market === 'gold' && config?.mode === 'classic' && config.gold_mode && data.active_symbols?.includes('XAUUSD'))));
             const active = Boolean(selected && data.connected && data.execution_enabled && data.running);
             button.disabled = controlPending || !data?.connected || !symbols.length || busy || selected;
             get(`page-${market === 'gold' ? 'autogold' : market === 'synthetic' ? 'synthetics' : market}`)

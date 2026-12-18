@@ -86,6 +86,11 @@ class ForexTrial:
         return prob, abs(prob - .5) * 2
 
 
+def entry_conflict(direction, vote):
+    """For new trial entries only. Neutral predictions leave the technical rule intact."""
+    return (direction, vote) in (('BUY', 'SELL'), ('SELL', 'BUY'))
+
+
 def install(engine, settings, broker, root, selection):
     marker = root / 'demo-trial'
     if not marker.is_file():
@@ -101,5 +106,8 @@ def install(engine, settings, broker, root, selection):
             raise ValueError('Teste Forex sem seleção válida')
         _, path, _ = selection
         trial.attach(settings, path, engine.brain.lstm._load_cached(str(path)))
+        engine.risk.forex_trial_symbols = frozenset(trial.weights)
+        LOG.info('Forex demo | veto por voto oposto | saídas de 3 e 5 min em observação | %s',
+                 ', '.join(sorted(trial.weights)))
     except Exception:
         LOG.exception('Teste Forex indisponível. Sinais dos pares em teste bloqueados.')

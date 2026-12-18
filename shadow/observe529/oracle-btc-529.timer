@@ -1,0 +1,11 @@
+[Unit]
+Description=Observe BTCUSD M15 and retry incomplete readings
+
+[Timer]
+OnCalendar=*-*-* *:00,03,15,18,30,33,45,48:22 UTC
+AccuracySec=2s
+Persistent=true
+Unit=oracle-btc-529.service
+
+[Install]
+WantedBy=timers.target

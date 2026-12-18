@@ -87,12 +87,26 @@ def audit_gold(records,bars,now,prior):
                 continue
             row=dict(id=seq,at=d['bar'],version=version,side=d['side'],score=d['score'],
                      allowed=d['allowed'],filled=False,real=None)
+            policy=d.get('policy','single')
+            if policy=='second-opinion-v1':
+                row['version']='Histórico misto · '+version
+                row['source']='Referência' if d.get('reference_used') else 'Candidato'
+            elif policy=='candidate-only-v2':
+                row['version']='Candidato exclusivo · '+version
+                row['source']='Candidato'
+                row['reference_score']=d['reference_score']
+                row['paired']=True
+                # One shared static outcome per proposal, including unfilled and vetoed
+                # decisions. A demo settlement is never substituted for this control.
+                saved=prior.get(seq,{}).get('benchmark',{})
+                row['benchmark']=saved if saved.get('status')=='closed' else reference(d,bars,now)
             rows.append(row)
             by_bar[version,d['bar']]=(row,d)
             old=prior.get(seq,{})
             if not d['allowed']:
                 saved=old.get('trial',{})
-                row['trial']=saved if saved.get('status')=='closed' else reference(d,bars,now)
+                row['trial']=saved if saved.get('status')=='closed' else (
+                    row['benchmark'] if 'benchmark' in row else reference(d,bars,now))
         elif event=='fill' and (version,d['bar']) in by_bar:
             row,proposal=by_bar[version,d['bar']]
             if row['allowed']:
@@ -102,6 +116,8 @@ def audit_gold(records,bars,now,prior):
             row,proposal,fill=by_ticket[version,d['ticket']]
             if event=='review':
                 row['review']=dict(score=d['score'],at=ts)
+                if d.get('reference_score') is not None:
+                    row['review']['reference_score']=d['reference_score']
             elif event=='close_request':
                 row['confirmed']=d['success'] is True
             else:

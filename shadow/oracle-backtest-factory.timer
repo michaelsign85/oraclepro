@@ -1,0 +1,11 @@
+[Unit]
+Description=Oracle Pro research at 02:04 Manaus
+
+[Timer]
+OnCalendar=*-*-* 06:04:00 UTC
+AccuracySec=5s
+Persistent=true
+Unit=oracle-backtest-factory.service
+
+[Install]
+WantedBy=timers.target

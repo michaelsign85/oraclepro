@@ -7,6 +7,8 @@ controle de exposição diária.
 from __future__ import annotations
 
 import logging
+import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, time
 from math import isfinite
@@ -41,6 +43,8 @@ class RiskManager:
     # Categorias com ativos de alta volatilidade que usam BB Profit Lock
     _VOLATILE_CATEGORIES = {"metals", "crypto"}
     btc_managed = None
+    gold_managed = None
+    forex_trial_symbols = frozenset()
 
     def __init__(self, settings: Settings, executor: OrderExecutor) -> None:
         self._cfg = settings.risk
@@ -52,7 +56,44 @@ class RiskManager:
         # ── BB Profit Lock — estado por ticket ──────────────────────
         # Rastreia interação do preço com Bollinger Bands para ativos voláteis
         # {ticket: {"touched": bool, "beyond": bool, "touch_candle_idx": int}}
+        self._early_seen = set()
+        self.forex_audit = None
         self._bb_state: dict[int, dict] = {}
+
+    def _forex_window(self, pos, age, reason=None):
+        """At most one simulated cut per window. Never borrow a later quote."""
+        for minute in (3, 5):
+            start = 60 * minute
+            key = (pos.ticket, minute)
+            if key in self._early_seen or age < start:
+                continue
+            missed = age >= start + 60
+            if not missed and not reason:
+                continue
+            profit = None if missed else pos.profit
+            if self.forex_audit is not None:
+                try:
+                    with closing(sqlite3.connect(self.forex_audit, timeout=.1)) as db, db:
+                        db.execute("""CREATE TABLE IF NOT EXISTS windows(
+                            ticket INTEGER, symbol TEXT, opened INTEGER, minute INTEGER,
+                            age REAL, status TEXT, pnl REAL, reason TEXT,
+                            PRIMARY KEY(ticket,minute))""")
+                        added = db.execute("INSERT OR IGNORE INTO windows VALUES(?,?,?,?,?,?,?,?)",
+                            (pos.ticket,pos.symbol,pos.time,minute,age,
+                             'unobserved' if missed else 'simulated',profit,None if missed else reason)).rowcount
+                except sqlite3.Error:
+                    logger.exception("[%s] Falha ao registrar janela Forex #%d",pos.symbol,pos.ticket)
+                    continue
+                if not added:
+                    self._early_seen.add(key)
+                    continue
+            self._early_seen.add(key)
+            if missed:
+                logger.info("[%s] SPM LOSS #%d | janela %d min sem corte observado | sem valor",
+                            pos.symbol,pos.ticket,minute)
+            else:
+                logger.info("[%s] SPM LOSS simulado %d min | #%d | idade %.1fs | US$ %.2f | %s | sem fechar",
+                            pos.symbol,minute,pos.ticket,age,profit,reason)
 
     # ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -318,6 +359,12 @@ class RiskManager:
 
     # ── Breakeven (Move SL para preço de entrada quando em lucro) ─────────
 
+    def _stop_gap(self, symbol, info):
+        if symbol in self.forex_trial_symbols:
+            # Leave three extra quote points for price moves during the MT5 round trip.
+            return (max(info.trade_stops_level, info.trade_freeze_level) + 3) * info.point
+        return info.trade_stops_level * info.point
+
     def apply_breakeven(self) -> None:
         """
         Quando a posição atinge lucro suficiente, move o SL para o preço de
@@ -338,7 +385,7 @@ class RiskManager:
         positions = self._executor.get_open_positions()
 
         for pos in positions:
-            if self.btc_managed and self.btc_managed(pos):
+            if (self.btc_managed and self.btc_managed(pos)) or (self.gold_managed and self.gold_managed(pos)):
                 continue
             activation_mult, _, _ = self._get_symbol_trail_params(pos.symbol)
 
@@ -349,7 +396,7 @@ class RiskManager:
 
             digits = info.digits
             spread_price = info.spread * info.point
-            min_dist = info.trade_stops_level * info.point
+            min_dist = self._stop_gap(pos.symbol, info)
 
             # ATR do timeframe configurado (não M1 hardcoded)
             tf = self._get_mt5_timeframe()
@@ -442,7 +489,7 @@ class RiskManager:
         tf = self._get_mt5_timeframe()
 
         for pos in positions:
-            if self.btc_managed and self.btc_managed(pos):
+            if (self.btc_managed and self.btc_managed(pos)) or (self.gold_managed and self.gold_managed(pos)):
                 continue
             # Per-symbol overrides (ou global)
             _, activation_mult_sym, trail_atr_mult_sym = self._get_symbol_trail_params(pos.symbol)
@@ -458,7 +505,7 @@ class RiskManager:
                 continue
 
             digits = info.digits
-            min_dist = info.trade_stops_level * info.point
+            min_dist = self._stop_gap(pos.symbol, info)
 
             # ATR do timeframe configurado (M5, H1, etc.)
             rates = mt5.copy_rates_from_pos(pos.symbol, tf, 0, 25)
@@ -813,6 +860,8 @@ class RiskManager:
         if not positions:
             return
 
+        active = {p.ticket for p in positions}
+        self._early_seen = {k for k in self._early_seen if k[0] in active}
         gold = self._settings.automatic_gold
         if gold_early_emergency is None:
             gold_early_emergency = gold.enabled and gold.tradingMode == "automatic_gold" and gold.earlyEmergencyExit
@@ -821,6 +870,8 @@ class RiskManager:
         # ── BB Profit Lock (metals/crypto) — executa ANTES do SPM ────
         if self.btc_managed:
             positions = [p for p in positions if not self.btc_managed(p)]
+        if self.gold_managed:
+            positions = [p for p in positions if not self.gold_managed(p)]
         bb_closed = self._bb_profit_lock(positions)
 
         tf = self._get_mt5_timeframe()
@@ -831,13 +882,18 @@ class RiskManager:
                 if pos.ticket in bb_closed:
                     continue
 
+                import time as _time
+                observed_age = _time.time() - pos.time
+                if pos.symbol in self.forex_trial_symbols:
+                    self._forex_window(pos, observed_age)
+
                 info = mt5.symbol_info(pos.symbol)
                 tick = mt5.symbol_info_tick(pos.symbol)
                 if tick is None or info is None:
                     continue
 
                 digits = info.digits
-                min_dist = info.trade_stops_level * info.point
+                min_dist = self._stop_gap(pos.symbol, info)
                 is_buy = pos.type == mt5.ORDER_TYPE_BUY
                 current = tick.bid if is_buy else tick.ask
                 profit_dist = (current - pos.price_open) if is_buy else (pos.price_open - current)
@@ -866,10 +922,11 @@ class RiskManager:
                     loss_dist = abs(profit_dist)
                     loss_pct_atr = (loss_dist / atr * 100) if atr > 0 else 0
                     pos_dir = "BUY" if is_buy else "SELL"
-                    import time as _time
-                    pos_age_sec = _time.time() - pos.time
+                    pos_age_sec = observed_age
 
                     minimum_age = 180 if pos.symbol == early_symbol else 600
+                    if pos.symbol in self.forex_trial_symbols:
+                        minimum_age = 180  # observation only before 10 min
                     if pos_age_sec < minimum_age:
                         logger.info(
                             "🧠 SPM LOSS [%s #%d %s] $%.2f (%.0f%% ATR) — cooldown (%.0fs/%ds)",
@@ -966,6 +1023,9 @@ class RiskManager:
                         should_cut = True
                         cut_reason = f"CORTE: {loss_pct_atr:.0f}% ATR + {loss_signals}/3 sinais ({pos_age_sec/60:.0f}min)"
 
+                    if should_cut and pos.symbol in self.forex_trial_symbols and pos_age_sec < 600:
+                        self._forex_window(pos, pos_age_sec, cut_reason)
+                        continue
                     if should_cut:
                         logger.warning(
                             "🧠 SPM LOSS EXIT %s #%d %s — Fechando com $%.2f loss | %s | Sinais: %s",

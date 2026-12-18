@@ -1,6 +1,7 @@
 """Isolated tests for the per-pair demo trial. No terminal, broker or saved weights."""
 import hashlib
 import json
+import sqlite3
 from pathlib import Path
 import sys
 import tempfile
@@ -16,10 +17,11 @@ ENGINE = ROOT/'deployed/pilot/engine'
 sys.path[:0] = [str(ROOT/'docs/backtests'), str(ENGINE)]
 import market_history
 from config.config import load_settings
-from main import signal_frame, trial_features
+from main import TradingEngine, signal_frame, trial_features
 from modules import forex_trial as fx
 from modules.ai_brain import AIBrain, MarketRegime
 from modules.data_collector import DataPipeline
+from modules.risk_manager import RiskManager
 
 
 class TestForexTrial(unittest.TestCase):
@@ -45,6 +47,74 @@ class TestForexTrial(unittest.TestCase):
         self.brain = AIBrain(self.cfg)
         self.brain.forex_trial = self.trial
         self.worker = NS(brain=self.brain, collector=Mock(), _settings=self.cfg, pipeline=DataPipeline(self.cfg))
+
+    def test_entry_veto_only_for_explicit_disagreement(self):
+        for direction in ('BUY','SELL','NEUTRAL'):
+            for vote in ('BUY','SELL','NEUTRAL'):
+                self.assertEqual(fx.entry_conflict(direction,vote),{direction,vote}=={'BUY','SELL'})
+
+    def test_trial_order_path_rejects_conflicts_before_execution(self):
+        self.worker._last_trade_time={}
+        self.worker._get_adaptive_cooldown=Mock(return_value=900)
+        self.worker.orchestrator=Mock()
+        self.worker.executor=Mock()
+        frame=pd.DataFrame({'close':[1.]},index=[pd.Timestamp.now(tz='UTC').tz_localize(None)])
+        for pair,side,vote in [('GBPUSD','SELL','BUY'),('USDJPY','BUY','SELL')]:
+            signal=NS(direction=side,strength=.5,confidence=.4,regime=MarketRegime.TRENDING_DOWN,
+                      sentiment_score=0.,metadata={'network_vote':vote})
+            with patch('main.signal_frame',return_value=frame), \
+                 patch('main.trial_features',return_value=(frame,self.x)), \
+                 patch.object(self.brain,'generate_signal',return_value=signal), \
+                 self.assertLogs('oracle_pro.main',level='INFO') as logs:
+                TradingEngine._process_symbol(self.worker,pair,1)
+            self.assertIn(f'{side} contra voto {vote}',logs.output[-1])
+            self.worker.executor.open_position.assert_not_called()
+
+    def test_stop_gap_and_early_exit_are_isolated(self):
+        executor=Mock()
+        manager=RiskManager(self.cfg,executor)
+        manager.forex_trial_symbols={'USDJPY'}
+        info=NS(trade_stops_level=20,trade_freeze_level=22,point=.001,digits=3)
+        self.assertAlmostEqual(manager._stop_gap('USDJPY',info),.025)
+        self.assertAlmostEqual(manager._stop_gap('XAUUSD',info),.020)
+        p=NS(symbol='USDJPY',ticket=7,time=0,type=0,price_open=162.,profit=-3.)
+        executor.get_open_positions.return_value=[p]
+        rates=[dict(high=v+.01,low=v-.01,close=v) for v in 162.-np.arange(60)**3/1e6]
+        broker=NS(**vars(market_history.mt5))
+        broker.symbol_info=lambda s:info
+        broker.symbol_info_tick=lambda s:NS(bid=161.78,ask=161.79)
+        broker.copy_rates_from_pos=lambda *args:rates
+        with patch.dict(sys.modules,{'MetaTrader5':broker}):
+            for age in (179,180,190,300,599):
+                with patch('time.time',return_value=age):
+                    manager.smart_position_monitor()
+                executor.close_position.assert_not_called()
+            self.assertEqual(manager._early_seen,{(7,3),(7,5)})
+            with patch('time.time',return_value=600):
+                manager.smart_position_monitor()
+            executor.close_position.assert_called_once_with(7,'USDJPY')
+
+    def test_delayed_cut_is_not_backfilled_and_survives_restart(self):
+        path=self.root/'windows.db'
+        p=NS(ticket=4820969653,time=10000,symbol='EURUSD',profit=-5.20)
+        for _ in range(2):
+            manager=RiskManager(self.cfg,Mock())
+            manager.forex_audit=path
+            for age in (179,308,315,599):
+                manager._forex_window(p,age,'emergency')
+        with sqlite3.connect(path) as db:
+            self.assertEqual(db.execute('select minute,status,pnl,age from windows order by minute').fetchall(),
+                             [(3,'unobserved',None,308),(5,'simulated',-5.20,308)])
+        db.close()
+
+    def test_windows_expire_even_if_no_signal(self):
+        manager=RiskManager(self.cfg,Mock())
+        p=NS(ticket=7,time=0,symbol='USDJPY',profit=-1.)
+        with self.assertLogs('oracle_pro.risk_manager',level='INFO') as logs:
+            manager._forex_window(p,240,'signal')
+            manager._forex_window(p,360,'signal')
+        self.assertEqual(len(logs.output),2)
+        self.assertNotIn('simulado',' '.join(logs.output))
 
     def test_routing_and_log_ids(self):
         self.brain._technical_signal = Mock(return_value=('NEUTRAL',0.))

@@ -69,28 +69,45 @@ def vote(event):
     raise ValueError('Sinal BTC desconhecido')
 
 
-def manage(p, at, distance, closes, spread, now):
-    """Use completed M15 data only. Broker SL and TP remain active throughout."""
+def exit_reason(p, at, distance, closes, now):
+    """Time and deterioration exits still use completed M15 bars."""
+    if now >= at + (24 if p.type == 0 else 12)*HOUR:
+        return 'prazo'
+    if (p.type == 0 and now >= at+2700 and len(closes)==3
+            and closes[-1] <= p.price_open-.5*distance and closes[-1] < closes[-2] < closes[-3]):
+        return 'deterioração'
+    return None
+
+
+def protective_stop(p, distance, q, info):
+    """Use the executable side of a fresh quote and the immutable initial risk."""
+    values = (distance, p.volume, p.price_open, p.sl, q.bid, q.ask, info.point, info.trade_tick_size)
+    if (p.type not in (0, 1) or not all(math.isfinite(x) and x > 0 for x in values)
+            or not math.isfinite(p.swap) or q.ask <= q.bid or info.trade_contract_size != 1
+            or info.trade_stops_level < 0 or info.trade_freeze_level < 0):
+        raise ValueError('Posição ou especificação BTC inválida')
     sign = 1 if p.type == 0 else -1
-    if now >= at + (24 if sign == 1 else 12)*HOUR:
-        return 'prazo', None
-    if now < at + 900 or not closes:
-        return None, None
-    price = p.price_open
-    current = closes[-1] + (spread if sign < 0 else 0.)
-    if sign == 1 and now >= at+2700 and len(closes)==3 and (
-            current <= price-.5*distance and current < closes[-2] < closes[-3]):
-        return 'deterioração', None
-    if sign*(current-price) < .5*distance and not (sign == -1 and p.sl < price):
-        return None, None
-    if sign == 1:
-        level = price + math.ceil((.002 - p.swap/p.volume)*1000-1e-8)/1000
-    else:
-        level = current + .25*distance
-    level = round(level,3)
-    if sign*(level-p.sl) <= 0:
-        return None, None
-    return 'breakeven' if sign == 1 else 'trailing', level
+    current = q.bid if sign == 1 else q.ask
+    gain = sign*(current-p.price_open)
+    if gain < .10*distance:
+        return None
+    # The bid/ask already incorporates spread. Never credit positive swap in the floor.
+    floor = .002 + max(0., -p.swap)/p.volume
+    tick = info.trade_tick_size
+    gap = max(info.trade_stops_level, info.trade_freeze_level)*info.point + max(
+        2*tick, .10*(q.ask-q.bid))
+    target = floor
+    if gain >= .15*distance:
+        target = max(floor, .5*gain, gain-.25*distance)
+    # Round the protected amount towards profit and the broker limit away from the quote.
+    wanted = math.ceil((sign*p.price_open+target)/tick-1e-7)
+    limit = math.floor((sign*current-gap)/tick+1e-7)
+    level = round(sign*min(wanted,limit)*tick, info.digits)
+    protected = sign*(level-p.price_open)
+    if (level <= 0 or protected+1e-8 < floor or sign*(level-p.sl) < tick*.5
+            or sign*(current-level)+1e-8 < gap):
+        return None
+    return ('trailing' if protected >= floor+tick else 'breakeven'), level
 
 
 class BitcoinDemo:
@@ -104,7 +121,7 @@ class BitcoinDemo:
             distance REAL, net REAL, closed INTEGER)""")
         self.last_bar = None
         self.last_hour = None
-        LOG.info('[BTCUSD] QuantLab F %s | XGBoost BUY e rompimento SELL | sinal H1, gestão M15', ID[:12])
+        LOG.info('[BTCUSD] QuantLab F %s | sinal H1, saídas M15 | breakeven 0,10R e trailing 0,15R por cotação', ID[:12])
 
     def account(self):
         a = self.mt.account_info()
@@ -128,11 +145,8 @@ class BitcoinDemo:
 
     def review(self, executor):
         now = int(time.time())//900*900
-        if self.last_bar == now:
-            return
         rows = self.pending()
         if not rows:
-            self.last_bar = now
             return
         self.account()
         positions = self.mt.positions_get(symbol=SYM)
@@ -154,21 +168,30 @@ class BitcoinDemo:
                                     (net,max(d.time for d in deals),ticket))
                 LOG.info('[BTCUSD] F #%d encerrada | líquido US$ %.2f',ticket,net)
                 continue
-            if not owns(p) or row['version']!=ID or now<=row['at']:
+            if not owns(p) or row['version']!=ID or row['at']>now:
                 continue
-            bars = self.mt.copy_rates_from_pos(SYM,15,1,3)
-            closes = []
-            if bars is not None and list(bars['time']) == [now-2700,now-1800,now-900]:
-                closes = list(bars['close'])
-            q = self.quote()
-            reason, sl = manage(p,row['at'],row['distance'],closes,q.ask-q.bid,now)
-            if reason is None:
-                continue
-            if sl is None:
-                ok = executor.close_position(p.ticket,SYM).success
-            else:
-                ok = executor.modify_position(p.ticket,sl,p.tp)
-            LOG.info('[BTCUSD] F #%d %s | confirmado=%s',p.ticket,reason,ok)
+            try:
+                if self.last_bar != now and now > row['at']:
+                    closes = []
+                    if p.type == 0 and row['at']+2700 <= now < row['at']+24*HOUR:
+                        bars = self.mt.copy_rates_from_pos(SYM,15,1,3)
+                        if bars is not None and list(bars['time']) == [now-2700,now-1800,now-900]:
+                            closes = list(bars['close'])
+                    reason = exit_reason(p,row['at'],row['distance'],closes,now)
+                    if reason:
+                        ok = executor.close_position(p.ticket,SYM).success
+                        LOG.info('[BTCUSD] F #%d %s | confirmado=%s',p.ticket,reason,ok)
+                        continue
+                info = self.mt.symbol_info(SYM)
+                q = self.quote()
+                update = protective_stop(p,row['distance'],q,info)
+                if update:
+                    reason, sl = update
+                    ok = executor.modify_position(p.ticket,sl,p.tp)
+                    LOG.info('[BTCUSD] F #%d %s | SL %.3f -> %.3f | bid %.3f ask %.3f | confirmado=%s',
+                             p.ticket,reason,p.sl,sl,q.bid,q.ask,ok)
+            except Exception:
+                LOG.exception('[BTCUSD] F #%d falha na revisão da posição',p.ticket)
         self.last_bar = now
 
     def signal(self):
@@ -203,6 +226,10 @@ class BitcoinDemo:
             return False
         event,direction,pack = result
         at,side = event['at_s'],event['side']
+        head = getattr(executor, 'head_trader', None)
+        if head is not None:
+            head.observe(SYM,direction,at,'Gen F '+ID[:12],
+                         'XGBoost H4 · EV aprovado' if side==1 else 'Rompimento técnico H1')
         positions = self.mt.positions_get(symbol=SYM)
         if positions is None or len(positions)>=2 or any(
                 not owns(p) or p.profit<0 or p.type!=(0 if side==1 else 1) for p in positions):

@@ -64,6 +64,8 @@ class OrderExecutor:
         self._cfg = settings.trading
         self._settings = settings          # para resolve_broker_symbol()
         self._magic = settings.trading.magic_number
+        self.bull_bear = None  # Installed only by the dedicated Deriv Demo supervisor.
+        self.head_trader = None
 
     # ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -185,6 +187,29 @@ class OrderExecutor:
         if entry_gate is not None and not entry_gate(tick):
             return OrderResult(False, 0, symbol, direction, volume, price, sl, tp,
                                'Veto XGBoost', -2, datetime.utcnow())
+        head = self.head_trader
+        if head is not None and symbol.startswith(('Boom ', 'Crash ', 'Volatility ')):
+            head = None
+        if self.bull_bear is not None:
+            try:
+                permitted = self.bull_bear.permits(symbol, direction.upper(), tick)
+            except Exception:
+                logger.exception('[%s] Bull vs Bear | falha de análise, entrada bloqueada', symbol)
+                permitted = False
+            if not permitted and head is None:
+                return OrderResult(False, 0, symbol, direction, volume, price, sl, tp,
+                                   'Veto Bull vs Bear', -3, datetime.utcnow())
+        if head is not None:
+            try:
+                allowed = self.bull_bear is not None and head.authorize(
+                    symbol, direction.upper(), tick, volume, sl,
+                    self.bull_bear.latest.get(symbol), permitted, self._magic)
+            except Exception:
+                logger.exception('[%s] Head Trader | falha de análise, entrada bloqueada', symbol)
+                allowed = False
+            if not allowed:
+                return OrderResult(False, 0, symbol, direction, volume, price, sl, tp,
+                                   'Veto Head Trader', -4, datetime.utcnow())
         broker_sym = self._settings.resolve_broker_symbol(symbol)
         request = {
             "action": mt5.TRADE_ACTION_DEAL,
@@ -207,11 +232,20 @@ class OrderExecutor:
         # Nunca aumentar a distância ao stop depois de dimensionar o lote.
         if check is None or check.retcode not in (0, mt5.TRADE_RETCODE_DONE):
             code = getattr(check, 'retcode', -1)
-            logger.warning('[%s] Entrada recusada na pré-validação: %s', symbol, code)
+            reason = getattr(check, 'comment', '')
+            if not isinstance(reason, str) or not reason.startswith('Risk Wall |'):
+                reason = 'Pré-validação indisponível ou rejeitada'
+            logger.warning('[%s] Entrada recusada na pré-validação: %s | %s', symbol, code, reason)
+            if head is not None:
+                head.finish('Recusada · '+reason)
             return OrderResult(False, 0, symbol, direction, volume, price, sl, tp,
-                               'Pré-validação indisponível ou rejeitada', code, datetime.utcnow())
+                               reason, code, datetime.utcnow())
 
         result = mt5.order_send(request)
+        if head is not None:
+            head.finish('Sem confirmação' if result is None else
+                        'Executada' if result.retcode == mt5.TRADE_RETCODE_DONE else
+                        f'Recusada pelo MT5 · {result.retcode}')
         if result is None:
             logger.error("order_send retornou None: %s", mt5.last_error())
             return OrderResult(

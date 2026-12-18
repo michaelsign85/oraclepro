@@ -24,9 +24,9 @@ TRIAL_VERSION = '-'.join(h[:8] for h in TRIAL_DIGEST.values())
 
 class Trees:
     """CPU inference for these two numeric gbtree JSON files, using float32 as in XGBoost."""
-    def __init__(self, path, task, *, trial=False):
+    def __init__(self, path, task, *, trial=False, pins=None):
         data = Path(path).read_bytes()
-        expected = TRIAL_DIGEST if trial else DIGEST
+        expected = pins if pins is not None else (TRIAL_DIGEST if trial else DIGEST)
         if hashlib.sha256(data).hexdigest() != expected[task]:
             raise ValueError('Modelo XGBoost divergente')
         learner = json.loads(data)['learner']
@@ -70,14 +70,23 @@ class GoldDemo:
         marker = root/'demo-trial'
         trial = marker.exists()
         self.version = VERSION
+        self.reference = None
+        self.reference_exit = None
         if trial:
             if marker.read_text(encoding='ascii').strip() != TRIAL_ID:
                 raise ValueError('Candidato de ouro desconhecido')
             self.demo()
             self.version = TRIAL_VERSION
+            self.reference = Trees(root/'entry.json','entry')
+            self.reference_exit = Trees(root/'exit.json','exit')
+            LOG.info('[XAUUSD] Ouro v2 | somente candidato %s na demo | referência %s em simulação',
+                     TRIAL_VERSION,VERSION)
             root = root/TRIAL_ID
         self.entry = Trees(root/'entry.json','entry',trial=trial)
         self.exit = Trees(root/'exit.json','exit',trial=trial)
+        self.storage(state,trial)
+
+    def storage(self,state,trial):
         self.db = sqlite3.connect(state/'gold-xgb.sqlite3',timeout=1)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -88,7 +97,7 @@ class GoldDemo:
               distance REAL, spread REAL, reviewed INTEGER DEFAULT 0, net REAL);
         """)
         self.last_minute = 0
-        self.record('ready')
+        self.record('ready',policy='candidate-only-v2' if trial else 'single')
         LOG.info('[XAUUSD] XGBoost %s ativo na demo | entrada M5 e saída M1',self.version)
 
     def record(self, event, **details):
@@ -120,13 +129,23 @@ class GoldDemo:
         # Match base replay slippage at entry. Use actual fill for the exit model.
         price = (tick.ask if sign == 1 else tick.bid) + sign*.02
         x = vector(frame,at,300,sign,abs(price-stop),spread)
-        score = self.entry.score(x)
-        allowed = score > 0
-        self.record('entry',bar=at,side=side,score=score,allowed=allowed,strategy=decision.selectedStrategy,
+        primary = self.entry.score(x)
+        reference = self.reference.score(x) if self.reference is not None else None
+        if not np.isfinite(primary) or (reference is not None and not np.isfinite(reference)):
+            raise ValueError('Escore XGBoost inválido')
+        # The paired reference is observational, including when no position is open.
+        allowed = primary > 0
+        if reference is not None:
+            LOG.info('[XAUUSD] Sinal: %s | XGBoost candidato %+.4f R (%s) | referência simulada %+.4f R (%s)',
+                     side,primary,'aprova' if allowed else 'veta',reference,'aprova' if reference>0 else 'veta')
+        self.record('entry',bar=at,side=side,score=primary,allowed=allowed,strategy=decision.selectedStrategy,
+                    candidate_score=primary,reference_score=reference,reference_used=False,
+                    reference_version=VERSION if self.reference is not None else None,
+                    policy='candidate-only-v2' if self.reference is not None else 'single',
                     bid=tick.bid,ask=tick.ask,sl=stop,tp=decision.takeProfit,volume=decision.recommendedLot,
                     features=x.tolist())
         LOG.info('[XAUUSD] XGBoost %s %s | entrada estimada %+.4f R | spread %.2f',
-                 'autorizou' if allowed else 'vetou',side,score,spread)
+                 'autorizou' if allowed else 'vetou',side,primary,spread)
         return (sign,spread,at) if allowed else None
 
     def filled(self, order, proposal):
@@ -185,7 +204,9 @@ class GoldDemo:
             risk = row['distance']*p.volume*100
             x = vector(frame,minute,60,row['sign'],row['distance'],row['spread'],age,net/risk)
             score = self.exit.score(x)
-            self.record('review',ticket=ticket,age=age,score=score,estimate=net,features=x.tolist())
+            reference = self.reference_exit.score(x) if self.reference_exit is not None else None
+            self.record('review',ticket=ticket,age=age,score=score,estimate=net,features=x.tolist(),
+                        reference_score=reference)
             with self.db:
                 if not self.db.execute('UPDATE fills SET reviewed=1 WHERE ticket=? AND reviewed=0',
                                        (ticket,)).rowcount:

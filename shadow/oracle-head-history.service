@@ -1,0 +1,15 @@
+[Unit]
+Description=Oracle Pro demo model-level performance feed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/oracle-model-audit/head_history.py
+PrivateNetwork=true
+ProtectSystem=strict
+ReadWritePaths=/opt/oracle-mt5-wine/state/head-feed
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+Nice=15
+TimeoutStartSec=15

@@ -1,0 +1,10 @@
+[Unit]
+Description=Oracle Pro Night Shift at 07:30 Manaus
+
+[Timer]
+OnCalendar=*-*-* 11:30:00 UTC
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

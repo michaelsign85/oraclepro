@@ -110,13 +110,62 @@ class BitcoinTrial(unittest.TestCase):
         self.assertAlmostEqual(a.db.execute('SELECT net FROM signals').fetchone()[0],2.6)
         self.mt.history_deals_get.assert_called_once_with(position=123)
 
-    def test_management(self):
+    def test_m15_exits(self):
         p=NS(type=0,price_open=45000.,sl=44600.,swap=0.,volume=.01)
-        self.assertEqual(btc.manage(p,self.at,400,[45200],20,self.at+900),('breakeven',45000.002))
-        self.assertEqual(btc.manage(p,self.at,400,[44900,44850,44800],20,self.at+2700),('deterioração',None))
-        self.assertEqual(btc.manage(p,self.at,400,[],20,self.at+86400),('prazo',None))
+        self.assertIsNone(btc.exit_reason(p,self.at,400,[45200],self.at+900))
+        self.assertEqual(btc.exit_reason(p,self.at,400,[44900,44850,44800],self.at+2700),'deterioração')
+        self.assertEqual(btc.exit_reason(p,self.at,400,[],self.at+86400),'prazo')
         p.type,p.sl=1,45400
-        self.assertEqual(btc.manage(p,self.at,400,[44780],20,self.at+900),('trailing',44900.))
-        p.sl=44850
-        self.assertEqual(btc.manage(p,self.at,400,[44780],20,self.at+1800),(None,None))
-        self.assertEqual(btc.manage(p,self.at,400,[],20,self.at+43200),('prazo',None))
+        self.assertEqual(btc.exit_reason(p,self.at,400,[],self.at+43200),'prazo')
+
+    def test_executable_side_costs_and_monotonic_stops(self):
+        info=NS(**self.spec,digits=3)
+        for side,sign in [(0,1),(1,-1)]:
+            p=NS(type=side,price_open=45000.,sl=45000.-sign*1000,swap=-.2,volume=.1)
+            def update(gain):
+                out=45000.+sign*gain
+                q=NS(bid=out if side==0 else out-20,ask=out+20 if side==0 else out)
+                return btc.protective_stop(p,1000,q,info)
+            self.assertIsNone(update(99))
+            self.assertEqual(update(100),('breakeven',45000+sign*2.002))
+            self.assertEqual(update(150),('trailing',45000+sign*75))
+            p.sl=update(200)[1]
+            self.assertIsNone(update(180))
+            self.assertIsNone(update(200))
+            self.assertEqual(update(600),('trailing',45000+sign*350))
+            info.trade_freeze_level=300000
+            self.assertIsNone(update(250))
+            info.trade_freeze_level=0
+
+    def test_live_sell_same_quarter_retry_and_restart(self):
+        a=self.engine()
+        with a.db:
+            a.db.execute("INSERT INTO signals(at,version,ticket,distance) VALUES(?,?,?,?)",
+                         (self.at,btc.ID,123,1065.035))
+        p=NS(symbol='BTCUSD',magic=202603,comment=btc.TAG,ticket=123,type=1,
+             price_open=42847.9,sl=43912.935,tp=41241.657,volume=.1,swap=0.)
+        self.mt.positions_get.return_value=[p]
+        self.mt.symbol_info.return_value=NS(**self.spec,digits=3)
+        self.q.ask,self.q.bid=42700.,42680.
+        p.comment='manual'
+        a.review(self.executor)
+        self.executor.modify_position.assert_not_called()
+        p.comment=btc.TAG
+        self.executor.modify_position.side_effect=[False,True,True]
+        a.review(self.executor)
+        a.review(self.executor)
+        self.assertEqual(self.executor.modify_position.call_count,2)
+        self.executor.modify_position.assert_called_with(123,42847.898,p.tp)
+        p.sl=42847.898
+        self.q.ask,self.q.bid=42647.9,42627.9
+        a.review(self.executor)
+        self.executor.modify_position.assert_called_with(123,42747.9,p.tp)
+        p.sl=42747.9
+        self.q.ask,self.q.bid=42700.,42680.
+        self.engine().review(self.executor)
+        self.assertEqual(self.executor.modify_position.call_count,3)
+        self.mt.copy_rates_from_pos.assert_not_called()
+        self.executor.close_position.assert_not_called()
+        self.account.trade_mode=2
+        with self.assertRaises(RuntimeError):
+            a.review(self.executor)

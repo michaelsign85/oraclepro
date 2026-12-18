@@ -86,12 +86,19 @@ class DemoTests(unittest.TestCase):
         with patch.object(gold_xgb,'TRIAL_DIGEST',gold_xgb.DIGEST):
             model=GoldDemo(root,root,self.broker,202603)
             self.addCleanup(model.db.close)
+            self.assertIsInstance(model.reference,Trees)
+            self.assertIsInstance(model.reference_exit,Trees)
+            (root/'reference-review').write_text('second-opinion-v1')
+            dual=GoldDemo(root,root,self.broker,202603)
+            self.addCleanup(dual.db.close)
+            self.assertIsInstance(dual.reference,Trees)
             model.filled(NS(ticket=44,price=3700,volume=.04,sl=3690,tp=3715),(1,.15,self.at))
             self.assertEqual(model.db.execute('SELECT version FROM fills').fetchone()[0],
                              gold_xgb.TRIAL_VERSION)
         marker.unlink()
         restored=GoldDemo(root,root,self.broker,202603)
         self.addCleanup(restored.db.close)
+        self.assertIsNone(restored.reference)
         self.assertEqual(restored.version,gold_xgb.VERSION)
         restored.monitor(Mock(),Mock())
         self.broker.positions_get.assert_not_called()
@@ -114,9 +121,48 @@ class DemoTests(unittest.TestCase):
             result = self.policy.proposal(self.bars(300),self.decision,self.tick)
             self.assertEqual(bool(result),score>0)
 
+    def test_reference_never_overrides_candidate_even_when_flat(self):
+        self.policy.reference = Mock()
+        for candidate, reference, positions, expected, used in (
+                (-.04,.10,[],False,False), (-.04,.10,[NS(type=0)],False,False),
+                (0,0,[],False,False), (-.03,-.05,[],False,False),
+                (.02,-.09,[],True,False), (.02,.09,[],True,False)):
+            self.policy.entry.score = Mock(return_value=candidate)
+            self.policy.reference.score.return_value = reference
+            self.broker.positions_get.return_value = positions
+            result=self.policy.proposal(self.bars(300),self.decision,self.tick)
+            self.assertEqual(bool(result), expected)
+            row=self.policy.db.execute('SELECT detail FROM audit ORDER BY id DESC LIMIT 1').fetchone()
+            detail=gold_xgb.json.loads(row[0])
+            self.assertEqual(detail['reference_used'],used)
+            self.assertEqual(detail['policy'],'candidate-only-v2')
+            self.assertEqual(detail['reference_score'],reference)
+            self.assertEqual(detail['score']>0,expected)
+            self.assertEqual(detail['candidate_score'],candidate)
+        self.policy.reference.score.return_value=float('nan')
+        with self.assertRaises(ValueError):
+            self.policy.proposal(self.bars(300),self.decision,self.tick)
+
+    def test_shadow_exit_never_closes_candidate_position(self):
+        self.policy.filled(NS(ticket=27,price=3700,volume=.04,sl=3690,tp=3715),(1,.15,self.at))
+        self.policy.exit.score = Mock(return_value=-.01)
+        self.policy.reference_exit = Mock()
+        self.policy.reference_exit.score.return_value = .40
+        self.broker.positions_get.return_value = [NS(ticket=27,time=self.at+1,profit=-4,
+            volume=.04,type=0,swap=0,magic=202603,symbol='XAUUSD')]
+        executor,collector=Mock(),Mock()
+        collector.fetch_ohlcv.return_value=self.bars(60)
+        self.timer.return_value=self.at+185
+        self.policy.monitor(collector,executor)
+        executor.close_position.assert_not_called()
+        row=self.policy.db.execute("SELECT detail FROM audit WHERE event='review'").fetchone()
+        self.assertEqual(gold_xgb.json.loads(row[0])['reference_score'],.40)
+
     def test_exit_one_shot_and_settlement(self):
         self.policy.filled(NS(ticket=21,price=3700,volume=.04,sl=3690,tp=3715),(1,.15,self.at))
         self.policy.exit.score = Mock(return_value=.07)
+        self.policy.reference_exit = Mock()
+        self.policy.reference_exit.score.return_value = -.40
         p = NS(ticket=21,time=self.at+2,profit=-10,volume=.04,type=0,
                swap=0,magic=202603,symbol='XAUUSD')
         self.broker.positions_get.return_value = [p]
