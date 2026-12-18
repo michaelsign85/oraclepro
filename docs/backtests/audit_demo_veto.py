@@ -8,7 +8,7 @@ ROOT = Path('/opt/oracle-mt5-wine/state')
 READ = """
 import json, urllib.request, sys
 symbol = sys.argv[1]
-assert symbol in ('GBPUSD','EURUSD','USDJPY')
+assert symbol in ('GBPUSD','EURUSD','USDJPY','XAUUSD','BTCUSD')
 rows={}
 for offset in [1,791]:
     request=dict(method='copy_rates_from_pos',args=[symbol,1,offset,800])

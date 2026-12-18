@@ -19,7 +19,7 @@ def installed(engine):
     for sym in engine.risk.forex_trial_symbols:
         models[sym] = 'CNN-GRU '+forex_trial.HEADS[sym][:12]
     if engine.btc_demo is not None:
-        models['BTCUSD'] = 'Gen F '+btc_demo.ID[:12]
+        models['BTCUSD'] = getattr(engine.btc_demo,'model_label','Gen F '+btc_demo.ID[:12])
     gold = engine.gold_demo
     if gold is not None:
         models['XAUUSD'] = ('Candidato exclusivo ' if gold.reference is not None else 'Individual ')+gold.version
@@ -159,10 +159,10 @@ class HeadTrader:
         except OSError:
             LOG.exception('Head Trader | falha ao publicar painel')
 
-    def authorize(self,symbol,side,tick,volume,sl,debate,confirmed,magic):
+    def authorize(self,symbol,side,tick,volume,sl,debate,confirmed,magic,tp=None):
         now=int(self.clock())
         row=self.view(symbol,debate,now)
-        row.update(proposed=side,allowed=False,outcome='Vetada')
+        row.update(proposed=side,allowed=False,outcome='Vetada',sl=sl,tp=tp,lot=volume)
         try:
             if not confirmed:
                 raise wall.Block('Veto Bull vs Bear')

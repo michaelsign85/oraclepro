@@ -33,6 +33,11 @@ fixture.night={at:now,audit_at:now,stale:true,warnings:[],today:{n:1,net:12},lab
  report:{day:'2026-12-16',total:{n:2,net:-5,wins:1,losses:1,dd:15,streak:1,gains:10,lost:-15,fees:0},prior:{n:0,net:0},
  models:[{symbol:'BTCUSD',model:'Gen F',n:2,wins:1,losses:1,net:-5,dd:15,prev:null,earlier:20,recent:-9,weak:true}],
  losses:[{symbol:'BTCUSD',model:'Gen F',end:now,seconds:95,net:-15,side:'SELL',mfe:null}],measured:0,returned:0,hints:['Revisar o BTC']}};
+fixture.vetos={at:now,errors:[],rows:[
+ {at:now-4000,symbol:'USDJPY',side:'BUY',model:'CNN',reason:'Spread alto',sl:161,tp:162,lot:.1,values:{15:-10,30:-8,60:3}},
+ {at:now-3900,symbol:'EURUSD',side:'SELL',model:'CNN',reason:'Força baixa',sl:1.20,tp:1.19,lot:.1,values:{15:4,30:2,60:null}},
+ {at:now,symbol:'BTCUSD',side:'SELL',model:'Gen 5.29',reason:'Spread alto',sl:49000,tp:46000,lot:.05,values:{}}
+]};
 (async()=>{
  const b=await launch({headless:true,executablePath:process.env.PUPPETEER_EXECUTABLE_PATH,args:['--disable-background-networking','--no-first-run']});
  try{
@@ -112,6 +117,14 @@ fixture.night={at:now,audit_at:now,stale:true,warnings:[],today:{n:1,net:12},lab
  assert.match(await text(),/Sem dados/);
  assert.match(await text(),/Parcial da demo/);
  assert.equal(await p.$eval('#ai-days',e=>e.hidden),true);
+ assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),390);
+ await p.click('[data-ai=vetos]');
+ assert.match(await text(),/6,00/);
+ assert.match(await text(),/Aguardando/);
+ await p.select('[aria-label="Prazo"]','60');
+ assert.match(await text(),/Sem dados/);
+ await p.select('[aria-label="Ativo vetado"]','USDJPY');
+ assert.match(await text(),/3,00/);
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),390);
  await p.click('#oracle-logout');
  assert.equal(await text(),'');

@@ -1,0 +1,15 @@
+[Unit]
+Description=Oracle Pro retrospective demo veto audit
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/oracle-model-audit/vetos
+ExecStart=/usr/bin/python3 -B veto_watch.py
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/opt/oracle-model-audit/feed
+TimeoutStartSec=160
+Nice=10

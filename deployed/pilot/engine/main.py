@@ -115,11 +115,14 @@ class TradingEngine:
         if self.btc_trial:
             try:
                 import MetaTrader5 as mt5
-                from modules.btc_demo import BitcoinDemo
+                if (btc_root/'gen529').is_dir():
+                    from modules.btc529_demo import Demo529 as BitcoinDemo
+                else:
+                    from modules.btc_demo import BitcoinDemo
                 self.btc_demo = BitcoinDemo(mt5, Path('/state'), btc_root)
                 self.risk.btc_managed = self.btc_demo.managed
             except Exception:
-                logger.exception('[BTCUSD] QuantLab F indisponível. Novas entradas bloqueadas.')
+                logger.exception('[BTCUSD] Estratégia BTC indisponível. Novas entradas bloqueadas.')
         if settings.automatic_gold.xgbDemo and automatic_gold(settings, 'XAUUSD'):
             try:
                 import MetaTrader5 as mt5
@@ -378,7 +381,7 @@ class TradingEngine:
 
             if symbol == 'BTCUSD' and getattr(self, 'btc_trial', False):
                 if self.btc_demo is None:
-                    logger.error('[BTCUSD] Sinal bloqueado | QuantLab F indisponível')
+                    logger.error('[BTCUSD] Sinal bloqueado | Estratégia BTC indisponível')
                 elif self.btc_demo.enter(self._settings, self.executor):
                     self._last_trade_time[symbol] = time.time()
                 return

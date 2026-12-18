@@ -203,7 +203,7 @@ class OrderExecutor:
             try:
                 allowed = self.bull_bear is not None and head.authorize(
                     symbol, direction.upper(), tick, volume, sl,
-                    self.bull_bear.latest.get(symbol), permitted, self._magic)
+                    self.bull_bear.latest.get(symbol), permitted, self._magic, tp=tp)
             except Exception:
                 logger.exception('[%s] Head Trader | falha de análise, entrada bloqueada', symbol)
                 allowed = False

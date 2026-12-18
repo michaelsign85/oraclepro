@@ -98,10 +98,12 @@ def inventory(cut):
             labels[int(d['ticket'])] = ('XAUUSD', policies[version,d['bar']])
             tickets.setdefault(int(d['ticket']), d['bar'])
     for t, version, pid in query('btc-f-demo.sqlite3','SELECT at,version,ticket FROM signals ORDER BY at'):
-        latest['BTCUSD'] = 'Gen F '+version[:12]
+        latest['BTCUSD'] = ('Gen 5.29 ' if version.startswith('c0d11baf4ce8') else 'Gen F ')+version[:12]
         if pid and t >= cut:
             labels[int(pid)] = ('BTCUSD', latest['BTCUSD'])
             tickets[int(pid)] = t
+    if Path('/pilot/engine/btc-demo/gen529/study.py').is_file():
+        latest['BTCUSD'] = 'Gen 5.29 c0d11baf4ce8'
     return tickets, labels, latest, spreads
 
 

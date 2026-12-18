@@ -6,7 +6,7 @@
 #page-ai-monitor p{margin:7px 0}
 #page-ai-monitor #ai-warning,#page-ai-monitor .ai-warn{color:#ffce8b}
 #page-ai-monitor .ai-menu{margin:18px 0 12px}
-#page-ai-monitor button,#ai-days{background:#101c2d;border-radius:8px;padding:9px 14px;font-size:13px;cursor:pointer;color:#bdd0ea;border:1px solid #2b405e}
+#page-ai-monitor button,#page-ai-monitor select,#ai-days{background:#101c2d;border-radius:8px;padding:9px 14px;font-size:13px;cursor:pointer;color:#bdd0ea;border:1px solid #2b405e}
 #page-ai-monitor button[aria-pressed=true]{background:#1c3f70;border-color:#558cea;color:#eff6ff}
 #page-ai-monitor .ai-box{border:1px solid #28384e;border-radius:12px;background:#101b2b;padding:18px;margin:14px 0}
 .ai-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}

@@ -139,6 +139,12 @@ def report(days,now):
         result['night']=night
     except (OSError,ValueError,TypeError,KeyError,RecursionError):
         result['night']=None
+    try:
+        v=load('vetos.json')
+        result['vetos']=dict(at=v['at'],stale=not 0<=now-v['at']<=720,errors=v['errors'],
+            rows=[r for r in v['rows'] if cut<=r['at']<=now])
+    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+        result['vetos']=None
     return result
 
 

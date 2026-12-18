@@ -374,6 +374,70 @@ globalThis.createAiMonitor=function(signOut){
             [k,score(a.prior),score(a.recent),a.recent.n&&a.prior.n?num(a.recent.pct-a.prior.pct):'—']));
         trend.append(node('p','As previsões são agrupadas por ativo. Os logs não identificam cada versão dos pesos ou quais ordens ocorreriam sem a rede. Não calculamos economia em dólares a partir desses votos.'));
     }
+    let horizon='30',asset='',cause='';
+    function vetos(d){
+        const p=box('Operações bloqueadas · simulação');
+        p.append(node('p','Se as propostas vetadas tivessem entrado no minuto seguinte, qual seria o resultado? Ganhos perdidos e perdas evitadas são estimativas em US$. Não entram no saldo da demo.'));
+        if(d.stale||d.errors.length)p.append(node('p',d.stale?'Coleta atrasada. Confira o horário da última leitura.':'Velas indisponíveis em '+d.errors.join(', '),'ql-neg'));
+        const controls=node('div',undefined,'ql-line');
+        p.append(controls);
+        function select(title,options,value,onchange){
+            const label=node('label',title+' ');
+            const field=node('select');
+            field.setAttribute('aria-label',title);
+            field.style.maxWidth='100%';
+            label.style.maxWidth='100%';
+            for(const [k,v] of options){
+                const op=node('option',v);op.value=k;field.append(op);
+            }
+            field.value=value;
+            field.onchange=()=>{onchange(field.value);render();};
+            label.append(field);controls.append(label);
+        }
+        const options=(key,label)=>[['',label],...Array.from(new Set(d.rows.map(r=>r[key]))).sort().map(v=>[v,v])];
+        const symbols=options('symbol','Todos'),reasons=options('reason','Todos');
+        if(!symbols.some(([k])=>k===asset))asset='';
+        if(!reasons.some(([k])=>k===cause))cause='';
+        select('Prazo',[['15','15 min'],['30','30 min'],['60','60 min']],horizon,v=>horizon=v);
+        select('Ativo vetado',symbols,asset,v=>asset=v);
+        select('Motivo do veto',reasons,cause,v=>cause=v);
+        const rows=d.rows.filter(r=>(!asset||asset===r.symbol)&&(!cause||cause===r.reason));
+        function calc(items){
+            const vals=items.map(r=>r.values[horizon]),done=vals.filter(Number.isFinite);
+            const loss=done.filter(n=>n<0),win=done.filter(n=>n>0);
+            const sum=a=>a.reduce((s,x)=>s+x,0);
+            return {n:done.length,l:loss.length,w:win.length,saved:-sum(loss),lost:sum(win),
+                net:-sum(done),pending:vals.filter(v=>v===undefined).length,missing:vals.filter(v=>v===null).length};
+        }
+        const a=calc(rows);
+        grid(p,[
+            ['Propostas avaliadas',a.n+' / '+rows.length,a.pending+' aguardando · '+a.missing+' sem dados'],
+            ['Perdas evitadas',a.n?cash(a.saved):'—',count(a.l,'perda','perdas'),'ql-pos'],
+            ['Ganhos perdidos',a.n?cash(a.lost):'—',count(a.w,'ganho','ganhos'),'ql-neg'],
+            ['Efeito líquido dos vetos',a.n?cash(a.net):'—','Perdas evitadas menos ganhos perdidos',color(a.net)]
+        ]);
+        const groups=box('Resultado por ativo e motivo');
+        const buckets=new Map();
+        for(const r of rows){
+            const k=r.symbol+' · '+r.reason;
+            if(!buckets.has(k))buckets.set(k,[]);
+            buckets.get(k).push(r);
+        }
+        table(groups,'Ativo · motivo|Avaliadas|Perdas evitadas|Ganhos perdidos|Efeito dos vetos',
+            [...buckets].map(([k,items])=>{
+                const v=calc(items);
+                return [k,v.n+' / '+items.length,v.n?cash(v.saved):'—',v.n?cash(v.lost):'—',v.n?money(v.net):'—'];
+            }));
+        const hist=box('Histórico · mais recentes primeiro');
+        table(hist,'Hora|Ativo|Lado|Resultado se entrasse|Efeito do veto|Motivo|Modelo|Lote|SL inicial|TP inicial',
+            rows.slice(0,200).map(r=>{
+                const v=r.values[horizon];
+                return [stamp(r.at),r.symbol,r.side,Number.isFinite(v)?cash(v):v===null?'Sem dados':'Aguardando',
+                    Number.isFinite(v)?money(-v):'—',r.reason,r.model,r.lot??'—',r.sl??'—',r.tp??'—'];
+            }));
+        if(rows.length>200)hist.append(node('p','Exibindo as 200 mais recentes. Os totais incluem todas as propostas filtradas.'));
+        hist.append(node('p','Inclui propostas barradas pelo Head Trader, Bull vs Bear ou Risk Wall na pré-validação. Sinais neutros e descartes anteriores não entram. Cada simulação usa velas M1, spread anterior, deslizamento estimado de um ponto e SL e TP iniciais fixos. Em empate, o stop vem primeiro. Não há trailing, swap ou comissão separada. Propostas podem se sobrepor. A cobertura começa nos registros disponíveis em 17/12/2026.'));
+    }
     function render(){
         for(const btn of tabs)btn.setAttribute('aria-pressed',String(tab===btn.dataset.ai));
         const nightly=tab==='factory'||tab==='alpha'||tab==='night';
@@ -385,7 +449,7 @@ globalThis.createAiMonitor=function(signOut){
         get('warning').textContent=data.alerts.join(' · ');
         const d=data[tab];
         get('status').textContent=d?'Última leitura · '+stamp(d.at||d.stamp):'Leitura indisponível';
-        if(d)({gold,networks,btc,killer,factory,alpha,debate,head,night})[tab](d);
+        if(d)({gold,networks,btc,killer,factory,alpha,debate,head,vetos,night})[tab](d);
         else body.append(node('p','Sem leitura disponível. O painel tentará novamente.'));
     }
     async function poll(force=false){
@@ -417,7 +481,7 @@ globalThis.createAiMonitor=function(signOut){
     get('days').addEventListener('change',()=>{data=fingerprint=null;body.replaceChildren();get('status').textContent='Atualizando…';poll(true);});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
     function close(){
-        req?.abort();req=token=data=fingerprint=null;last=0;tab='gold';alphaSymbol=alphaFrame='';
+        req?.abort();req=token=data=fingerprint=null;last=0;tab='gold';alphaSymbol=alphaFrame=asset=cause='';horizon='30';
         get('days').value='30';get('status').textContent='';get('warning').textContent='';get('warning').hidden=true;
         render();
     }
