@@ -12,7 +12,7 @@ ROOT=Path(__file__).resolve().parent
 PILOT=Path('/opt/oracle-mt5-wine')
 STATE=PILOT/'state'
 SYMBOLS=('XAUUSD','EURUSD','GBPUSD','USDJPY')
-IMAGE='sha256:59a0fda42c4f8f070ae74cb2635a0ef4130e498f976fadc57a67fe6426596916'
+IMAGE='sha256:b3b28b40e204e71ec9219c30c74cf497afcae3c01bd0eaabf35ae34f2d52415e'
 FX='1150c507256b876475834b0c73a0eea7666996e9f509c11124634be6ce32d88a'
 GOLD={'entry':'42d7322ea496c2b46a05a98c97a6d6a7ace5a97f72c6907a1d47246c65134a1d',
       'exit':'36a55a39749bd98322f642689490ca400026be8b2c55df62b6e5051e375f34e9'}
@@ -74,10 +74,21 @@ def verify(symbol):
             raise ValueError('Indicators changed')
 
 
+def history_pages(gold, last, now):
+    """Recover closed bars since the last good publication, including warm-up."""
+    if not last:
+        return 5 if gold else 9
+    seconds = 60 if gold else 300
+    warmup = 60 if gold else 500
+    # Requests overlap by 10 bars. Budget one extra bar for clock alignment.
+    required = (max(0, now - last) + seconds - 1) // seconds + warmup + 1
+    return min(10, max(1 if gold else 2, (required + 789) // 790))
+
+
 def payload(symbol,state,now):
     gold=symbol=='XAUUSD'
     period=1 if gold else 5
-    pages=(5 if gold else 9) if not state.get('at') else (1 if gold else 2)
+    pages=history_pages(gold,state.get('at'),now)
     request=json.dumps([symbol,period,pages]).encode()
     cmd=['docker','exec','-i','oracle-mt5-wine-pilot','python3','-B','-c',READ]
     pack=json.loads(subprocess.run(cmd,input=request,stdout=subprocess.PIPE,check=True,timeout=110).stdout)
