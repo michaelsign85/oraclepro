@@ -6,7 +6,7 @@ import time
 
 ROOT=Path(__file__).resolve().parent
 LAB=Path('/opt/oracle-btc-shadow')
-IMAGE='sha256:b3b28b40e204e71ec9219c30c74cf497afcae3c01bd0eaabf35ae34f2d52415e'
+IMAGE='sha256:0d4441d34a714579ff786c06e4231dfbed6ab54b4e812363e9263572d0d081a0'
 READ="""import json,urllib.request
 parts=[]
 for pos in (800,0):

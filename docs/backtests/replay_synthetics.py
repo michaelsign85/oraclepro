@@ -51,7 +51,7 @@ def epoch(date):
 
 def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_trend_3_of_4=False,
              allow_m1_gaps=False, boom_allow_opposing_htf=None, boom_require_bearish_h1_low_rsi=False,
-             review=None, cache_volatility=False):
+             review=None, cache_volatility=False, experiment=None):
     # Import the real decision and risk code only after installing an offline MT5 stub.
     mt5 = _OFFLINE
     if sys.modules.get('MetaTrader5', mt5) is not mt5:
@@ -96,6 +96,8 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
     spacing = max(spec.trade_stops_level, spec.trade_freeze_level) * point
     slips = (8 if stress else 2) * point
     commission_rate = 6.0 if stress else 0.0
+    if experiment is not None:
+        commission_rate = experiment.fee
     observed = minutes.loc[minutes['spread'] > 0, 'spread']
     if observed.empty:
         raise ValueError(f'No historical spread for {symbol}')
@@ -150,6 +152,13 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
                               side='BUY' if p.type == 0 else 'SELL', strategy=p.strategy,
                               volume=p.volume, net=net, gross=gross, swap=p.swap, commission=fee,
                               risk=p.initial_risk, reason=reason))
+        if experiment is not None:
+            size = p.volume * spec.trade_contract_size
+            spread_cost = size * (p.entry_gap + quote.ask - quote.bid) / 2
+            slip_cost = size * slips * (1 if reason == 'TP' else 2)
+            completed[-1].update(spread=spread_cost, slippage=slip_cost,
+                                 costs=spread_cost+slip_cost+fee-p.swap,
+                                 contra=p.contra, entry=p.price_open, exit_price=fill)
         position = None
         if cooldown:
             opening_deal = SimpleNamespace(position_id=p.ticket, symbol=symbol, order=p.ticket,
@@ -258,6 +267,9 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
     management = (('BREAKEVEN', risk.apply_breakeven), ('TRAILING', risk.apply_trailing_stop),
                   ('SPM', risk.smart_position_monitor), ('EARLY_EXIT', worker._check_early_exit),
                   ('SYNTH_MONITOR', worker._monitor_synthetic_positions))
+    if experiment is not None:
+        experiment.install(worker, bars, market_close, modify)
+        management = (management[-1], *management[:2], ('SPM', risk.smart_position_monitor), management[3])
 
     class PlaybackClock(datetime):
         @classmethod
@@ -295,6 +307,10 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
                                    strategy=decision.selectedStrategy,
                                    initial_risk=abs(mt5.order_calc_profit(side, symbol, volume, fill, sl)))
         worker._entry_atr[symbol] = decision.entryATR
+        if experiment is not None:
+            position.magic = settings.trading.magic_number
+            position.entry_gap = quote.ask - quote.bid
+            position.contra = experiment.contra
 
     # Never seed the first quote with a median containing future observations.
     warmup = frames[1].loc[frames[1].index < start, 'spread']
@@ -330,6 +346,8 @@ def simulate(data, settings, symbol, *, cooldown, stress, period=PERIOD, boom_tr
                 elif spec.swap_mode == 1:
                     position.swap += rate * point * position.volume * spec.trade_contract_size
             eligible = position is None and not follows_gap and now < finish - 60
+            if eligible and experiment is not None:
+                eligible = experiment.allowed(now, completed)
             if eligible and balance > day_start_balance * (1 - settings.risk.max_daily_loss_pct / 100):
                 decision = engine.generate_decision(symbol, ai_confidence=0.5)
                 if decision.allowed:

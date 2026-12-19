@@ -2,6 +2,22 @@
 
 Este registro reúne a retomada do projeto, a migração para a Hostinger e os resultados usados para decidir o que roda na Deriv Demo. Os números detalhados e os comandos dos replays estão no [índice dos backtests](README.md). Os horários operacionais usam Manaus, e as janelas dos backtests usam UTC.
 
+## Retomada em 19/12/2026
+
+O último estado operacional documentado na Hostinger inclui BTCUSD, Boom 1000, Volatility 75 e Volatility 100 na Deriv Demo. Ouro e Forex ficaram pausados para o fim de semana. A pesquisa de Boom 500 e Crash 500 foi local. Nenhuma dessas candidatas foi ativada na demo ou no QuantLab.
+
+| Frente | Resultado e referência |
+|---|---|
+| Aprendizado adaptativo | Os cinco supervisores voltaram a usar a mesma imagem local reconstruída. Não foi necessário adicionar swap. [Diagnóstico e verificações na VPS](backtests/2026-12-19-supervisores-adaptativos.md) |
+| Proteção de lucro | Após a [sessão dos sintéticos](backtests/2026-12-19-sinteticos-reativacao.md), a demo recebeu a [proteção por risco inicial e ATR](backtests/2026-12-19-protecao-sinteticos.md). O monitor persiste o pico e o piso por posição. A execução pode ultrapassar o piso. |
+| Volatility 100 | Mantivemos o veto H1 nas vendas após comparar oito fins de semana. [Gen 1.2](backtests/2026-12-19-v100-gen12.md) |
+| Boom e Crash | Na [Gen 1.0](backtests/2026-12-19-boom-crash-gen1.md), as sete candidatas de scalping perderam na validação com spread da demo. Na [Gen 1.1](backtests/2026-12-19-boom-crash-gen11.md), o XGBoost não separou de forma consistente os sinais com e sem salto. |
+| Captura de picos | A [Gen 1.2](backtests/2026-12-19-boom-crash-gen12.md) testou seis alternativas em 24 fins de semana e validou em outros 16. Bollinger teve o melhor saldo acumulado, ainda negativo em US$ 47,22 no Boom 500 e US$ 65,14 no Crash 500. Nenhuma alternativa passou na validação. |
+
+**Ao retomar**, consultar a tabela da Gen 1.2 e conferir a diferença entre o spread negociável e o histórico antes de escolher outro experimento. A coleta de cotações executáveis ao longo do tempo permitiria testar a sensibilidade dos resultados ao spread. Nenhum novo experimento foi agendado.
+
+Os relatórios, resultados agregados, simuladores e testes estão no Git. Os ticks históricos e arquivos detalhados de operações ficam localmente em `D:\trading\oracle-backtest-data\boom-crash-gen1`. Cada relatório indica as dependências e os comandos de reprodução. Os 47 testes selecionados de proteção, supervisores, Volatility 100 e Boom/Crash passaram no fechamento desta etapa.
+
 ## Retomada e hospedagem
 
 - Encerramos os testes do repositório de trading de terceiros e retomamos o Oracle Pro com os perfis Automatic Gold, Forex, Cripto e Sintéticos e a integração com MetaTrader 5.
@@ -36,7 +52,7 @@ O backtest usa velas fechadas para decidir entradas e M1 para estimar execução
 | Boom 1000, escolha da regra em 60 dias | A combinação RSI 25 e H1 teve maior líquido no custo base. Sob estresse, a regra atual foi a única lucrativa, com +US$ 15,78 e drawdown de US$ 41,81. O RSI 25 sozinho ficou em −US$ 22,62 e a combinação ficou em −US$ 22,30, com drawdown próximo de US$ 146 nas duas variantes. [Comparação de 60 dias](backtests/2026-12-13-boom-rsi25-h1-60-dias.md) |
 | Custos e H1 condicional no Boom | Nos últimos 20 dias, US$ 74,74 dos US$ 95,71 de perda do RSI 25 sob estresse vieram de custos simulados. Exigir H1 baixista só quando `25 ≤ RSI < 38` reduziu o drawdown frente ao RSI 25. Na validação de nove dias, o filtro teve líquido de −US$ 0,12 sob estresse, e o RSI 25 sozinho teve +US$ 7,80. [Custos e perdas](backtests/2026-12-13-boom-perdas-ultimos-20-dias.md) e [validação em outro período](backtests/2026-12-13-boom-h1-condicional-validacao.md) |
 
-## Configuração operacional verificada
+## Configuração operacional verificada em 13/12/2026
 
 A instância da Hostinger continuou operando na Deriv Demo com novas entradas limitadas ao **Boom 1000 Index**, piso de **RSI 38**, veto de alta do H1 e limite diário de **5%**. O bot foi retomado em 13 de dezembro às 01h52, horário de Manaus. Às 02h18, a leitura registrou 26 avaliações, 17 bloqueios de TrendShift, nove por baixa atividade e zero posições ou negócios de Boom desde a retomada.
 

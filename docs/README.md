@@ -3,6 +3,11 @@
 Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. Cada backtest informa o período, a versão das regras, o tratamento de custos e as limitações antes de qualquer decisão de implantação.
 
 - [Avanços e situação atual do Oracle Pro](avancos-oraclepro.md)
+- [19/12/2026 · Ponto de retomada dos sintéticos e aprendizado adaptativo](avancos-oraclepro.md#retomada-em-19122026)
+- [Boom e Crash · Gen 1.0, scalping entre picos](backtests/2026-12-19-boom-crash-gen1.md)
+- [Boom e Crash · Gen 1.1, saídas curtas e XGBoost](backtests/2026-12-19-boom-crash-gen11.md)
+- [Boom e Crash · Gen 1.2, captura de picos e validação](backtests/2026-12-19-boom-crash-gen12.md)
+- [Volatility 100 · Gen 1.2, filtros por temporalidade](backtests/2026-12-19-v100-gen12.md)
 - [Acesso, diagnóstico e manutenção na Hostinger](operacao-hostinger.md)
 - [Risco e capital · limites e simulação conjunta](risco-capital.md)
 - [Desempenho da IA · vetos, saídas e acertos por modelo](desempenho-ia.md)

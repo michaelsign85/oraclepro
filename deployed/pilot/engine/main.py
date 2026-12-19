@@ -29,6 +29,7 @@ from modules.risk_manager import RiskManager
 from modules.orchestrator import Orchestrator
 from modules.automatic_gold import AutomaticGoldEngine
 from modules.automatic_synthetics import AutomaticSyntheticsEngine
+from modules.synthetic_protection import SyntheticGuard
 from modules.resilience import (
     setup_logging,
     ConnectionGuardian,
@@ -139,6 +140,11 @@ class TradingEngine:
 
         # ── Motor Sintéticos (Sidecar) ─────────────────
         self.auto_synth_engine = AutomaticSyntheticsEngine(settings, self.collector, self.risk)
+        if settings.automatic_synthetics.enabled:
+            self.synthetic_guard = SyntheticGuard(
+                Path(settings.resilience.log_file).with_name("synthetic-protection.json"),
+                settings.trading.magic_number,
+            )
 
         # Controle anti-overtrading
         self._last_trade_time: dict[str, float] = {}    # symbol → timestamp
@@ -266,6 +272,9 @@ class TradingEngine:
                     for synth_sym in self.auto_synth_engine.get_active_symbols():
                         self._process_synthetic_symbol(synth_sym, cycle)
 
+                if self._settings.automatic_synthetics.enabled:
+                    self._monitor_synthetic_positions()
+
                 # ── 4. Breakeven nas posições abertas ──────────────────────
                 self.risk.apply_breakeven()
 
@@ -278,10 +287,6 @@ class TradingEngine:
                 # ── 5c. AI Position Re-Analyzer (AIRA) ──────────────────────
                 self._ai_position_reanalyze()
                 self._monitor_gold_demo()
-
-                # ── 6. Monitorar posições sintéticas (trailing + spike protection) ─
-                if self._settings.automatic_synthetics.enabled:
-                    self._monitor_synthetic_positions()
 
                 # ── 7. Aguardar próximo ciclo ────────────────────────────────
                 debate = getattr(self.executor, 'bull_bear', None)
@@ -1345,9 +1350,8 @@ class TradingEngine:
         - Trailing e breakeven adaptativos por estratégia
         - Detecta estratégia via pos.comment
 
-        Volatility:
-        - Breakeven agressivo (após 0.1% de lucro em pontos)
-        - Trailing progressivo (5 faixas: 25%/40%/55%/70%/80%)
+        Na demo, o guard combina o risco inicial com as faixas de ATR.
+        Replays antigos sem guard continuam com a proteção física original.
         """
         import MetaTrader5 as mt5
 
@@ -1355,6 +1359,9 @@ class TradingEngine:
         if not positions:
             return
 
+        guard = getattr(self, "synthetic_guard", None)
+        if guard is not None:
+            guard.prune(positions)
         synth_names = ("Boom", "Crash", "Volatility")
 
         # Scalp config (Boom/Crash)
@@ -1387,6 +1394,17 @@ class TradingEngine:
                     current_pnl_pts = pos.price_open - current_price
 
                 age_seconds = time.time() - pos.time
+
+                if guard is not None:
+                    atr = getattr(self, "_entry_atr", {}).get(pos.symbol, 0.0)
+                    if guard.check(pos, tick, info, self.executor, atr=atr,
+                                   boom=scalp_cfg if is_boom_crash else None):
+                        continue
+
+                    if is_boom_crash:
+                        # A estratégia atual de Boom usa ATR e SL/TP no MT5.
+                        # Os parâmetros de micro-scalp pertencem ao simulador legado.
+                        continue
 
                 # ATR proxy (usado para Volatility e drawdown slope)
                 atr_proxy = pos.price_open * (0.001 if is_boom_crash else 0.0015)
@@ -1471,7 +1489,7 @@ class TradingEngine:
                             continue
 
                     # Regra 5: BREAKEVEN — se chegou a $0.15+, proteger via SL
-                    if profit_usd >= scalp_cfg.scalp_breakeven_usd and current_pnl_pts > 0:
+                    if guard is None and profit_usd >= scalp_cfg.scalp_breakeven_usd and current_pnl_pts > 0:
                         self._move_sl_to_protect(pos, current_price, current_pnl_pts,
                                                  min_dist, digits, is_buy, lock_pct=0.30)
 
@@ -1493,6 +1511,9 @@ class TradingEngine:
                         self.executor.close_position(pos.ticket)
                         self._cleanup_peak(peak_key, pos.symbol)
                         continue
+
+                    if guard is not None:
+                        continue  # A proteção integrada já aplicou a maior faixa válida.
 
                     # V7.15: Faixas de trailing baseadas em ATR (não mais %)
                     # Resolvem o problema de % ser muito apertado para Vol 100 (0.03%=0.2pts)
@@ -1530,7 +1551,7 @@ class TradingEngine:
                     # As faixas de lock_pct acima cuidam de proteger lucro via SL move
 
             except Exception as exc:
-                logger.debug("Erro monitor sintéticos [%s]: %s", pos.symbol, exc)
+                logger.exception("Erro monitor sintéticos [%s]: %s", pos.symbol, exc)
 
     def _move_sl_to_protect(self, pos, current_price: float, pnl_pts: float,
                             min_dist: float, digits: int, is_buy: bool,
@@ -1621,6 +1642,11 @@ class TradingEngine:
 
             # Verificar trailing/breakeven entre candles (exceto último ciclo)
             if elapsed < wait:
+                if synth_enabled:
+                    try:
+                        self._monitor_synthetic_positions()
+                    except Exception:
+                        logger.exception("Falha na consulta de proteção dos sintéticos")
                 self._monitor_btc_demo()
                 try:
                     self.risk.apply_breakeven()
@@ -1628,9 +1654,6 @@ class TradingEngine:
                     self.risk.smart_position_monitor()
                     self._check_early_exit()  # Consulta IA para ver reversões
                     self._monitor_gold_demo()
-                    # Monitor rápido de sintéticos (trailing + spike protection)
-                    if synth_enabled:
-                        self._monitor_synthetic_positions()
 
                     # Reavaliar sintéticos a cada ~60s (spikes M1 não esperam M5)
                     if synth_enabled and last_synth_eval >= synth_eval_interval:
@@ -1638,6 +1661,11 @@ class TradingEngine:
                         if self.risk.check_daily_loss_limit():
                             for synth_sym in self.auto_synth_engine.get_active_symbols():
                                 self._process_synthetic_symbol(synth_sym, 0)
+                            # Uma entrada entre velas não pode esperar o próximo M5 para acelerar.
+                            if any(p.symbol.startswith(("Boom ", "Crash ", "Volatility "))
+                                   for p in self.executor.get_open_positions()):
+                                check_interval = 3
+                                self._monitor_synthetic_positions()
                 except Exception as exc:
                     logger.debug("Risk/Exit check entre candles: %s", exc)
 
