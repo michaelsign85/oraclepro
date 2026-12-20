@@ -1,10 +1,10 @@
 # Revisão de desempenho · BTCUSD e sintéticos · 20/12/2026
 
-**Leitura:** 20/12/2026, 04h40 UTC (00h40 de Manaus). Conta Deriv Demo 41356269, saldo US$ 9.683,60, sem posições abertas. Estudo prospectivo da Gen 5.29 com 48 decisões H1 por carteira e nenhuma entrada.
+**Leitura:** 20/12/2026, 04h40 UTC (00h40 de Manaus). Conta Deriv Demo 41356269, saldo US$ 9.683,60, sem posições abertas. Estudo prospectivo da Gen 5.29 com 48 decisões H1 por carteira e nenhuma entrada. **Atualização operacional às 05h29 UTC:** nova perda sintética de US$ 16,60 e desligamento dos sintéticos na demo; ver seção 6.4.
 
 **Escopo:** revisão do Oracle Pro na semana de 13 a 19/12/2026, com foco em BTCUSD e nos sintéticos Boom 1000, Volatility 75 e Volatility 100. Também foram conferidos os resultados de ouro e Forex porque aparecem na mesma conta e ajudam a explicar o resultado acumulado.
 
-**Método:** leitura somente. Foram lidos os logs e estados da VPS, os resultados fechados do MT5 (consulta por ticket e conferência de janelas em `history_deals_get`), os CSVs da Gen 5.29, os relatórios de backtest do projeto e fontes públicas. Nenhuma ordem, configuração ou código de produção foi alterado. O resultado líquido inclui lucro, swap, comissão e taxa.
+**Método:** leitura dos logs e estados da VPS, dos resultados fechados do MT5 (consulta por ticket e conferência de janelas em `history_deals_get`), dos CSVs da Gen 5.29, dos relatórios de backtest do projeto e de fontes públicas. Até 04h40 UTC nenhuma ordem, configuração ou código de produção havia sido alterado; o ajuste operacional posterior está registrado na seção 6.4. O resultado líquido inclui lucro, swap, comissão e taxa.
 
 ## Resumo executivo
 
@@ -252,6 +252,14 @@ A segunda análise foi conferida contra os mesmos logs, estados e deals do MT5. 
 A segunda análise é, no geral, coerente e chega às mesmas prioridades: pausar sintéticos, congelar a 5.29, corrigir vela/risco/spread, testar o BTC com spread ao vivo e validar com dados fora da amostra. Ela acrescenta dois pontos procedentes que eu não havia registrado — a proteção virtual que fecha em 0R e a subestimação do spread base do BTC — e reforça a evidência externa.
 
 As divergências são de escopo e de números (janela de 8h versus semana, carteira 5.24 versus 5.29, período 2024–26 versus 2025–26), não de conclusão: (a) sintéticos sem vantagem líquida; (b) 5.29 ainda não operou e precisa de 6–12 meses; (c) risco, custos e execução precisam ser corrigidos antes de qualquer reativação. A única afirmação que considero logicamente incorreta é “como o 5.24 não opera, o gatilho nunca dispara”: o `study.py` da VPS é idêntico ao do repositório e usa `ref = book` para simular a referência. As citações de 5.29/2026, o período do complemento e o “todas as variantes negativas” precisam de correção de fonte/período.
+
+### 6.4 Ajuste operacional executado (20/12/2026, 05h29 UTC)
+
+- **Última perda antes do ajuste:** o V75 #4823049384 (BUY 0,09 @ 41.180,44) fechou a 40.995,97 em 20/12 às 01h10 de Manaus (05h10 UTC), líquido **−US$ 16,60**. O saldo da demo passou de US$ 9.683,60 para **US$ 9.667,00**, sem posições abertas.
+- **Sintéticos desligados na demo:** o `mode` de `/state/engine-settings.json` foi alterado de `crypto_synthetic` para `crypto`, mantendo a lista de sintéticos no arquivo para permitir reversão. O backup está em `/state/engine-settings-before-pause-synthetics-20261220T052835Z.json`; a configuração foi validada por `oracle_runtime.validate`.
+- **Reinício e verificação:** o worker foi reiniciado às 05h29 UTC. O `/state/engine-effective.json` passou a mostrar `trading.symbols = ['BTCUSD']`, `automatic_synthetics.enabled = false`, `enable_synthetics = false` e `automatic_gold.enabled = false`. O log confirmou “Gen 5.29 ativa” e o BTCUSD como único símbolo; o estudo prospectivo e o arquivo `btc529-reference.json` não foram alterados.
+- **Escopo:** a medida pausa as novas entradas sintéticas e mantém a 5.29 em observação. Não altera parâmetros da 5.29, não fecha posições e não muda o Risk Wall. A rentabilidade continua dependendo da validação da 5.29 e de uma perna de BTC comprada; pausar os sintéticos apenas interrompe a sangria.
+- **Correção de paridade no repositório:** as 11 leituras de OHLCV do módulo de sintéticos passaram a usar `closed_only=True`, eliminando a vela em formação das decisões. Foi adicionado o teste de regressão `tests/test_synthetic_closed_candles.py`; a suíte relacionada passou (22 testes) e a suíte completa teve 497 aprovações e 27 falhas preexistentes de configuração/ambiente, sem relação com a mudança. A correção ainda não foi aplicada ao arquivo vivo; como os sintéticos estão desligados, ela deve passar por replay antes de qualquer reativação.
 
 ## 7. Fontes consultadas
 

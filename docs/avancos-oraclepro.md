@@ -6,7 +6,9 @@ Este registro reúne a retomada do projeto, a migração para a Hostinger e os r
 
 - [Revisão de desempenho de BTC e sintéticos](revisao-desempenho-2026-12-20.md): 188 posições fechadas entre 13 e 19/12 somaram −US$ 412,33 na Deriv Demo. BTC anterior à Gen 5.29: −US$ 143,44; ouro: −US$ 129,90; sintéticos: −US$ 96,56, concentrados no Volatility 75 (−US$ 93,64 em 10 posições, 1 acerto); V100: −US$ 2,92 em 43 posições.
 - A Gen 5.29 completou 48 decisões H1 por carteira sem entradas; o primeiro rompimento foi filtrado pela regra de duas perdas. O estudo prospectivo segue congelado.
-- Recomendação registrada: suspender novas entradas sintéticas, manter a 5.29 em observação por 6 a 12 meses e corrigir a paridade de velas e o registro de spread antes de reativar. Nenhuma configuração operacional foi alterada nesta revisão.
+- Recomendação registrada: suspender novas entradas sintéticas, manter a 5.29 em observação por 6 a 12 meses e corrigir a paridade de velas e o registro de spread antes de reativar.
+- **Ajuste executado em 20/12 às 05h29 UTC:** os sintéticos foram desligados na demo (`mode` alterado de `crypto_synthetic` para `crypto`, com backup em `/state/engine-settings-before-pause-synthetics-20261220T052835Z.json`). O motor confirmou `trading.symbols = ['BTCUSD']`, `automatic_synthetics.enabled = false` e a Gen 5.29 ativa; o estudo prospectivo não foi alterado. A última perda antes do ajuste foi o V75 #4823049384, −US$ 16,60, levando o saldo a US$ 9.667,00. Detalhes na [seção 6.4 da revisão](revisao-desempenho-2026-12-20.md#64-ajuste-operacional-executado-20261220-0529-utc).
+- **Paridade de velas no repositório:** as 11 leituras de OHLCV do módulo de sintéticos agora usam `closed_only=True`; teste `tests/test_synthetic_closed_candles.py`. A correção está no repositório, não no arquivo vivo, e deve ser validada em replay antes de reativar os sintéticos.
 
 ## Retomada em 19/12/2026
 

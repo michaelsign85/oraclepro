@@ -2264,7 +2264,7 @@ class AutomaticSyntheticsEngine:
                 category = _classify_synthetic(symbol)
                 tf = "M5" if category in ("boom", "crash") else self.synth_cfg.timeframe
                 bars = 250 if category in ("boom", "crash") else 300
-                df_snap = self.dc.fetch_ohlcv(symbol, tf, bars=bars)
+                df_snap = self.dc.fetch_ohlcv(symbol, tf, bars=bars, closed_only=True)
                 if not df_snap.empty:
                     closed = df_snap.index + _BAR_CLOSE_OFFSETS[tf] <= closed_at
                     prices = df_snap.loc[closed, "close"].tail(60)
@@ -2464,8 +2464,8 @@ class AutomaticSyntheticsEngine:
         Retorna motivo de bloqueio ou None se OK.
         """
         try:
-            df_m15 = self.dc.fetch_ohlcv(symbol, "M15", bars=60)
-            df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=50)
+            df_m15 = self.dc.fetch_ohlcv(symbol, "M15", bars=60, closed_only=True)
+            df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=50, closed_only=True)
         except Exception as exc:
             logger.debug("[MTF] %s falha ao buscar HTF: %s", symbol, exc)
             return None
@@ -2500,7 +2500,7 @@ class AutomaticSyntheticsEngine:
         pequenos e um loss grande devolvendo o dia.
         """
         try:
-            df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=80)
+            df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=80, closed_only=True)
         except Exception as exc:
             logger.debug("[VOL_HTF] %s falha ao buscar H1: %s", symbol, exc)
             return None
@@ -2523,7 +2523,7 @@ class AutomaticSyntheticsEngine:
         contra = []
         for tf in ("M15", "H1"):
             try:
-                df_htf = self.dc.fetch_ohlcv(symbol, tf, bars=120)
+                df_htf = self.dc.fetch_ohlcv(symbol, tf, bars=120, closed_only=True)
             except Exception as exc:
                 logger.debug("[BTC_HTF] %s falha ao buscar %s: %s", symbol, tf, exc)
                 continue
@@ -2562,8 +2562,8 @@ class AutomaticSyntheticsEngine:
         close_reasons = []
 
         try:
-            df_m5 = self.dc.fetch_ohlcv(symbol, "M5", bars=100)
-            df_m15 = self.dc.fetch_ohlcv(symbol, "M15", bars=60)
+            df_m5 = self.dc.fetch_ohlcv(symbol, "M5", bars=100, closed_only=True)
+            df_m15 = self.dc.fetch_ohlcv(symbol, "M15", bars=60, closed_only=True)
         except Exception:
             return (True, "Dados indisponíveis — manter por segurança")
 
@@ -2695,7 +2695,7 @@ class AutomaticSyntheticsEngine:
             tf = self.synth_cfg.timeframe  # M5 padrão do Dashboard (para Volatility)
             bars = 300
 
-        df = self.dc.fetch_ohlcv(symbol, tf, bars=bars)
+        df = self.dc.fetch_ohlcv(symbol, tf, bars=bars, closed_only=True)
         if df.empty or len(df) < 60:
             return SyntheticDecision(allowed=False, symbol=symbol, category=category,
                                     blockReason=f"Dados insuficientes ({len(df)} barras)")
@@ -2704,8 +2704,8 @@ class AutomaticSyntheticsEngine:
 
         if category in ("boom", "crash"):
             try:
-                df_m15 = self.dc.fetch_ohlcv(symbol, "M15", bars=120)
-                df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=100)
+                df_m15 = self.dc.fetch_ohlcv(symbol, "M15", bars=120, closed_only=True)
+                df_h1 = self.dc.fetch_ohlcv(symbol, "H1", bars=100, closed_only=True)
             except Exception as exc:
                 logger.debug("[Synthetics] %s falha ao buscar MTF Boom/Crash: %s", symbol, exc)
 
@@ -2816,7 +2816,7 @@ class AutomaticSyntheticsEngine:
         # Crash BUY: drift UP → M1 RSI alto = exaustão → spike DOWN iminente → NÃO entrar
         if category in ("boom", "crash"):
             try:
-                df_m1 = self.dc.fetch_ohlcv(symbol, "M1", bars=30)
+                df_m1 = self.dc.fetch_ohlcv(symbol, "M1", bars=30, closed_only=True)
                 if not df_m1.empty and len(df_m1) >= 14:
                     _c_m1 = df_m1["close"]
                     _delta_m1 = _c_m1.diff()
