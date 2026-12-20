@@ -2,6 +2,7 @@
 
 Os registros desta pasta preservam as decisões e os resultados do Oracle Pro. Cada backtest informa o período, a versão das regras, o tratamento de custos e as limitações antes de qualquer decisão de implantação.
 
+- [Revisão de desempenho · BTCUSD e sintéticos · 20/12/2026](revisao-desempenho-2026-12-20.md)
 - [Avanços e situação atual do Oracle Pro](avancos-oraclepro.md)
 - [19/12/2026 · Ponto de retomada dos sintéticos e aprendizado adaptativo](avancos-oraclepro.md#retomada-em-19122026)
 - [Boom e Crash · Gen 1.0, scalping entre picos](backtests/2026-12-19-boom-crash-gen1.md)

@@ -2,6 +2,12 @@
 
 Este registro reúne a retomada do projeto, a migração para a Hostinger e os resultados usados para decidir o que roda na Deriv Demo. Os números detalhados e os comandos dos replays estão no [índice dos backtests](README.md). Os horários operacionais usam Manaus, e as janelas dos backtests usam UTC.
 
+## Revisão de 20/12/2026
+
+- [Revisão de desempenho de BTC e sintéticos](revisao-desempenho-2026-12-20.md): 188 posições fechadas entre 13 e 19/12 somaram −US$ 412,33 na Deriv Demo. BTC anterior à Gen 5.29: −US$ 143,44; ouro: −US$ 129,90; sintéticos: −US$ 96,56, concentrados no Volatility 75 (−US$ 93,64 em 10 posições, 1 acerto); V100: −US$ 2,92 em 43 posições.
+- A Gen 5.29 completou 48 decisões H1 por carteira sem entradas; o primeiro rompimento foi filtrado pela regra de duas perdas. O estudo prospectivo segue congelado.
+- Recomendação registrada: suspender novas entradas sintéticas, manter a 5.29 em observação por 6 a 12 meses e corrigir a paridade de velas e o registro de spread antes de reativar. Nenhuma configuração operacional foi alterada nesta revisão.
+
 ## Retomada em 19/12/2026
 
 O último estado operacional documentado na Hostinger inclui BTCUSD, Boom 1000, Volatility 75 e Volatility 100 na Deriv Demo. Ouro e Forex ficaram pausados para o fim de semana. A pesquisa de Boom 500 e Crash 500 foi local. Nenhuma dessas candidatas foi ativada na demo ou no QuantLab.
